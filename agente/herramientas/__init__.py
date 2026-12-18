@@ -6,7 +6,7 @@ NOMBRES = [h["name"] for h in CATALOGO]
 
 
 def ejecutar_pendiente(nombre: str, entrada: dict) -> str:
-    """Ejecutor de la iteración 0: el catálogo está completo, la lógica llega después."""
+    """Ejecutor sin caso cargado: útil en tests del ciclo y del contexto."""
     if nombre not in NOMBRES:
         raise ErrorHerramienta(f"La herramienta {nombre} no existe. Usa una de: {', '.join(NOMBRES)}.")
     raise ErrorHerramienta(f"{nombre} aún no está implementada en esta versión del harness. "
