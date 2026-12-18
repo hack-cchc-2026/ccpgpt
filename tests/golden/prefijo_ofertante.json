@@ -86,6 +86,29 @@
    }
   },
   {
+   "name": "licitacion_ver",
+   "description": "Devuelve datos de la licitación tal como vienen en la foto local descargada de ChileCompra: código, mandante, montos publicados, fechas y lista de documentos. La foto trae su fecha de descarga; repítela si usas un dato. No descarga nada ni accede a la red. Los montos vienen como los publicó el mandante y pueden estar redondeados o mezclar IVA: revísalos con dato_validar antes de usarlos.",
+   "strict": true,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "seccion": {
+      "type": "string",
+      "enum": [
+       "resumen",
+       "fechas",
+       "montos",
+       "documentos"
+      ]
+     }
+    },
+    "required": [
+     "seccion"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
    "name": "normativa_consultar",
    "description": "Busca en un corpus local y cerrado de normativa de obras públicas y devuelve fragmentos con su cuerpo legal y artículo. Úsala para respaldar que un requisito es excesivo o contrario a la norma. No cubre normativa fuera del corpus ni jurisprudencia; si no hay resultados, dilo en la explicación en vez de suponer.",
    "strict": true,
@@ -108,31 +131,6 @@
     "required": [
      "cuerpo",
      "consulta"
-    ],
-    "additionalProperties": false
-   }
-  },
-  {
-   "name": "estadisticas_presupuesto",
-   "description": "Calcula indicadores del módulo B para esta licitación a partir de su ficha y de tablas agregadas de ChileCompra (obras O1 del MOP, 2019-2024): brecha esperada entre ofertas y presupuesto, probabilidad de quedar desierta por tramo y días hasta adjudicar. Cada respuesta trae calculo_id, confianza (alta, media o baja) y advertencias; repite la confianza y las advertencias en tu explicación. Los números los pone el sistema: no escribas cifras propias. Si el mandante no es MOP, la probabilidad de desierta viene con confianza baja o no viene.",
-   "strict": true,
-   "input_schema": {
-    "type": "object",
-    "properties": {
-     "indicadores": {
-      "type": "array",
-      "items": {
-       "type": "string",
-       "enum": [
-        "brecha",
-        "desierta",
-        "dias_adjudicar"
-       ]
-      }
-     }
-    },
-    "required": [
-     "indicadores"
     ],
     "additionalProperties": false
    }
@@ -197,8 +195,123 @@
    }
   },
   {
+   "name": "dato_validar",
+   "description": "Revisa con reglas de código la calidad de un dato de la licitación y devuelve banderas con su explicación y un calculo_id: monto estimado redondeado, posible mezcla de montos con y sin IVA, mandante o tipo de obra fuera del rango con que se entrenó el modelo de riesgo, y fechas incoherentes. Úsala antes de riesgo_predecir y antes de mencionar un monto. No corrige nada: para proponer una corrección usa dato_corregir_proponer.",
+   "strict": true,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "campo": {
+      "type": "string",
+      "enum": [
+       "monto_estimado",
+       "iva",
+       "tipo_mandante",
+       "fechas",
+       "todo"
+      ]
+     }
+    },
+    "required": [
+     "campo"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "riesgo_predecir",
+   "description": "Consulta el modelo de riesgo del equipo para esta licitación y devuelve, por cada indicador pedido, la predicción, su intervalo, la confianza (alta, media o baja), la versión del modelo y un calculo_id. Las variables de entrada las arma el sistema desde la ficha y la foto local: no se las pasas tú. Si el caso está fuera del rango de entrenamiento (por ejemplo, un municipio), la confianza baja o el indicador no viene. Repite la confianza y las advertencias cuando uses una predicción.",
+   "strict": true,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "indicadores": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "enum": [
+        "desierta",
+        "brecha",
+        "dias_adjudicar",
+        "termino_anticipado"
+       ]
+      }
+     }
+    },
+    "required": [
+     "indicadores"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "riesgo_ponderar",
+   "description": "Calcula el puntaje de riesgo de la licitación combinando predicciones ya obtenidas con pesos definidos por el equipo. Devuelve el puntaje, el desglose por factor, los pesos usados y un calculo_id. El puntaje lo calcula el sistema: tu tarea es explicarlo, no recalcularlo. Si un factor te parece mal ponderado, dilo en el informe como posible ajuste; no puedes cambiar los pesos.",
+   "strict": true,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "calculo_ids": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Los calculo_id que devolvió riesgo_predecir."
+     }
+    },
+    "required": [
+     "calculo_ids"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "dato_corregir_proponer",
+   "description": "Propone corregir un dato de la licitación cuando un documento lo contradice, por ejemplo que el monto estimado incluye IVA según las bases. Exige una cita textual copiada de una página leída con docs_leer_pagina; el sistema la verifica. La propuesta queda pendiente de aprobación humana y no sobrescribe el dato original. Escribe el valor propuesto tal como aparece en el documento.",
+   "strict": true,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "campo": {
+      "type": "string",
+      "enum": [
+       "monto_estimado",
+       "iva_incluido",
+       "tipo_mandante",
+       "plazo_dias",
+       "tipo_contrato"
+      ]
+     },
+     "valor_propuesto": {
+      "type": "string"
+     },
+     "doc_id": {
+      "type": "string"
+     },
+     "pagina": {
+      "type": "integer"
+     },
+     "cita_textual": {
+      "type": "string"
+     },
+     "explicacion": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "campo",
+     "valor_propuesto",
+     "doc_id",
+     "pagina",
+     "cita_textual",
+     "explicacion"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
    "name": "hallazgo_registrar",
-   "description": "Registra UN hallazgo de la revisión en estado 'pendiente' para que un humano lo apruebe. No publica ni envía nada. Úsala solo cuando tengas una cita textual copiada de una página leída con docs_leer_pagina; el sistema verifica la cita y rechaza el hallazgo si el texto no está en esa página. Si el hallazgo menciona cifras, pon en calculo_ids los identificadores que devolvieron estadisticas_presupuesto o itemizado_ver: no escribas números propios. Si el candidato no es un problema real, usa candidato_descartar en vez de esta herramienta.",
+   "description": "Registra UN hallazgo de la revisión en estado 'pendiente' para que un humano lo apruebe. No publica ni envía nada. Úsala solo cuando tengas una cita textual copiada de una página leída con docs_leer_pagina; el sistema verifica la cita y rechaza el hallazgo si el texto no está en esa página. Si el hallazgo menciona cifras, pon en calculo_ids los identificadores que devolvieron riesgo_predecir, riesgo_ponderar o itemizado_ver: no escribas números propios. Si el candidato no es un problema real, usa candidato_descartar en vez de esta herramienta.",
    "strict": true,
    "input_schema": {
     "type": "object",

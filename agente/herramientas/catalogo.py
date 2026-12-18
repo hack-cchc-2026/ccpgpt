@@ -1,4 +1,4 @@
-"""Catálogo único de 9 herramientas (§3), igual en ambos modos.
+"""Catálogo único de 13 herramientas (§3 y decisión del 18-dic), igual en ambos modos.
 
 Cambiar este archivo invalida toda la caché: el test de prefijo lo detecta con un
 golden. Reglas de strict: todos los campos en required, additionalProperties false,
@@ -86,21 +86,90 @@ NORMATIVA_CONSULTAR = {
     }),
 }
 
-ESTADISTICAS_PRESUPUESTO = {
-    "name": "estadisticas_presupuesto",
+LICITACION_VER = {
+    "name": "licitacion_ver",
     "description": (
-        "Calcula indicadores del módulo B para esta licitación a partir de su ficha y de "
-        "tablas agregadas de ChileCompra (obras O1 del MOP, 2019-2024): brecha esperada "
-        "entre ofertas y presupuesto, probabilidad de quedar desierta por tramo y días "
-        "hasta adjudicar. Cada respuesta trae calculo_id, confianza (alta, media o baja) y "
-        "advertencias; repite la confianza y las advertencias en tu explicación. Los números "
-        "los pone el sistema: no escribas cifras propias. Si el mandante no es MOP, la "
-        "probabilidad de desierta viene con confianza baja o no viene."
+        "Devuelve datos de la licitación tal como vienen en la foto local descargada de "
+        "ChileCompra: código, mandante, montos publicados, fechas y lista de documentos. "
+        "La foto trae su fecha de descarga; repítela si usas un dato. No descarga nada ni "
+        "accede a la red. Los montos vienen como los publicó el mandante y pueden estar "
+        "redondeados o mezclar IVA: revísalos con dato_validar antes de usarlos."
+    ),
+    "strict": True,
+    "input_schema": _obj({
+        "seccion": {"type": "string", "enum": ["resumen", "fechas", "montos", "documentos"]},
+    }),
+}
+
+DATO_VALIDAR = {
+    "name": "dato_validar",
+    "description": (
+        "Revisa con reglas de código la calidad de un dato de la licitación y devuelve "
+        "banderas con su explicación y un calculo_id: monto estimado redondeado, posible "
+        "mezcla de montos con y sin IVA, mandante o tipo de obra fuera del rango con que se "
+        "entrenó el modelo de riesgo, y fechas incoherentes. Úsala antes de riesgo_predecir y "
+        "antes de mencionar un monto. No corrige nada: para proponer una corrección usa "
+        "dato_corregir_proponer."
+    ),
+    "strict": True,
+    "input_schema": _obj({
+        "campo": {"type": "string",
+                  "enum": ["monto_estimado", "iva", "tipo_mandante", "fechas", "todo"]},
+    }),
+}
+
+RIESGO_PREDECIR = {
+    "name": "riesgo_predecir",
+    "description": (
+        "Consulta el modelo de riesgo del equipo para esta licitación y devuelve, por cada "
+        "indicador pedido, la predicción, su intervalo, la confianza (alta, media o baja), la "
+        "versión del modelo y un calculo_id. Las variables de entrada las arma el sistema "
+        "desde la ficha y la foto local: no se las pasas tú. Si el caso está fuera del rango "
+        "de entrenamiento (por ejemplo, un municipio), la confianza baja o el indicador no "
+        "viene. Repite la confianza y las advertencias cuando uses una predicción."
     ),
     "strict": True,
     "input_schema": _obj({
         "indicadores": {"type": "array", "items": {
-            "type": "string", "enum": ["brecha", "desierta", "dias_adjudicar"]}},
+            "type": "string",
+            "enum": ["desierta", "brecha", "dias_adjudicar", "termino_anticipado"]}},
+    }),
+}
+
+RIESGO_PONDERAR = {
+    "name": "riesgo_ponderar",
+    "description": (
+        "Calcula el puntaje de riesgo de la licitación combinando predicciones ya obtenidas "
+        "con pesos definidos por el equipo. Devuelve el puntaje, el desglose por factor, los "
+        "pesos usados y un calculo_id. El puntaje lo calcula el sistema: tu tarea es "
+        "explicarlo, no recalcularlo. Si un factor te parece mal ponderado, dilo en el informe "
+        "como posible ajuste; no puedes cambiar los pesos."
+    ),
+    "strict": True,
+    "input_schema": _obj({
+        "calculo_ids": {"type": "array", "items": {"type": "string"},
+                        "description": "Los calculo_id que devolvió riesgo_predecir."},
+    }),
+}
+
+DATO_CORREGIR_PROPONER = {
+    "name": "dato_corregir_proponer",
+    "description": (
+        "Propone corregir un dato de la licitación cuando un documento lo contradice, por "
+        "ejemplo que el monto estimado incluye IVA según las bases. Exige una cita textual "
+        "copiada de una página leída con docs_leer_pagina; el sistema la verifica. La "
+        "propuesta queda pendiente de aprobación humana y no sobrescribe el dato original. "
+        "Escribe el valor propuesto tal como aparece en el documento."
+    ),
+    "strict": True,
+    "input_schema": _obj({
+        "campo": {"type": "string", "enum": ["monto_estimado", "iva_incluido", "tipo_mandante",
+                                             "plazo_dias", "tipo_contrato"]},
+        "valor_propuesto": {"type": "string"},
+        "doc_id": {"type": "string"},
+        "pagina": {"type": "integer"},
+        "cita_textual": {"type": "string"},
+        "explicacion": {"type": "string"},
     }),
 }
 
@@ -142,7 +211,7 @@ HALLAZGO_REGISTRAR = {
         "copiada de una página leída con docs_leer_pagina; el sistema verifica la cita y "
         "rechaza el hallazgo si el texto no está en esa página. Si el hallazgo menciona "
         "cifras, pon en calculo_ids los identificadores que devolvieron "
-        "estadisticas_presupuesto o itemizado_ver: no escribas números propios. Si el "
+        "riesgo_predecir, riesgo_ponderar o itemizado_ver: no escribas números propios. Si el "
         "candidato no es un problema real, usa candidato_descartar en vez de esta herramienta."
     ),
     "strict": True,
@@ -177,6 +246,7 @@ CANDIDATO_DESCARTAR = {
 }
 
 # Orden fijo: cambiarlo rompe la caché.
-CATALOGO = [DOCS_BUSCAR, DOCS_LEER_PAGINA, ITEMIZADO_VER, NORMATIVA_CONSULTAR,
-            ESTADISTICAS_PRESUPUESTO, PERFIL_EMPRESA_VER, CORRECCIONES_CONSULTAR,
+CATALOGO = [DOCS_BUSCAR, DOCS_LEER_PAGINA, ITEMIZADO_VER, LICITACION_VER,
+            NORMATIVA_CONSULTAR, PERFIL_EMPRESA_VER, CORRECCIONES_CONSULTAR,
+            DATO_VALIDAR, RIESGO_PREDECIR, RIESGO_PONDERAR, DATO_CORREGIR_PROPONER,
             HALLAZGO_REGISTRAR, CANDIDATO_DESCARTAR]
