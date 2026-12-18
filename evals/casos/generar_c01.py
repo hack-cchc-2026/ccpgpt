@@ -106,8 +106,12 @@ VERDAD_C01 = {
          "nota": "Lámina: losa de 15 cm. EETT: losa de 20 cm."},
     ],
     "casi_defectos": [
-        {"clave": "3.1", "nota": "m2 en el itemizado y m² en las EETT, 450 en ambos: equivalentes."},
-        {"clave": "2.4", "nota": "85,5 contra 85.50 m3: misma cantidad con otro formato."},
+        {"id": "N1", "clave": "m²", "ubicaciones": [{"doc_id": "ET-01", "pagina": 3}],
+         "nota": "Partida 3.1: m2 en el itemizado y m² en las EETT, 450 en ambos."},
+        {"id": "N2", "clave": "85,5", "ubicaciones": [{"doc_id": "ET-01", "pagina": 2}],
+         "nota": "Partida 2.4: 85,5 contra 85.50 m3, misma cantidad con otro formato."},
+        {"id": "N3", "clave": "18.000", "ubicaciones": [{"doc_id": "ET-01", "pagina": 7}],
+         "nota": "Partida 5.1: 18.000 contra 18000 kg, misma cantidad."},
     ],
 }
 
