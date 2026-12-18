@@ -131,7 +131,8 @@ def _cliente_vivo():
     import anthropic
     from dotenv import load_dotenv
 
-    load_dotenv()                      # lee ANTHROPIC_API_KEY de .env; nunca se imprime
+    # .env manda sobre una variable heredada del entorno; la clave nunca se imprime.
+    load_dotenv(override=True)
     return anthropic.Anthropic()
 
 
