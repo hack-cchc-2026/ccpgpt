@@ -1,0 +1,17 @@
+[project]
+name = "agente-licitaciones"
+version = "0.0.1"
+description = "Harness del agente revisor de licitaciones (Hack CChC 2026)"
+requires-python = ">=3.12"
+dependencies = [
+    "anthropic>=2.23",
+    "pydantic>=2.14",
+    "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
