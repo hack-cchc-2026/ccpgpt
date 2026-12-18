@@ -1,0 +1,28 @@
+Ofertas con presupuesto de 3+ cifras: 21183 | mediana oferta/presupuesto: 1.047 | en 0,835-0,845: 408 | en 0,995-1,005: 513
+
+Rama 1 (todas con presupuesto): desiertas 542, con ofertas valoradas 469
+   todas las ofertas sobre el presupuesto : 241 de 469 (51%)
+   habia una oferta aceptada dentro del presupuesto : 170 de 469 (36%)
+   alguna oferta dentro del presupuesto, pero todas rechazadas : 46 de 469 (10%)
+   la unica aceptable venia sobre el presupuesto (las bajas rechazadas) : 12 de 469 (3%)
+   oferta más baja / presupuesto, mediana: 1.004 | sobre 1,2: 163 de 469 (35%)
+
+Rama 1 (presupuesto de 3+ cifras): desiertas 375, con ofertas valoradas 314
+   todas las ofertas sobre el presupuesto : 195 de 314 (62%)
+   habia una oferta aceptada dentro del presupuesto : 92 de 314 (29%)
+   alguna oferta dentro del presupuesto, pero todas rechazadas : 15 de 314 (5%)
+   la unica aceptable venia sobre el presupuesto (las bajas rechazadas) : 12 de 314 (4%)
+   oferta más baja / presupuesto, mediana: 1.112 | sobre 1,2: 129 de 314 (41%)
+
+Rama 2: adjudicadas con razón: 4557
+  [año, adjudicadas, % sobre presupuesto, % más de 20% sobre]
+   2019 802 24% 6%
+   2020 935 25% 8%
+   2021 752 32% 12%
+   2022 751 36% 17%
+   2023 602 37% 19%
+   2024 715 30% 10%
+
+  Ganadora / segunda oferta aceptada más baja (mediana): con término 0.96 (n=23) | sin término 0.954 (n=3635)
+  ganadora más de 10% bajo la segunda: con término 6 de 23 (26%) | sin término 1244 de 3635 (34%)
+  oferentes por licitación (mediana): con término 4 | sin término 3.0

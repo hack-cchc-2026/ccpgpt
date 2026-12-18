@@ -1,0 +1,13 @@
+muestra,tramo_oferta_mas_baja_sobre_presupuesto,licitaciones,desiertas,tasa_pct
+todas,"menos de 0,9",2840,161,5.7
+todas,"0,9 a 1",806,63,7.8
+todas,"1 a 1,1",514,46,8.9
+todas,"1,1 a 1,2",305,36,11.8
+todas,"1,2 a 1,5",394,92,23.4
+todas,"más de 1,5",193,71,36.8
+presupuesto no redondeado,"menos de 0,9",1626,67,4.1
+presupuesto no redondeado,"0,9 a 1",699,51,7.3
+presupuesto no redondeado,"1 a 1,1",455,36,7.9
+presupuesto no redondeado,"1,1 a 1,2",274,31,11.3
+presupuesto no redondeado,"1,2 a 1,5",356,82,23.0
+presupuesto no redondeado,"más de 1,5",138,47,34.1
