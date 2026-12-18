@@ -1,0 +1,16 @@
+# Secretos: la clave de la API vive solo aquí
+.env
+.env.*
+!.env.example
+
+# Entorno de Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Bases locales del harness (estado, trazas, tabla de correspondencia de datos personales)
+*.sqlite
+*.sqlite3
+*.db
+evals/corridas/

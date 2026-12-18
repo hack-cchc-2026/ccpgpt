@@ -738,3 +738,14 @@ Documentación oficial de Anthropic, consultada el 18-dic-2026:
 - [Models overview](https://platform.claude.com/docs/en/models/overview)
 
 Contexto del proyecto: `investigacion-completa.md` (equipo, 18-dic-2026), partes 2, 6, 7, 9 y 12.
+
+---
+
+## Decisión del 18-dic-2026: extractor con red, modelo de ML y ponderación por código
+
+Aprobada por el equipo. Diagrama y comparación en `docs/flujo-propuesto.md`. Cambia lo siguiente del documento:
+
+1. **Red solo en el extractor.** Un extractor propio (puede exponerse como MCP) descarga la licitación desde la API o los datos abiertos de ChileCompra, con dominios fijos y solo GET, y deja una **foto local** con fecha y hash. Lo dispara el código con el número de la licitación, no el LLM. Las herramientas del agente siguen sin red (regla 6).
+2. **`estadisticas_presupuesto` se reemplaza por `riesgo_predecir`.** Llama al modelo de ML local del equipo. Las variables las arma el código desde la ficha y la foto. Devuelve predicción, intervalo, confianza, versión del modelo y `calculo_id`. Si el caso cae fuera del rango de entrenamiento, la confianza baja. Mientras el modelo no esté, responde con las tablas agregadas bajo el mismo contrato.
+3. **Nuevas herramientas:** `licitacion_ver` (lee la foto), `dato_validar` (banderas de código: monto redondeado, mezcla de IVA, mandante fuera del entrenamiento), `riesgo_ponderar` (puntaje con pesos YAML del equipo, desglose y `calculo_id`) y `dato_corregir_proponer` (el LLM propone una corrección con cita; el código la valida y no sobrescribe el dato original). El catálogo pasa de 9 a 13 herramientas.
+4. **La ponderación del riesgo la calcula el código.** El LLM la interpreta y la explica (regla 1).

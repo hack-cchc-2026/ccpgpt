@@ -1,0 +1,41 @@
+{
+ "codigo": "9999-1-LP26",
+ "fuente": "sintético",
+ "fecha_descarga": "2026-12-18",
+ "nombre": "Mejoramiento de puente y accesos, ruta sintética S-10",
+ "mandante": "Dirección Regional de Obras Sintética",
+ "tipo_mandante": "MOP",
+ "tipo_licitacion": "LP",
+ "monto_estimado_clp": 450000000,
+ "fechas": {
+  "publicacion": "2026-12-01",
+  "cierre_foro": "2026-12-15",
+  "cierre_ofertas": "2027-01-05"
+ },
+ "documentos": [
+  {
+   "doc_id": "BA-01",
+   "archivo": "BA-01.pdf",
+   "tipo": "bases_administrativas",
+   "sha256": "851d7e3f50b6f6c8cde2bea9db2420f41c8b6aeed22f3871a756ec95ee5cc073"
+  },
+  {
+   "doc_id": "ET-01",
+   "archivo": "ET-01.pdf",
+   "tipo": "eett",
+   "sha256": "197bf08a8ab8355bafed0b78a50a093a7f3e8e6badecc6cc7356396fd05d574b"
+  },
+  {
+   "doc_id": "IT-01",
+   "archivo": "IT-01.csv",
+   "tipo": "itemizado",
+   "sha256": "9643f39efb765299b51459514a9e5a0ecb5c1937d794c2b2ada7deffb44a075f"
+  },
+  {
+   "doc_id": "LA-01",
+   "archivo": "LA-01.pdf",
+   "tipo": "laminas",
+   "sha256": "0fbae0b13b9ff0f33a8b81f4160634285d82cafaee5c90d26192960a2c33decf"
+  }
+ ]
+}
