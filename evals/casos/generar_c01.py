@@ -37,14 +37,16 @@ BASES = [
 
 EETT = [
     "ESPECIFICACIONES TÉCNICAS ET-01\nMejoramiento de puente y accesos, ruta sintética S-10"
-    "\n\n1. GENERALIDADES\n" + RELLENO * 4,
-    "2. OBRAS PREVIAS Y MOVIMIENTO DE TIERRAS\n2.1 Instalación de faenas. Global.\n"
+    "\n\n1. GENERALIDADES\n1.1 Instalación de faenas. Global, incluye oficina de inspección "
+    "y bodega.\n" + RELLENO * 4,
+    "2. MOVIMIENTO DE TIERRAS\n2.1 Excavación en terreno común. Se excavará hasta el sello "
+    "de fundación indicado en las láminas, estimado en 320 m3.\n"
     "2.4 Relleno estructural compactado. El volumen de relleno estructural para la partida "
     "2.4 es de 85,5 m3, compactado al 95% del Proctor modificado.\n\n" + RELLENO * 2,
     "3. PAVIMENTOS\n3.1 Pavimento de hormigón en accesos. Se ejecutarán 450 m² de pavimento "
     "de hormigón de 18 cm de espesor sobre base granular.\n\n" + RELLENO * 3,
     "4. ESTRUCTURA DEL PUENTE\n4.1 Moldajes. Se usarán moldajes metálicos o de madera "
-    "contrachapada.\n\n" + RELLENO * 3,
+    "contrachapada, 380 m2.\n\n" + RELLENO * 3,
     "4.2 HORMIGONES\nLa losa del tablero se construirá en hormigón armado. La losa tendrá un "
     "espesor de 20 cm en toda su extensión.\n\n" + RELLENO * 2,
     "4.2.1 Hormigón G25 losa de tablero. El volumen total de hormigón G25 para la partida "
