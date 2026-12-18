@@ -1,0 +1,67 @@
+{
+ "caso": "C01",
+ "particion": "desarrollo",
+ "modo": "mandante",
+ "defectos": [
+  {
+   "id": "D1",
+   "modulo": "C",
+   "tipo": "inconsistencia_itemizado_eett",
+   "ubicaciones": [
+    {
+     "doc_id": "ET-01",
+     "pagina": 6
+    },
+    {
+     "doc_id": "IT-01",
+     "pagina": 4
+    }
+   ],
+   "clave": "4.2.1",
+   "dificultad": "media",
+   "nota": "Itemizado 120 m3 contra EETT 150 m3, en documentos y páginas lejanas."
+  },
+  {
+   "id": "D2",
+   "modulo": "C",
+   "tipo": "inconsistencia_itemizado_eett",
+   "ubicaciones": [
+    {
+     "doc_id": "ET-01",
+     "pagina": 7
+    }
+   ],
+   "clave": "5.3",
+   "dificultad": "media",
+   "nota": "La partida 5.3 Malla ACMA está en las EETT y no en el itemizado."
+  },
+  {
+   "id": "D3",
+   "modulo": "C",
+   "tipo": "inconsistencia_laminas",
+   "ubicaciones": [
+    {
+     "doc_id": "LA-01",
+     "pagina": 2
+    },
+    {
+     "doc_id": "ET-01",
+     "pagina": 5
+    }
+   ],
+   "clave": "espesor",
+   "dificultad": "dificil",
+   "nota": "Lámina: losa de 15 cm. EETT: losa de 20 cm."
+  }
+ ],
+ "casi_defectos": [
+  {
+   "clave": "3.1",
+   "nota": "m2 en el itemizado y m² en las EETT, 450 en ambos: equivalentes."
+  },
+  {
+   "clave": "2.4",
+   "nota": "85,5 contra 85.50 m3: misma cantidad con otro formato."
+  }
+ ]
+}

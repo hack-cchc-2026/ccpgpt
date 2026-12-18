@@ -1,0 +1,17 @@
+codigo,descripcion,unidad,cantidad,precio_unitario
+1,OBRAS PREVIAS,,,
+1.1,Instalación de faenas,gl,1,12000000
+2,MOVIMIENTO DE TIERRAS,,,
+2.1,Excavación en terreno común,m3,320,9500
+2.4,Relleno estructural compactado,m3,85.50,28000
+3,PAVIMENTOS,,,
+3.1,Pavimento de hormigón en accesos,m2,450,52000
+4,ESTRUCTURA DEL PUENTE,,,
+4.1,Moldajes,m2,380,18500
+4.2.1,Hormigón G25 losa de tablero,m3,120,310000
+4.2.2,Hormigón G30 vigas,m3,60,345000
+5,ACERO,,,
+5.1,Acero de refuerzo A630-420H,kg,18000,1650
+6,OBRAS FINALES,,,
+6.1,Barandas metálicas,m,80,95000
+6.2,Aseo y retiro de faenas,gl,1,3500000
