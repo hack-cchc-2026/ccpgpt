@@ -1,0 +1,150 @@
+"""Índice local por página en SQLite con FTS5, más las partidas del itemizado (F0).
+
+Todo lo que entra aquí ya pasó por el borrado de datos personales.
+"""
+import hashlib
+import json
+import re
+import sqlite3
+from pathlib import Path
+
+from agente.ingesta.pdf import paginas_pdf
+from agente.ingesta.pii import TablaPII, borrar_pii
+from agente.ingesta.planillas import leer_itemizado, paginas_itemizado
+
+ESQUEMA = """
+CREATE TABLE IF NOT EXISTS documentos (
+    caso_id TEXT, doc_id TEXT, tipo TEXT, archivo TEXT, sha256 TEXT, n_paginas INTEGER,
+    PRIMARY KEY (caso_id, doc_id));
+CREATE TABLE IF NOT EXISTS paginas (
+    caso_id TEXT, doc_id TEXT, pagina INTEGER, texto TEXT, sha256 TEXT, requiere_ocr INTEGER,
+    PRIMARY KEY (caso_id, doc_id, pagina));
+CREATE VIRTUAL TABLE IF NOT EXISTS paginas_fts USING fts5(
+    texto, caso_id UNINDEXED, doc_id UNINDEXED, pagina UNINDEXED,
+    tokenize = 'unicode61 remove_diacritics 2');
+CREATE TABLE IF NOT EXISTS partidas (
+    caso_id TEXT, doc_id TEXT, orden INTEGER, codigo TEXT, capitulo TEXT, descripcion TEXT,
+    unidad TEXT, cantidad TEXT, precio_unitario TEXT, es_titulo INTEGER,
+    PRIMARY KEY (caso_id, doc_id, codigo));
+CREATE TABLE IF NOT EXISTS licitaciones (caso_id TEXT PRIMARY KEY, datos_json TEXT);
+CREATE TABLE IF NOT EXISTS pii_mapa (caso_id TEXT, marcador TEXT, original TEXT);
+"""
+
+
+class Indice:
+    def __init__(self, db: sqlite3.Connection):
+        self.db = db
+        self.db.executescript(ESQUEMA)
+
+    # --- Ingesta ---------------------------------------------------------------
+    def ingerir_foto(self, caso_id: str, dir_foto: Path) -> dict:
+        dir_foto = Path(dir_foto)
+        licitacion = json.loads((dir_foto / "licitacion.json").read_text(encoding="utf-8"))
+        tabla = TablaPII()
+        resumen = {}
+        for d in licitacion["documentos"]:
+            ruta = dir_foto / d["archivo"]
+            sha = hashlib.sha256(ruta.read_bytes()).hexdigest()
+            if sha != d["sha256"]:
+                raise ValueError(f"{d['archivo']} no calza con el hash de la foto")
+            if d["tipo"] == "itemizado":
+                partidas = leer_itemizado(ruta)
+                self._guardar_partidas(caso_id, d["doc_id"], partidas, tabla)
+                paginas = paginas_itemizado(partidas, d["doc_id"])
+            else:
+                paginas = paginas_pdf(ruta)
+            for p in paginas:
+                p["texto"] = borrar_pii(p["texto"], tabla)
+            self._guardar_paginas(caso_id, d, sha, paginas)
+            resumen[d["doc_id"]] = {"paginas": len(paginas),
+                                    "requieren_ocr": sum(p["requiere_ocr"] for p in paginas)}
+        datos = json.loads(borrar_pii(json.dumps(licitacion, ensure_ascii=False), tabla))
+        self.db.execute("INSERT OR REPLACE INTO licitaciones VALUES (?,?)",
+                        (caso_id, json.dumps(datos, ensure_ascii=False)))
+        self.db.execute("DELETE FROM pii_mapa WHERE caso_id=?", (caso_id,))
+        self.db.executemany("INSERT INTO pii_mapa VALUES (?,?,?)",
+                            [(caso_id, m, o) for m, o in tabla.mapa.items()])
+        self.db.commit()
+        resumen["datos_personales_borrados"] = len(tabla.mapa)
+        return resumen
+
+    def _guardar_paginas(self, caso_id, d, sha, paginas):
+        self.db.execute("DELETE FROM paginas WHERE caso_id=? AND doc_id=?", (caso_id, d["doc_id"]))
+        self.db.execute("DELETE FROM paginas_fts WHERE caso_id=? AND doc_id=?",
+                        (caso_id, d["doc_id"]))
+        self.db.execute("INSERT OR REPLACE INTO documentos VALUES (?,?,?,?,?,?)",
+                        (caso_id, d["doc_id"], d["tipo"], d["archivo"], sha, len(paginas)))
+        for p in paginas:
+            h = hashlib.sha256(p["texto"].encode()).hexdigest()
+            self.db.execute("INSERT INTO paginas VALUES (?,?,?,?,?,?)",
+                            (caso_id, d["doc_id"], p["pagina"], p["texto"], h,
+                             int(p["requiere_ocr"])))
+            self.db.execute("INSERT INTO paginas_fts VALUES (?,?,?,?)",
+                            (p["texto"], caso_id, d["doc_id"], p["pagina"]))
+
+    def _guardar_partidas(self, caso_id, doc_id, partidas, tabla):
+        self.db.execute("DELETE FROM partidas WHERE caso_id=? AND doc_id=?", (caso_id, doc_id))
+        for p in partidas:
+            self.db.execute("INSERT INTO partidas VALUES (?,?,?,?,?,?,?,?,?,?)", (
+                caso_id, doc_id, p["orden"], p["codigo"], p["capitulo"],
+                borrar_pii(p["descripcion"], tabla), p["unidad"],
+                None if p["cantidad"] is None else str(p["cantidad"]),
+                None if p["precio_unitario"] is None else str(p["precio_unitario"]),
+                int(p["es_titulo"])))
+
+    # --- Consultas ---------------------------------------------------------------
+    def documentos(self, caso_id: str) -> list[dict]:
+        filas = self.db.execute("SELECT doc_id, tipo, n_paginas FROM documentos WHERE caso_id=? "
+                                "ORDER BY doc_id", (caso_id,)).fetchall()
+        return [{"doc_id": d, "tipo": t, "paginas": n} for d, t, n in filas]
+
+    def pagina(self, caso_id: str, doc_id: str, pagina: int) -> str | None:
+        f = self.db.execute("SELECT texto FROM paginas WHERE caso_id=? AND doc_id=? AND pagina=?",
+                            (caso_id, doc_id, pagina)).fetchone()
+        return f[0] if f else None
+
+    def n_paginas(self, caso_id: str, doc_id: str) -> int | None:
+        f = self.db.execute("SELECT n_paginas FROM documentos WHERE caso_id=? AND doc_id=?",
+                            (caso_id, doc_id)).fetchone()
+        return f[0] if f else None
+
+    def buscar(self, caso_id: str, consulta: str, doc_id: str | None, limite: int) -> list[dict]:
+        palabras = re.findall(r"[\wáéíóúñü.,²]+", consulta.lower())
+        palabras = [p.strip(".,") for p in palabras if p.strip(".,")]
+        if not palabras:
+            return []
+        resultados = []
+        for union in (" ", " OR "):              # primero todas las palabras, luego cualquiera
+            q = union.join(f'"{p}"' for p in palabras)
+            sql = ("SELECT doc_id, pagina, snippet(paginas_fts, 0, '«', '»', '…', 40) "
+                   "FROM paginas_fts WHERE paginas_fts MATCH ? AND caso_id=?")
+            params: list = [q, caso_id]
+            if doc_id:
+                sql += " AND doc_id=?"
+                params.append(doc_id)
+            sql += " ORDER BY bm25(paginas_fts) LIMIT ?"
+            params.append(limite)
+            resultados = self.db.execute(sql, params).fetchall()
+            if resultados:
+                break
+        return [{"doc_id": d, "pagina": int(p), "fragmento": s[:300]} for d, p, s in resultados]
+
+    def partidas(self, caso_id: str, codigo: str | None, capitulo: str | None) -> list[dict]:
+        sql = ("SELECT doc_id, codigo, descripcion, unidad, cantidad, precio_unitario, es_titulo "
+               "FROM partidas WHERE caso_id=?")
+        params: list = [caso_id]
+        if codigo:
+            sql += " AND (codigo=? OR codigo LIKE ?)"
+            params += [codigo, codigo + ".%"]
+        elif capitulo:
+            sql += " AND capitulo=?"
+            params.append(capitulo)
+        sql += " ORDER BY orden"
+        cols = ["doc_id", "codigo", "descripcion", "unidad", "cantidad", "precio_unitario",
+                "es_titulo"]
+        return [dict(zip(cols, f)) for f in self.db.execute(sql, params).fetchall()]
+
+    def licitacion(self, caso_id: str) -> dict | None:
+        f = self.db.execute("SELECT datos_json FROM licitaciones WHERE caso_id=?",
+                            (caso_id,)).fetchone()
+        return json.loads(f[0]) if f else None

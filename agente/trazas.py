@@ -60,8 +60,8 @@ def hash_prefijo(kwargs: dict) -> str:
 
 
 class Trazas:
-    def __init__(self, ruta: str = ":memory:"):
-        self.db = sqlite3.connect(ruta)
+    def __init__(self, ruta: str = ":memory:", db: sqlite3.Connection | None = None):
+        self.db = db or sqlite3.connect(ruta)
         self.db.execute(f"CREATE TABLE IF NOT EXISTS pasos ({COLUMNAS_PASOS})")
         self.db.execute("""CREATE TABLE IF NOT EXISTS estado (
             caso_id TEXT, fase TEXT, modulo TEXT, iteracion INTEGER, ts REAL,

@@ -30,3 +30,37 @@ class ErrorPII(Exception):
         # El mensaje no repite el dato encontrado, para no llevarlo a los logs.
         super().__init__(f"Datos personales detectados ({', '.join(tipos)}); request bloqueado.")
         self.tipos = tipos
+
+
+# --- Borrado (F0) ---------------------------------------------------------------
+
+# Nombres de personas en los campos típicos de bases y planos.
+CAMPOS_PERSONA = re.compile(
+    r"(?P<campo>(?:Profesional Residente|Inspector(?:a)? Fiscal|Jefe de Obra|Firma|"
+    r"Responsable|Contacto|Proyectista|Revisor)\s*:\s*)"
+    r"(?P<nombre>[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+(?:\s+[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+){1,3})")
+
+
+class TablaPII:
+    """Correspondencia marcador → dato original. Vive solo en local; nunca entra al contexto."""
+
+    def __init__(self):
+        self.mapa: dict[str, str] = {}
+        self._inverso: dict[str, str] = {}
+        self._contador: dict[str, int] = {}
+
+    def marcador(self, tipo: str, valor: str) -> str:
+        if valor in self._inverso:
+            return self._inverso[valor]
+        self._contador[tipo] = self._contador.get(tipo, 0) + 1
+        m = f"[{tipo}_{self._contador[tipo]}]"
+        self.mapa[m], self._inverso[valor] = valor, m
+        return m
+
+
+def borrar_pii(texto: str, tabla: TablaPII) -> str:
+    texto = CAMPOS_PERSONA.sub(
+        lambda m: m.group("campo") + tabla.marcador("PERSONA", m.group("nombre")), texto)
+    for tipo, pat in PATRONES.items():
+        texto = pat.sub(lambda m: tabla.marcador(tipo, m.group()), texto)
+    return texto
