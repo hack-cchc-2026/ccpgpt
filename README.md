@@ -43,4 +43,4 @@ Base: extracción automática de ChileCompra, índices de precios del INE y lect
 
 - La quiebra de empresas y el término real de contratos no están en datos públicos. El término anticipado se detecta por licitaciones de «terminación»: 24 obras, contra 163 contratos MOP abandonados informados por prensa entre 2021 y julio de 2023.
 - ChileCompra no publica la fecha de cálculo del presupuesto, los estados de pago ni las modificaciones de contrato.
-- Datos por pedir: estado y reajustes por contrato (Transparencia MOP), base de término de contratos (Contraloría, CIC N°17), Boletín Concursal.
+- Datos por pedir: estado y reajustes por contrato (Transparencia MOP), base de término de contratos (Contraloría, CIC N°17), Boletín Concursal..s
