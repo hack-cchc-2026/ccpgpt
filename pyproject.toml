@@ -16,10 +16,11 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+bip = ["requests", "polars>=1.0", "pyarrow", "pandas", "pyreadr"]   # tool del BIP (docs/bip.md)
 
 # Paquetes en layout plano: sin esto, «pip install -e .» falla con dos paquetes de primer nivel.
 [tool.setuptools.packages.find]
-include = ["agente*", "conector*", "evals*", "extractor*"]
+include = ["agente*", "bip*", "conector*", "evals*", "extractor*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
