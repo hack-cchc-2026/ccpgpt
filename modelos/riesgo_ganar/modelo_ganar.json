@@ -1,0 +1,83 @@
+{
+  "nombre": "Logit calibrado P(ganar) obras MOP O1",
+  "version": "logit_ganar_o1_v1",
+  "fuente_datos": "ChileCompra datos abiertos MOP O1 (2019-2025, 0% mezcla monto adjudicado)",
+  "entrenamiento": {
+    "periodo": "2019-2022",
+    "n_ofertas": 8858,
+    "n_ganadoras": 2123
+  },
+  "prueba_temporal": {
+    "periodo": "2023-2025",
+    "n_ofertas": 3247,
+    "n_ganadoras": 777
+  },
+  "coeficientes": {
+    "const": -1.402848,
+    "log_razon_oferta_presupuesto": -0.770746,
+    "log_competencia_esperada": -0.984631,
+    "log10_monto_clp": 0.108867
+  },
+  "estandarizacion": {
+    "log_razon_oferta_presupuesto": {
+      "media": 0.031013,
+      "desv": 0.234014
+    },
+    "log_competencia_esperada": {
+      "media": 1.659631,
+      "desv": 0.520929
+    },
+    "log10_monto_clp": {
+      "media": 8.972176,
+      "desv": 0.490131
+    }
+  },
+  "metricas_prueba": {
+    "roc_auc": 0.7733,
+    "pr_auc": 0.5268,
+    "brier_score": 0.1498,
+    "tasa_base": 0.2393,
+    "provisional_roc_auc": 0.7045,
+    "provisional_pr_auc": 0.4171,
+    "provisional_brier": 0.1981
+  },
+  "calibracion_prueba": [
+    {
+      "tramo": "[0.50, 0.85)",
+      "n": 477,
+      "tasa_real": 0.3711,
+      "prob_modelo": 0.4192
+    },
+    {
+      "tramo": "[0.85, 0.95)",
+      "n": 321,
+      "tasa_real": 0.3863,
+      "prob_modelo": 0.3615
+    },
+    {
+      "tramo": "[0.95, 1.05)",
+      "n": 500,
+      "tasa_real": 0.296,
+      "prob_modelo": 0.3023
+    },
+    {
+      "tramo": "[1.05, 1.15)",
+      "n": 505,
+      "tasa_real": 0.2376,
+      "prob_modelo": 0.2531
+    },
+    {
+      "tramo": "[1.15, 1.30)",
+      "n": 640,
+      "tasa_real": 0.1656,
+      "prob_modelo": 0.1985
+    },
+    {
+      "tramo": "[1.30, 2.50)",
+      "n": 772,
+      "tasa_real": 0.1218,
+      "prob_modelo": 0.147
+    }
+  ],
+  "nota_alcance": "Calibrado con 12.105 ofertas reales de licitaciones MOP O1 donde MontoEstimado corresponde al presupuesto oficial (sin mezcla con monto adjudicado). Para mandantes fuera de MOP O1 debe interpretarse como referencia con menor confianza."
+}

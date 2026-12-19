@@ -10,6 +10,7 @@ from agente.herramientas.registro import Registro
 from agente.ingesta.indice import Indice
 from agente.reglas.riesgo_hibrido import (
     estimar_prob_ganar,
+    evaluar_desierta_brecha_o1,
     evaluar_desierta_m7,
     evaluar_riesgo_hibrido,
     evaluar_riesgo_hibrido_caso,
@@ -41,12 +42,19 @@ def test_m7_integrado_mapea_instituciones_y_monedas():
 
 
 def test_curva_prob_ganar_provisional_y_modelo_calibrado():
-    p_barato = estimar_prob_ganar(0.90, n_competidores=5)
-    p_base = estimar_prob_ganar(1.00, n_competidores=5)
-    p_caro = estimar_prob_ganar(1.12, n_competidores=5)
-    assert p_base["estado"] == "provisional_sin_presupuestos_api"
+    # Por defecto carga modelo_ganar.json calibrado out-of-time en obras MOP O1
+    p_barato = estimar_prob_ganar(0.90, n_competidores=5, monto_clp=500_000_000)
+    p_base = estimar_prob_ganar(1.00, n_competidores=5, monto_clp=500_000_000)
+    p_caro = estimar_prob_ganar(1.12, n_competidores=5, monto_clp=500_000_000)
+    assert p_base["estado"] == "calibrado_o1_mop"
+    assert p_base["advertencia"] is None
     assert p_barato["prob_ganar"] > p_base["prob_ganar"] > p_caro["prob_ganar"]
-    assert p_base["prob_ganar"] == pytest.approx(0.20, abs=0.01)
+    assert p_base["metricas_prueba"]["roc_auc"] >= 0.77
+
+    # Fallback provisional explícito cuando se pasa modelo_ganar vacío
+    p_prov = estimar_prob_ganar(1.00, n_competidores=5, modelo_ganar={})
+    assert p_prov["estado"] == "provisional_sin_presupuestos_api"
+    assert p_prov["prob_ganar"] == pytest.approx(0.20, abs=0.01)
 
     # Enchufe de modelo calibrado con el contrato JSON
     modelo_fake = {
@@ -248,10 +256,11 @@ def test_propiedades_matematicas_cuantiles_monotonicidad_y_plazos_largos():
 
     # Plazos largos (>24m) usan composición multi-bloque: 8 años sin reajuste destruye margen,
     # pero con reajuste polinómico el P10 queda contenido.
+    # (Con triangular real hasta 13% desvío / 4m atraso + acoplamiento de cola, P10 a 48m ronda -26%.)
     r_48 = evaluar_riesgo_hibrido(**kw, plazo_meses=48)
     r_96_sin = evaluar_riesgo_hibrido(**kw, plazo_meses=96, reajuste_polinomico=False)
     r_96_con = evaluar_riesgo_hibrido(**kw, plazo_meses=96, reajuste_polinomico=True)
-    assert r_48["monte_carlo_oferta"]["margen_p10_pct"] > -25.0
+    assert r_48["monte_carlo_oferta"]["margen_p10_pct"] > -30.0
     assert r_96_con["monte_carlo_oferta"]["margen_p10_pct"] > r_96_sin["monte_carlo_oferta"]["margen_p10_pct"] + 20.0
     assert r_96_con["monte_carlo_oferta"]["margen_p10_pct"] > -20.0
 
@@ -333,3 +342,59 @@ def test_matriz_detecta_riesgo_critico_por_mezcla_iva():
     assert cal["severidad"] == "critico"
     assert cal["impacto_p90_margen_pp"] == pytest.approx(15.97, abs=0.05)
     assert res["semaforo_integrado"] == "alto_riesgo"
+
+
+def test_robustez_brecha_desfase_sin_inversion_de_signo_y_acoplamiento_cola():
+    # 1. Presupuesto desfasado (+30% sobre oficial) DEBE subir el riesgo de desierta, nunca bajarlo
+    al_dia = evaluar_riesgo_hibrido(
+        presupuesto_actualizado_clp=500_000_000,
+        presupuesto_oficial_clp=500_000_000,
+        codigo="1369-30-O126",
+        tipo_mandante="MOP",
+        n_iteraciones=1500,
+        semilla=99,
+    )
+    desfasado = evaluar_riesgo_hibrido(
+        presupuesto_actualizado_clp=650_000_000,
+        presupuesto_oficial_clp=500_000_000,
+        codigo="1369-30-O126",
+        tipo_mandante="MOP",
+        n_iteraciones=1500,
+        semilla=99,
+    )
+    assert desfasado["desierta_brecha_o1"]["disponible"] is True
+    assert desfasado["desierta_brecha_o1"]["probabilidad"] > al_dia["desierta_brecha_o1"]["probabilidad"]
+    # M7 recibe el monto oficial en ambos casos -> no invierte el signo al inflar por IPMIC
+    assert desfasado["desierta_m7"]["probabilidad"] == al_dia["desierta_m7"]["probabilidad"]
+
+    # 2. A lo largo de la curva VE(p), mayor precio => menor P(ganar) y mayor P(desierta)
+    curva = desfasado["curva_valor_esperado"]
+    for a, b in zip(curva, curva[1:]):
+        assert b["prob_desierta_pct"] >= a["prob_desierta_pct"]
+        assert b["prob_ganar_pct"] <= a["prob_ganar_pct"]
+
+    # 3. Acoplamiento de cola en Monte Carlo refleja mayor pérdida extrema (CVaR10 más conservador)
+    sin_cola = evaluar_riesgo_hibrido(
+        presupuesto_actualizado_clp=500_000_000,
+        presupuesto_oficial_clp=500_000_000,
+        codigo="1369-30-O126",
+        pesos_canasta={"grupo:95": 0.5, "grupo:99": 0.5},
+        n_iteraciones=2000,
+        semilla=99,
+        acoplamiento_cola=0.0,
+    )
+    con_cola = evaluar_riesgo_hibrido(
+        presupuesto_actualizado_clp=500_000_000,
+        presupuesto_oficial_clp=500_000_000,
+        codigo="1369-30-O126",
+        pesos_canasta={"grupo:95": 0.5, "grupo:99": 0.5},
+        n_iteraciones=2000,
+        semilla=99,
+        acoplamiento_cola=0.35,
+    )
+    assert con_cola["monte_carlo_oferta"]["cvar_10_pct"] < sin_cola["monte_carlo_oferta"]["cvar_10_pct"]
+    assert con_cola["monte_carlo_oferta"]["cvar_10_pct"] <= con_cola["monte_carlo_oferta"]["margen_p10_pct"]
+
+    # 4. Logit brecha O1 avisa explícitamente si el mandante está fuera del alcance MOP O1
+    fuera = evaluar_desierta_brecha_o1("1019-86-LE24", 100_000_000, 1.25, tipo_mandante="SERVIU")
+    assert fuera["confianza"] == "referencia_fuera_o1" and fuera["advertencia"] is not None

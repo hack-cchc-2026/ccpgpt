@@ -18,6 +18,7 @@ import json
 import math
 import random
 from dataclasses import asdict
+from functools import lru_cache
 from pathlib import Path
 
 from agente.reglas.presupuesto import (
@@ -25,10 +26,13 @@ from agente.reglas.presupuesto import (
     actualizar_presupuesto_global,
     cargar_ipmic,
 )
-from modelos.riesgo_desierta.predecir import INSTITUCIONES, predecir_riesgo
+from modelos.riesgo_desierta.predecir import INSTITUCIONES, predecir_riesgo, unidad_de
 
 RAIZ_REPO = Path(__file__).resolve().parent.parent.parent
 RUTA_MODELO_GANAR = RAIZ_REPO / "modelos" / "riesgo_ganar" / "modelo_ganar.json"
+RUTA_MODELO_DESIERTA_O1 = (
+    RAIZ_REPO / "modelos" / "riesgo_desierta" / "modelo" / "modelo_desierta_brecha_o1.json"
+)
 
 TIPOS_CONTRATO = ("suma_alzada", "precios_unitarios")
 GRILLA_RAZONES_DEFECTO = (0.88, 0.92, 0.96, 1.00, 1.05, 1.10, 1.15)
@@ -142,8 +146,89 @@ def evaluar_desierta_m7(
     }
 
 
+# --- Capa P(desierta | brecha oficial) calibrada O1 MOP ---------------------------------
+
+@lru_cache(maxsize=2)
+def _cargar_modelo_desierta_o1(ruta: Path = RUTA_MODELO_DESIERTA_O1) -> dict | None:
+    if ruta.exists():
+        return json.loads(ruta.read_text(encoding="utf-8"))
+    return None
+
+
+def evaluar_desierta_brecha_o1(
+    codigo: str,
+    monto_oficial_clp: float,
+    brecha_sobre_oficial: float,
+    tipo_mandante: str | None = None,
+    modelo: dict | None = None,
+) -> dict:
+    """Estima P(desierta | brecha sobre presupuesto oficial) con el logit calibrado O1 MOP.
+
+    Corrige la inversión de signo cuando el presupuesto oficial está desfasado: a mayor
+    `brecha_sobre_oficial` (= oferta o mercado / presupuesto_oficial), mayor es P(desierta).
+    """
+    m = modelo if modelo is not None else _cargar_modelo_desierta_o1()
+    if not m or "coeficientes" not in m:
+        return {
+            "disponible": False,
+            "probabilidad": None,
+            "nivel": None,
+            "confianza": "no_disponible",
+        }
+    coef = m["coeficientes"]
+    est = m["estandarizacion"]
+    A = float(m["historial"]["A"])
+    P0 = float(m["historial"]["P0"])
+    hist = m.get("historial_unidades_o1", {})
+
+    un = unidad_de(codigo)
+    n_u, d_u = hist.get(un, [0, 0])
+    brecha = max(0.25, min(3.0, float(brecha_sobre_oficial)))
+    monto = max(1_000_000.0, float(monto_oficial_clp))
+    feats = {
+        "hist_tasa_unidad": (d_u + A * P0) / (n_u + A),
+        "log_hist_n": math.log(n_u + 1),
+        "log10_monto_clp": math.log10(monto),
+        "log_brecha": math.log(brecha),
+        "exceso_brecha": max(0.0, brecha - 1.0),
+    }
+    contrib: dict[str, float] = {}
+    logit = float(coef.get("const", 0.0))
+    for k, b in coef.items():
+        if k == "const" or k not in feats:
+            continue
+        z = (feats[k] - est[k]["media"]) / est[k]["desv"] if est[k]["desv"] > 0 else feats[k]
+        c = float(b) * z
+        contrib[k] = round(c, 4)
+        logit += c
+    p = 1.0 / (1.0 + math.exp(-max(-30.0, min(30.0, logit))))
+    veces = p / P0 if P0 > 0 else 1.0
+    nivel = "alto" if (p >= 0.18 or veces >= 2.0) else "medio" if (p >= 0.10 or veces >= 1.2) else "bajo"
+    tm = (tipo_mandante or "").strip().upper()
+    en_alcance = tm in ("", "MOP")
+    return {
+        "disponible": True,
+        "version": m.get("version", "logit_desierta_brecha_o1_v1"),
+        "probabilidad": round(p, 5),
+        "tasa_base_o1": round(P0, 4),
+        "veces_tasa_base": round(veces, 2),
+        "nivel": nivel,
+        "brecha_sobre_oficial": round(brecha, 4),
+        "unidad": un,
+        "unidad_conocida_o1": un in hist,
+        "confianza": "alta_o1_mop" if en_alcance else "referencia_fuera_o1",
+        "contribuciones": contrib,
+        "metricas_prueba": m.get("metricas_prueba"),
+        "advertencia": (
+            None if en_alcance else
+            f"Modelo calibrado con obras MOP O1 (ROC-AUC 0,75); mandante '{tm}' está fuera del universo de entrenamiento."
+        ),
+    }
+
+
 # --- Capa P(ganar | oferta) enchufable --------------------------------------------------
 
+@lru_cache(maxsize=2)
 def _cargar_modelo_ganar(ruta: Path = RUTA_MODELO_GANAR) -> dict | None:
     if ruta.exists():
         return json.loads(ruta.read_text(encoding="utf-8"))
@@ -155,46 +240,56 @@ def estimar_prob_ganar(
     n_competidores: int = 5,
     tipo_contrato: str = "suma_alzada",
     modelo_ganar: dict | None = None,
+    monto_clp: float | None = None,
 ) -> dict:
-    """Estima P(ganar | oferta / presupuesto_actualizado).
+    """Estima P(ganar | oferta / presupuesto_oficial).
 
-    Si existe ``modelos/riesgo_ganar/modelo_ganar.json`` (entrenado con presupuestos_api_obras.csv),
-    evalúa el logit calibrado. Mientras tanto, usa una curva logística provisional y transparente
-    anclada a 1/n_competidores en razón=1,00.
+    Usa ``modelos/riesgo_ganar/modelo_ganar.json`` (calibrado out-of-time con 12.105 ofertas
+    reales MOP O1, 0% corrupción de montos). Si se pasa `modelo_ganar={}` o falta el JSON,
+    cae a la curva logística provisional anclada a 1/n_competidores en razón=1,00.
     """
     n_comp = max(1, int(n_competidores))
+    razon = max(0.05, float(razon_oferta_presupuesto))
     modelo = modelo_ganar if modelo_ganar is not None else _cargar_modelo_ganar()
 
     if modelo and "coeficientes" in modelo:
         coef = modelo["coeficientes"]
         est = modelo.get("estandarizacion", {})
+        log10_m = (
+            math.log10(monto_clp)
+            if (monto_clp is not None and monto_clp > 0)
+            else float((est.get("log10_monto_clp") or {}).get("media", 8.97))
+        )
         feats = {
-            "razon_oferta_presupuesto": razon_oferta_presupuesto,
+            "razon_oferta_presupuesto": razon,
+            "log_razon_oferta_presupuesto": math.log(razon),
+            "exceso_sobre_presupuesto": max(0.0, razon - 1.0),
             "log_competencia_esperada": math.log(n_comp),
+            "log10_monto_clp": log10_m,
             "es_suma_alzada": 1.0 if tipo_contrato == "suma_alzada" else 0.0,
         }
-        logit = coef.get("const", 0.0)
+        logit = float(coef.get("const", 0.0))
         for k, b in coef.items():
             if k == "const" or k not in feats:
                 continue
             val = feats[k]
             if k in est and est[k].get("desv", 0) > 0:
                 val = (val - est[k]["media"]) / est[k]["desv"]
-            logit += b * val
+            logit += float(b) * val
         p = 1.0 / (1.0 + math.exp(-max(-30.0, min(30.0, logit))))
         return {
             "prob_ganar": round(p, 4),
-            "estado": "calibrado_api",
-            "version": modelo.get("version", "logit_ganar_v1"),
+            "estado": "calibrado_o1_mop" if modelo_ganar is None else "calibrado_api",
+            "version": modelo.get("version", "logit_ganar_o1_v1"),
+            "metricas_prueba": modelo.get("metricas_prueba"),
             "advertencia": None,
         }
 
-    # Curva logística provisional (en razón=1,00 produce ~1/n_comp; sensibilidad -12,5 por unidad de razón)
-    # Con n=5: r=0,90 -> ~46%, r=1,00 -> 20%, r=1,10 -> ~6,7%, r=1,15 -> ~3,7%.
+    # Curva logística provisional (fallback si no existe modelo_ganar.json)
     p_base = min(0.85, max(0.05, 1.0 / n_comp))
     intercepto = math.log(p_base / (1.0 - p_base))
     pendiente = -12.5
-    logit = intercepto + pendiente * (razon_oferta_presupuesto - 1.0)
+    logit = intercepto + pendiente * (razon - 1.0)
     p = 1.0 / (1.0 + math.exp(-max(-30.0, min(30.0, logit))))
     return {
         "prob_ganar": round(p, 4),
@@ -202,7 +297,7 @@ def estimar_prob_ganar(
         "version": "curva_provisional_v0",
         "advertencia": (
             "Curva P(ganar) provisional (anclada a 1/n_competidores en 1,00x presupuesto). "
-            "Ejecuta descargar_presupuestos_api.py y entrena el logit de ofertas para reemplazarla."
+            "Ejecuta entrenar_modelos_o1.py o descargar_presupuestos_api.py para calibrarla."
         ),
     }
 
@@ -254,7 +349,16 @@ def _construir_ventanas_ine(
     return ventanas, glosas
 
 
-# --- Motor Monte Carlo correlacionado ---------------------------------------------------
+# --- Motor Monte Carlo correlacionado con acoplamiento de colas -------------------------
+
+def _inv_triangular(u: float, lo: float, mode: float, hi: float) -> float:
+    """Inversa exacta de la distribución triangular en u ∈ [0, 1]."""
+    u = max(0.0, min(1.0, u))
+    fc = (mode - lo) / (hi - lo)
+    if u < fc:
+        return lo + math.sqrt(u * (hi - lo) * (mode - lo))
+    return hi - math.sqrt((1.0 - u) * (hi - lo) * (hi - mode))
+
 
 def _generar_escenarios_base(
     pesos_canasta: dict[str, float],
@@ -267,8 +371,14 @@ def _generar_escenarios_base(
     semilla: int,
     ipmic: dict,
     tasa_financiera_anual_pct: float | None = None,
+    acoplamiento_cola: float = 0.25,
 ) -> tuple[list[dict], dict[str, str]]:
-    """Pre-genera N escenarios correlacionados (Common Random Numbers para toda la grilla)."""
+    """Pre-genera N escenarios correlacionados (Common Random Numbers + acoplamiento de cola).
+
+    En regímenes de shock de materiales (alza de mercado > mediana + 0,5 desv), los desvíos
+    de ejecución y las extensiones de plazo se desplazan hacia la cola superior para evitar
+    subestimar el CVaR10 durante crisis de abastecimiento (como 2021-2023).
+    """
     if tipo_contrato not in TIPOS_CONTRATO:
         raise ValueError(f"tipo_contrato debe ser uno de {TIPOS_CONTRATO}, no '{tipo_contrato}'.")
     rng = random.Random(semilla)
@@ -287,6 +397,12 @@ def _generar_escenarios_base(
     if resto_meses > 0:
         ventanas_resto, _ = _construir_ventanas_ine(pesos_canasta, resto_meses, ipmic)
 
+    # Referencia de mercado para detectar regímenes de estrés (independiente del reajuste)
+    claves = list(pesos_canasta)
+    alzas_vent = [sum(pesos_canasta[c] * v[c] for c in claves) for v in ventanas]
+    mu_merc = sum(alzas_vent) / len(alzas_vent)
+    sd_merc = math.sqrt(sum((a - mu_merc) ** 2 for a in alzas_vent) / len(alzas_vent)) or 0.05
+
     # Parámetros editables por defecto de desvío de ejecución y extensión de plazo
     # Suma alzada asume mayor riesgo de cantidades/productividad que precios unitarios.
     if tipo_contrato == "suma_alzada":
@@ -295,7 +411,6 @@ def _generar_escenarios_base(
         desvio_tri = (-0.02, 0.005, 0.065)
 
     # Extensión de plazo no compensada (meses extra) × costo indirecto/financiero mensual.
-    # Si llega tasa financiera real (TPM + spread), combina 0,5% GG + costo financiero mensual real.
     atraso_meses_tri = (0.0, 0.8, 4.0)
     tasa_gg_mensual = (
         0.005 + (float(tasa_financiera_anual_pct) / 100.0) / 12.0
@@ -304,30 +419,46 @@ def _generar_escenarios_base(
     )
 
     escenarios: list[dict] = []
-    claves = list(pesos_canasta)
+    escala_bloques = math.sqrt(n_bloques_24)
 
     for _ in range(n_iteraciones):
         bloques = [ventanas[rng.randrange(n_ventanas)] for _ in range(n_bloques_24)]
         bloque_resto = ventanas_resto[rng.randrange(len(ventanas_resto))] if ventanas_resto else None
         alza_mat_total = 0.0
+        alza_merc_total = 0.0
         contrib_mat: dict[str, float] = {}
 
         for clave in claves:
             w = pesos_canasta[clave]
-            # Composición multiplicativa exacta entre bloques + pequeño ruido continuo
             acum = 1.0
             for b in bloques:
                 acum *= (1.0 + b[clave])
             if bloque_resto is not None:
                 acum *= (1.0 + bloque_resto[clave])
             var_grupo = (acum - 1.0) + rng.gauss(0.0, 0.012)
+            alza_merc_total += w * var_grupo
             # Exposición promedio durante ejecución (0,5 curva S) × peso materiales × parte no cubierta
             impacto_pct = w * peso_materiales * 0.5 * var_grupo * frac_no_cubierta
             contrib_mat[clave] = impacto_pct
             alza_mat_total += impacto_pct
 
-        desvio_obra = rng.triangular(*desvio_tri)
-        meses_extra = rng.triangular(*atraso_meses_tri)
+        # Acoplamiento de cola: solo en crisis severas de materiales (z > 1,0, ~top 15% shocks)
+        # usando la media compuesta exacta para no sesgar plazos multi-bloque (>24m).
+        mu_comp = ((1.0 + mu_merc) ** n_bloques_24) - 1.0
+        z_merc = (alza_merc_total - mu_comp) / (sd_merc * escala_bloques)
+        empuje_cola = (
+            acoplamiento_cola * min(1.0, (z_merc - 1.0) / 1.5)
+            if (acoplamiento_cola > 0 and z_merc > 1.0)
+            else 0.0
+        )
+        u_desv = rng.random()
+        u_atr = rng.random()
+        if empuje_cola > 0.0:
+            u_desv = min(0.9999, u_desv + empuje_cola * (1.0 - u_desv))
+            u_atr = min(0.9999, u_atr + empuje_cola * (1.0 - u_atr))
+
+        desvio_obra = _inv_triangular(u_desv, *desvio_tri)
+        meses_extra = _inv_triangular(u_atr, *atraso_meses_tri)
         impacto_atraso = meses_extra * tasa_gg_mensual
 
         factor_costo = max(0.5, 1.0 + alza_mat_total + desvio_obra + impacto_atraso)
@@ -853,7 +984,7 @@ def construir_reduccion_incertidumbre(
     tiene_itemizado = (ctx.get("resumen") or {}).get("metodo_principal") == "por_partida"
     tiene_fecha_real = (ctx.get("origen_fecha_base") or {}).get("tipo") in ("documento", "usuario")
     tiene_mercado_vivo = bool(datos_mercado and (datos_mercado.get("macro") or {}).get("estado") == "ok")
-    tiene_logit_api = ganar_obj.get("estado") == "calibrado_api"
+    tiene_logit_api = ganar_obj.get("estado") in ("calibrado_api", "calibrado_o1_mop")
 
     checklist = {
         "itemizado_por_partida": tiene_itemizado,
@@ -930,9 +1061,18 @@ def evaluar_riesgo_hibrido(
     ipmic: dict | None = None,
     datos_mercado: dict | None = None,
     contexto_presupuesto: dict | None = None,
+    presupuesto_oficial_clp: float | None = None,
+    acoplamiento_cola: float = 0.25,
 ) -> dict:
-    """Combina M7 (desierta) + Monte Carlo correlacionado (INE) + P(ganar) -> Valor Esperado."""
+    """Combina M7 + Logit brecha O1 + Monte Carlo con acoplamiento de colas + P(ganar) calibrado."""
     presupuesto_actualizado_clp = _validar_finito("presupuesto_actualizado_clp", presupuesto_actualizado_clp)
+    if presupuesto_oficial_clp is not None:
+        presupuesto_oficial_clp = _validar_finito("presupuesto_oficial_clp", presupuesto_oficial_clp)
+        if presupuesto_oficial_clp <= 0:
+            raise ValueError("presupuesto_oficial_clp debe ser mayor a cero.")
+    acoplamiento_cola = _validar_finito("acoplamiento_cola", acoplamiento_cola)
+    if not (0.0 <= acoplamiento_cola <= 1.0):
+        raise ValueError("acoplamiento_cola debe estar entre 0 y 1.")
     costo_sobre_presupuesto_ratio = _validar_finito("costo_sobre_presupuesto_ratio", costo_sobre_presupuesto_ratio)
     peso_materiales = _validar_finito("peso_materiales", peso_materiales)
     cobertura_reajuste = _validar_finito("cobertura_reajuste", cobertura_reajuste)
@@ -1001,17 +1141,37 @@ def evaluar_riesgo_hibrido(
         )
     )
 
-    # 1. Semáforo de desierta (M7 real)
+    monto_oficial_ref = (
+        float(presupuesto_oficial_clp)
+        if presupuesto_oficial_clp is not None
+        else float(presupuesto_actualizado_clp)
+    )
+    brecha_desfase = float(presupuesto_actualizado_clp) / monto_oficial_ref
+
+    # 1. Semáforo de desierta:
+    #    - M7 recibe el monto OFICIAL (nunca el inflado por IPMIC, evitando inversión de signo).
+    #    - Logit O1 por brecha evalúa P(desierta | oferta / presupuesto_oficial), sensible al desfase.
     desierta_m7 = evaluar_desierta_m7(
         codigo=codigo,
-        monto_clp=presupuesto_actualizado_clp,
+        monto_clp=monto_oficial_ref,
         moneda=moneda,
         tipo_mandante=tipo_mandante,
         mandante=mandante,
     )
-    p_desierta = desierta_m7["probabilidad"]
+    brecha_obj = oferta_eval / monto_oficial_ref
+    desierta_brecha = evaluar_desierta_brecha_o1(
+        codigo=codigo,
+        monto_oficial_clp=monto_oficial_ref,
+        brecha_sobre_oficial=brecha_obj,
+        tipo_mandante=tipo_mandante,
+    )
+    p_desierta_obj = (
+        desierta_brecha["probabilidad"]
+        if desierta_brecha.get("disponible") and desierta_brecha.get("probabilidad") is not None
+        else desierta_m7["probabilidad"]
+    )
 
-    # 2. Escenarios correlacionados de costos (Common Random Numbers)
+    # 2. Escenarios correlacionados de costos (Common Random Numbers + acoplamiento de cola)
     escenarios, glosas = _generar_escenarios_base(
         pesos_canasta=canasta,
         plazo_meses=plazo_meses,
@@ -1023,6 +1183,7 @@ def evaluar_riesgo_hibrido(
         semilla=semilla,
         ipmic=datos_ipmic,
         tasa_financiera_anual_pct=tasa_fin_anual,
+        acoplamiento_cola=acoplamiento_cola,
     )
 
     # 3. Evaluación detallada en la oferta objetivo (con Tornado Spearman completo)
@@ -1035,15 +1196,22 @@ def evaluar_riesgo_hibrido(
         incluir_tornado=True,
     )
     razon_obj = oferta_eval / presupuesto_actualizado_clp
-    ganar_obj = estimar_prob_ganar(razon_obj, n_competidores=n_comp_efectivo, tipo_contrato=tipo_contrato)
-    ve_obj = ganar_obj["prob_ganar"] * (1.0 - p_desierta) * mc_objetivo["margen_esperado_clp"] - costo_estudiar
+    ganar_obj = estimar_prob_ganar(
+        brecha_obj,
+        n_competidores=n_comp_efectivo,
+        tipo_contrato=tipo_contrato,
+        monto_clp=monto_oficial_ref,
+    )
+    ve_obj = ganar_obj["prob_ganar"] * (1.0 - p_desierta_obj) * mc_objetivo["margen_esperado_clp"] - costo_estudiar
 
     # 4. Curva de Valor Esperado sobre la grilla de precios candidatos
+    #    Tanto P(ganar) como P(desierta) varían con la brecha real sobre el presupuesto oficial.
     grilla_extra = (1.20, 1.25) if (costo_base / presupuesto_actualizado_clp) > 0.98 else ()
     razones = sorted({*GRILLA_RAZONES_DEFECTO, *grilla_extra, round(razon_obj, 4)})
     curva: list[dict] = []
     for r in razones:
         p_of = presupuesto_actualizado_clp * r
+        brecha_r = p_of / monto_oficial_ref
         mc = evaluar_escenarios_para_oferta(
             oferta_clp=p_of,
             costo_esperado_clp=costo_base,
@@ -1052,12 +1220,30 @@ def evaluar_riesgo_hibrido(
             margen_meta_pct=margen_meta_pct,
             incluir_tornado=False,
         )
-        pg = estimar_prob_ganar(r, n_competidores=n_comp_efectivo, tipo_contrato=tipo_contrato)
-        ve = pg["prob_ganar"] * (1.0 - p_desierta) * mc["margen_esperado_clp"] - costo_estudiar
+        pg = estimar_prob_ganar(
+            brecha_r,
+            n_competidores=n_comp_efectivo,
+            tipo_contrato=tipo_contrato,
+            monto_clp=monto_oficial_ref,
+        )
+        pd_r_obj = evaluar_desierta_brecha_o1(
+            codigo=codigo,
+            monto_oficial_clp=monto_oficial_ref,
+            brecha_sobre_oficial=brecha_r,
+            tipo_mandante=tipo_mandante,
+        )
+        p_des_r = (
+            pd_r_obj["probabilidad"]
+            if pd_r_obj.get("disponible") and pd_r_obj.get("probabilidad") is not None
+            else desierta_m7["probabilidad"]
+        )
+        ve = pg["prob_ganar"] * (1.0 - p_des_r) * mc["margen_esperado_clp"] - costo_estudiar
         curva.append({
             "razon_sobre_presupuesto_actualizado": round(r, 4),
+            "razon_sobre_presupuesto_oficial": round(brecha_r, 4),
             "oferta_clp": round(p_of),
             "prob_ganar_pct": round(pg["prob_ganar"] * 100.0, 2),
+            "prob_desierta_pct": round(p_des_r * 100.0, 2),
             "margen_esperado_pct": mc["margen_esperado_pct"],
             "margen_esperado_clp": mc["margen_esperado_clp"],
             "margen_p10_pct": mc["margen_p10_pct"],
@@ -1115,6 +1301,8 @@ def evaluar_riesgo_hibrido(
         nivel_global = "favorable"
 
     advertencias = [desierta_m7["advertencia_monto"]]
+    if desierta_brecha.get("advertencia"):
+        advertencias.append(desierta_brecha["advertencia"])
     if ganar_obj["advertencia"]:
         advertencias.append(ganar_obj["advertencia"])
     if datos_mercado and origen_competencia == "comparables_mercado_publico":
@@ -1133,9 +1321,12 @@ def evaluar_riesgo_hibrido(
         "codigo": codigo,
         "semaforo_integrado": nivel_global,
         "parametros_simulacion": {
+            "presupuesto_oficial_clp": round(monto_oficial_ref),
             "presupuesto_actualizado_clp": round(presupuesto_actualizado_clp),
+            "brecha_desfase_actualizado_sobre_oficial": round(brecha_desfase, 4),
             "oferta_evaluada_clp": round(oferta_eval),
             "razon_oferta_sobre_actualizado": round(razon_obj, 4),
+            "razon_oferta_sobre_oficial": round(brecha_obj, 4),
             "costo_esperado_base_clp": round(costo_base),
             "costo_ofertar_clp": round(costo_estudiar),
             "plazo_meses": plazo_meses,
@@ -1143,6 +1334,7 @@ def evaluar_riesgo_hibrido(
             "reajuste_polinomico": reajuste_polinomico,
             "cobertura_reajuste": cobertura_reajuste if reajuste_polinomico else 0.0,
             "peso_materiales": peso_materiales,
+            "acoplamiento_cola": acoplamiento_cola,
             "n_competidores_esperados": n_comp_efectivo,
             "origen_competencia": origen_competencia,
             "tasa_financiera_anual_pct": tasa_fin_anual,
@@ -1152,13 +1344,14 @@ def evaluar_riesgo_hibrido(
         },
         "mercado_vivo": datos_mercado,
         "desierta_m7": desierta_m7,
+        "desierta_brecha_o1": desierta_brecha,
         "probabilidad_ganar": ganar_obj,
         "monte_carlo_oferta": mc_objetivo,
         "matriz_riesgo": matriz_riesgo,
         "reduccion_incertidumbre": reduccion_incertidumbre,
         "valor_esperado_oferta": {
             "valor_esperado_clp": round(ve_obj),
-            "formula": "P(ganar) * (1 - P(desierta_M7)) * E[Margen] - Costo_ofertar",
+            "formula": "P(ganar | oferta/oficial) * (1 - P(desierta | brecha)) * E[Margen] - Costo_ofertar",
             "conviene_ofertar_por_ve": ve_obj > 0,
         },
         "recomendaciones_precio": {
@@ -1210,6 +1403,7 @@ def evaluar_riesgo_hibrido_caso(
 
     hibrido = evaluar_riesgo_hibrido(
         presupuesto_actualizado_clp=pres["resumen"]["monto_actualizado_clp"],
+        presupuesto_oficial_clp=pres["resumen"]["monto_original_clp"],
         codigo=pres["codigo"],
         division=div,
         pesos_canasta=canasta,
