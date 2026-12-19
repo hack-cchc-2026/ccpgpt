@@ -14,6 +14,7 @@ from agente.herramientas.ejecutor import Herramientas
 from agente.herramientas.registro import Registro
 from agente.ingesta.indice import Indice
 from agente.reglas.consistencia import candidatos_itemizado_eett
+from agente.router import enrutar_pedido, plan_ejecucion
 
 RAIZ = Path(__file__).resolve().parent.parent
 MODOS = ("mandante", "ofertante")
@@ -242,6 +243,12 @@ class Sesion:
                 "candidatos": {e: [c["id"] for c in cands if c["estado"] == e]
                                for e in ("abierto", "hallazgo", "descartado")},
                 "nota": "Todos los hallazgos están pendientes: una persona los aprueba o descarta."}
+
+    def enrutar(self, consulta: str, aclaraciones: list[str] | None = None) -> dict:
+        if not (consulta or "").strip():
+            raise ErrorConector("Indica el pedido del usuario en «consulta».")
+        ruta = enrutar_pedido(consulta, cliente=None, aclaraciones=aclaraciones)
+        return plan_ejecucion(ruta)
 
 
 HERRAMIENTAS_CASO = [h["name"] for h in herramientas_disponibles()]

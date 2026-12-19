@@ -11,9 +11,10 @@ TELEFONO = re.compile(r"\+56[\s-]?9?[\s-]?\d{4}[\s-]?\d{4}\b")
 PATRONES = {"RUT": RUT, "EMAIL": EMAIL, "TELEFONO": TELEFONO}
 
 
-# Prefijos que identifican un código BIP (proyecto de inversión pública, no RUT).
+# Prefijos que identifican un código BIP (proyecto de inversión pública, no RUT),
+# tanto en texto plano ("BIP 40077951-0") como en JSON ('"codigo_bip": "40077951-0"').
 PREFIJO_BIP = re.compile(
-    r"(?:c[oó]d(?:igo)?\.?\s*)?\bbip(?:\s*(?:n[°º.]?|c[oó]d(?:igo)?\.?))?\s*[:#-]?\s*$",
+    r"(?:c[oó]d(?:igo)?[._\s]*)?(?:\b|_)bip(?:\s*(?:n[°º.]?|c[oó]d(?:igo)?\.?))?[\"' ]*[:#-]?[\"' ]*$",
     re.IGNORECASE,
 )
 

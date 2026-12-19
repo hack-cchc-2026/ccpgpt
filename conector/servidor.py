@@ -23,6 +23,12 @@ log = logging.getLogger("ccpgpt.conector")
 
 INSTRUCCIONES = SYSTEM_COMUN + """
 Cómo trabajar con este conector:
+- pedido_enrutar clasifica el pedido del usuario en Condición 1 (toda la vida del proyecto:
+  MP + BIP + SEIA + revisión documental F4) o Condición 2 (fast-path para un dato puntual:
+  solo la licitación, fechas, monto, estado o garantías). Úsala al inicio cuando la intención
+  o la ruta no sean obvias; si pide aclaración, haz esa única pregunta al usuario antes de buscar.
+  Nota: análisis de presupuesto, modelo predictivo y matriz de riesgo están desconectados
+  (en desarrollo paralelo): nunca inventes proyecciones ni puntajes de riesgo.
 - licitaciones_buscar busca en Mercado Público (estado, región, comunas, tipo, texto, palabras).
   Cuando el usuario pregunte por un proyecto o un código BIP, busca primero por el código BIP y
   también por el nombre del recinto/obra usando sinónimos y quitando verbos de etapa (reposición,
@@ -174,6 +180,19 @@ PROPIAS = [
                     "para armar el resumen.",
      "inputSchema": {**_OBJ, "properties": {}, "required": []},
      "annotations": {"readOnlyHint": True}},
+    {"name": "pedido_enrutar",
+     "description": "Clasifica el pedido del usuario en Condición 1 (toda la vida del proyecto: "
+                    "BIP + Mercado Público + SEIA + revisión F4) o Condición 2 (fast-path para "
+                    "un dato específico: licitación, fechas, monto, estado o garantías) y "
+                    "devuelve el plan de herramientas a ejecutar o una sola pregunta si el "
+                    "pedido es ambiguo. Sin red. Mantiene presupuesto, modelo predictivo y "
+                    "matriz de riesgo marcados como desconectados (en desarrollo paralelo).",
+     "inputSchema": {**_OBJ, "properties": {
+         "consulta": {"type": "string", "description": "Pedido original del usuario."},
+         "aclaraciones": {"type": ["array", "null"], "items": {"type": "string"},
+                          "description": "Respuestas breves del usuario a aclaraciones previas."}},
+         "required": ["consulta"]},
+     "annotations": {"readOnlyHint": True}},
 ]
 ESCRIBEN = {"hallazgo_registrar", "candidato_descartar"}
 
@@ -205,6 +224,10 @@ def ejecutar(sesion: Sesion, nombre: str, args: dict) -> tuple[str, bool]:
             return json.dumps(sesion.expediente_seia(args.get("expediente", "")), ensure_ascii=False), False
         if nombre == "hallazgos_ver":
             return json.dumps(sesion.revision(), ensure_ascii=False), False
+        if nombre == "pedido_enrutar":
+            return json.dumps(sesion.enrutar(args.get("consulta", ""),
+                                             args.get("aclaraciones")),
+                              ensure_ascii=False), False
         return sesion.herramientas()(nombre, args), False
     except (ErrorHerramienta, ErrorConector) as e:
         return str(e), True
