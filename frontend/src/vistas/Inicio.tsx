@@ -17,11 +17,18 @@ const MODULOS = [
 export function Inicio() {
   const navegar = useNavigate()
   const { error: sinAgente } = usePeticion(api.config)
+  const { datos: clientes } = usePeticion(api.clientesIA)
+  const conectados = (clientes ?? []).filter((c) => c.conectado)
+  const detectados = (clientes ?? []).filter((c) => c.detectado)
   // entrar lanza el recorrido guiado sobre la plataforma real
   const entrar = () => {
     sessionStorage.setItem(CLAVE_INICIO, '1')
     sessionStorage.setItem(CLAVE_RECORRIDO, 'pendiente')
     navegar('/')
+  }
+  const irAConectar = () => {
+    sessionStorage.setItem(CLAVE_INICIO, '1')
+    navegar('/perfil')
   }
 
   return (
@@ -49,6 +56,17 @@ export function Inicio() {
           <button className="inicio__entrar" onClick={entrar}>
             Entrar a la plataforma <span aria-hidden>→</span>
           </button>
+          {!sinAgente && (
+            <p className="tenue" style={{ marginTop: '0.85rem', fontSize: '0.9rem' }}>
+              {conectados.length > 0 ? (
+                <>Conectado a tu cuenta vía MCP ({conectados.map((c) => c.nombre).join(', ')}) · <button className="enlace" onClick={irAConectar}>Gestionar</button></>
+              ) : detectados.length > 0 ? (
+                <>Detectamos {detectados.map((c) => c.nombre).join(', ')} en este equipo · <button className="enlace" onClick={irAConectar}>Conectar en 1 clic sin API key →</button></>
+              ) : (
+                <><button className="enlace" onClick={irAConectar}>Conectar a tu cuenta de IA (sin API key) →</button></>
+              )}
+            </p>
+          )}
         </div>
 
         <p className="inicio__dato">

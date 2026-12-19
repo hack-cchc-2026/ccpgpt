@@ -7,12 +7,15 @@
  * sus hallazgos y candidatos en `estado/conector.sqlite`. La clave de Anthropic nunca pasa
  * por aquí: la lee el harness desde su .env.
  */
-import { spawn, type ChildProcess } from 'node:child_process'
+import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { promisify } from 'node:util'
 import type { Connect, Plugin } from 'vite'
+
+const execFileAsync = promisify(execFile)
 
 export type ModoCliente = 'vivo' | 'repetir' | 'simulado'
 export type OrigenCaso = 'evals' | 'conector'
@@ -327,6 +330,15 @@ export function crearPuente(opciones: Opciones) {
     res.end(JSON.stringify(datos))
   }
 
+  async function correrConectorCli(args: string[]) {
+    const { stdout } = await execFileAsync(opciones.python, ['-m', 'conector', ...args, '--json'], {
+      cwd: opciones.raiz,
+      env: { ...process.env, PYTHONPATH: opciones.raiz },
+      timeout: 15_000,
+    })
+    return JSON.parse(stdout)
+  }
+
   const middleware: Connect.NextHandleFunction = async (req, res, next) => {
     const url = new URL(req.url ?? '/', 'http://localhost')
     const partes = url.pathname.split('/').filter(Boolean) // ['api', ...]
@@ -340,6 +352,27 @@ export function crearPuente(opciones: Opciones) {
           modulos: MODULOS,
           tiene_grabaciones: hayGrabaciones(),
         })
+      }
+
+      // GET /api/conector/clientes
+      if (req.method === 'GET' && partes[1] === 'conector' && partes[2] === 'clientes' && partes.length === 3) {
+        return json(res, 200, await correrConectorCli(['detectar']))
+      }
+
+      // POST /api/conector/instalar | /api/conector/desinstalar {cliente}
+      if (req.method === 'POST' && partes[1] === 'conector' && (partes[2] === 'instalar' || partes[2] === 'desinstalar') && partes.length === 3) {
+        const { cliente } = await leerCuerpo(req)
+        if (!cliente || !SEGURO.test(cliente)) return json(res, 400, { error: 'cliente inválido' })
+        try {
+          return json(res, 200, await correrConectorCli([partes[2], cliente]))
+        } catch (err) {
+          const stderr = (err as { stderr?: string }).stderr?.trim()
+          let msg = String(err)
+          if (stderr) {
+            try { msg = JSON.parse(stderr).error ?? stderr } catch { msg = stderr }
+          }
+          return json(res, 400, { error: msg })
+        }
       }
 
       // GET /api/casos
