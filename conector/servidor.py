@@ -22,6 +22,14 @@ from conector.sesion import MODOS, ErrorConector, Sesion
 log = logging.getLogger("ccpgpt.conector")
 
 INSTRUCCIONES = SYSTEM_COMUN + """
+Qué es este conector: el copiloto de la constructora para decidir y preparar una oferta a obra
+pública. Responde tres preguntas con cifras de herramientas y citas verificadas: ¿vale la pena
+ofertar? (presupuesto al presente, historia de la obra, riesgo de desierta), ¿a qué precio? (curva
+de valor esperado con el costo propio de la empresa; si no lo da, di que el margen es un supuesto)
+y ¿mi oferta queda admisible? (oferta_revisar_admisibilidad y revisión de bases). No recomiendes un
+precio único ni compares empresas: cada empresa decide con su propio costo. Si citas una tasa de
+desierta, di su universo (ver definiciones_desierta): ~1% general, 8-10% MOP O1, no son comparables.
+
 Cómo trabajar con este conector:
 - pedido_enrutar clasifica el pedido del usuario en Condición 1 (toda la vida del proyecto o
   la decisión de ofertar/publicar: MP + BIP + SEIA + revisión documental F4 + presupuesto al
@@ -48,6 +56,10 @@ Cómo trabajar con este conector:
 - hallazgo_registrar verifica cada cita contra el documento (y permite hasta 3 citas_adicionales
   para hallazgos que cruzan documentos): si la rechaza, lee el mensaje, vuelve a leer la página
   y corrige. Nunca inventes una cita ni una cifra para que pase.
+- oferta_revisar_admisibilidad es el chequeo final antes de que la constructora envíe: entrega el
+  checklist de la ficha y las bases y, con los datos de la oferta, marca cada punto ok, falla o
+  no verificable. Úsala siempre que el usuario vaya a ofertar; nunca declares una oferta «lista»
+  si el resumen tiene fallas o puntos no verificables.
 - Al terminar, usa hallazgos_ver y entrega un resumen corto al usuario.
 """
 
@@ -293,6 +305,37 @@ PROPIAS = [
          "meses_atras": {"type": ["integer", "null"], "description": "Ventana hacia atrás en meses (default 12)."}},
          "required": []},
      "annotations": {"readOnlyHint": True, "openWorldHint": True}},
+    {"name": "oferta_revisar_admisibilidad",
+     "description": (
+         "Revisa ANTES de enviar si la oferta de la constructora puede quedar inadmisible (la "
+         "primera causa de desierta en las actas: 68 de 224; precio sobre presupuesto: 24). Lee la "
+         "ficha de Mercado Público (garantías con monto, vencimiento y glosa; anexos exigidos; "
+         "cierre) y, si están adjuntas, las bases administrativas (citas textuales con doc_id y "
+         "página para hallazgo_registrar). Con «oferta» contrasta punto por punto: monto, "
+         "vencimiento, emisión y glosa de la garantía de seriedad, anexos faltantes, itemizado vs "
+         "total, oferta vs presupuesto, entrega antes del cierre y garantía de fiel cumplimiento. "
+         "Sin red y sin LLM; devuelve calculo_id. Requiere una licitación abierta."),
+     "inputSchema": {**_OBJ, "properties": {
+         "oferta": {"type": ["object", "null"], "additionalProperties": False,
+                    "description": "Datos de la oferta a revisar (todo opcional). Sin esto, solo entrega el checklist.",
+                    "properties": {
+                        "garantia_seriedad": {
+                            "type": ["object", "null"], "additionalProperties": False,
+                            "properties": {
+                                "monto_clp": {"type": ["number", "null"]},
+                                "vencimiento": {"type": ["string", "null"], "description": "AAAA-MM-DD"},
+                                "fecha_emision": {"type": ["string", "null"], "description": "AAAA-MM-DD"},
+                                "instrumento": {"type": ["string", "null"], "description": "Boleta, vale vista, póliza, certificado de fianza."},
+                                "glosa": {"type": ["string", "null"]}}},
+                        "anexos_incluidos": {"type": ["array", "null"], "items": {"type": ["string", "integer"]},
+                                             "description": "Números o nombres de los anexos que van en la oferta."},
+                        "oferta_total_clp": {"type": ["number", "null"]},
+                        "itemizado_total_clp": {"type": ["number", "null"]},
+                        "fecha_entrega": {"type": ["string", "null"], "description": "AAAA-MM-DD"},
+                        "garantia_fiel_disponible": {"type": ["boolean", "null"],
+                                                     "description": "Si la empresa puede emitir la garantía de fiel cumplimiento al ganar."}}}},
+         "required": []},
+     "annotations": {"readOnlyHint": True}},
 ]
 ESCRIBEN = {"hallazgo_registrar", "candidato_descartar"}
 
@@ -334,6 +377,8 @@ def ejecutar(sesion: Sesion, nombre: str, args: dict) -> tuple[str, bool]:
             return json.dumps(sesion.evaluar_riesgo_hibrido(args), ensure_ascii=False), False
         if nombre == "mercado_consultar":
             return json.dumps(sesion.mercado(args), ensure_ascii=False), False
+        if nombre == "oferta_revisar_admisibilidad":
+            return json.dumps(sesion.revisar_admisibilidad(args), ensure_ascii=False), False
         return sesion.herramientas()(nombre, args), False
     except (ErrorHerramienta, ErrorConector) as e:
         return str(e), True

@@ -10,8 +10,10 @@ from agente.herramientas.registro import Registro
 from agente.ingesta.indice import Indice
 from agente.reglas.riesgo_hibrido import (
     estimar_prob_ganar,
+    competencia_esperada_unidad,
     evaluar_desierta_brecha_o1,
     evaluar_desierta_m7,
+    evaluar_desierta_mercado_o1,
     evaluar_riesgo_hibrido,
     evaluar_riesgo_hibrido_caso,
     puertos_hibridos_para_caso,
@@ -49,7 +51,10 @@ def test_curva_prob_ganar_provisional_y_modelo_calibrado():
     assert p_base["estado"] == "calibrado_o1_mop"
     assert p_base["advertencia"] is None
     assert p_barato["prob_ganar"] > p_base["prob_ganar"] > p_caro["prob_ganar"]
-    assert p_base["metricas_prueba"]["roc_auc"] >= 0.77
+    # Métrica honesta: competencia esperada causal (no los oferentes reales) y mejor que la tasa constante
+    met = p_base["metricas_prueba"]
+    assert 0.62 <= met["roc_auc"] < met["roc_auc_con_oferentes_reales_no_usar"]
+    assert met["brier_score"] < met["brier_tasa_constante"]
 
     # Fallback provisional explícito cuando se pasa modelo_ganar vacío
     p_prov = estimar_prob_ganar(1.00, n_competidores=5, modelo_ganar={})
@@ -398,3 +403,45 @@ def test_robustez_brecha_desfase_sin_inversion_de_signo_y_acoplamiento_cola():
     # 4. Logit brecha O1 avisa explícitamente si el mandante está fuera del alcance MOP O1
     fuera = evaluar_desierta_brecha_o1("1019-86-LE24", 100_000_000, 1.25, tipo_mandante="SERVIU")
     assert fuera["confianza"] == "referencia_fuera_o1" and fuera["advertencia"] is not None
+
+
+def test_prob_ganar_sin_fuga_y_condicionada_a_no_desierta():
+    modelo = json.loads((RAIZ / "modelos" / "riesgo_ganar" / "modelo_ganar.json").read_text(encoding="utf-8"))
+    assert modelo["condicionado_a"] == "licitacion_no_desierta"
+    assert "antes" in modelo["competencia_esperada"]["definicion"]
+    # Sin parámetro, la competencia sale del historial de la unidad o de la mediana global O1, no de un 5 fijo
+    _, origen = competencia_esperada_unidad("UNIDAD-INEXISTENTE-X")
+    assert origen == "mediana_global_o1"
+    un = next(iter(modelo["competencia_esperada"]["por_unidad"]))
+    valor, origen = competencia_esperada_unidad(f"{un}-1-O124")
+    assert origen == "historial_unidad_o1" and valor == modelo["competencia_esperada"]["por_unidad"][un]
+
+
+def test_desierta_usa_oferta_minima_esperada_no_la_propia():
+    # Mercado al presupuesto: ofertar bajo baja el riesgo; ofertar sobre el mercado ya no lo cambia
+    bajo = evaluar_desierta_mercado_o1("1369-30-O126", 500_000_000, 1.0, razon_oferta_propia=0.80)
+    sobre = evaluar_desierta_mercado_o1("1369-30-O126", 500_000_000, 1.0, razon_oferta_propia=1.60)
+    muy_sobre = evaluar_desierta_mercado_o1("1369-30-O126", 500_000_000, 1.0, razon_oferta_propia=3.0)
+    solo_mercado = evaluar_desierta_mercado_o1("1369-30-O126", 500_000_000, 1.0)
+    assert bajo["probabilidad"] < sobre["probabilidad"]
+    assert muy_sobre["probabilidad"] - sobre["probabilidad"] < 0.01
+    assert muy_sobre["probabilidad"] == pytest.approx(solo_mercado["probabilidad"], abs=0.002)
+    # Mercado caro sube el riesgo aunque mi oferta sea la misma
+    caro = evaluar_desierta_mercado_o1("1369-30-O126", 500_000_000, 1.35, razon_oferta_propia=1.0)
+    assert caro["probabilidad"] > evaluar_desierta_mercado_o1("1369-30-O126", 500_000_000, 1.0, 1.0)["probabilidad"]
+
+
+def test_valor_esperado_descuenta_la_desierta_una_sola_vez():
+    res = evaluar_riesgo_hibrido(
+        presupuesto_actualizado_clp=600_000_000,
+        presupuesto_oficial_clp=500_000_000,
+        codigo="1369-30-O126",
+        tipo_mandante="MOP",
+        n_iteraciones=800,
+        semilla=7,
+    )
+    costo = res["parametros_simulacion"]["costo_ofertar_clp"]
+    assert res["parametros_simulacion"]["origen_brecha_mercado"] == "desfase_ipmic_presupuesto_actualizado"
+    for c in res["curva_valor_esperado"]:
+        ve = (1 - c["prob_desierta_pct"] / 100) * (c["prob_ganar_pct"] / 100) * c["margen_esperado_clp"] - costo
+        assert c["valor_esperado_clp"] == pytest.approx(ve, rel=0.002, abs=2_000)

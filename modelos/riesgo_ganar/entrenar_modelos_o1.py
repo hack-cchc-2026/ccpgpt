@@ -8,7 +8,12 @@ MontoEstimado en O1):
 
 Genera:
 1. `modelos/riesgo_ganar/modelo_ganar.json`:
-   P(ganar | oferta / presupuesto_oficial, n_competidores, log10_monto_oficial)
+   P(ganar | no desierta, oferta / presupuesto_oficial, competencia_esperada, log10_monto_oficial)
+   - competencia_esperada es CAUSAL: mediana de oferentes de las últimas 20 licitaciones de la
+     misma unidad de compra publicadas ANTES (global si la unidad tiene < 3). El número real de
+     oferentes solo se conoce tras la apertura; usarlo inflaba el ROC-AUC de 0,66 a 0,77.
+   - Se entrena solo con licitaciones adjudicadas: el motor ya multiplica por (1 - P(desierta)),
+     así que incluir las ofertas de licitaciones desiertas como «no gana» descontaba dos veces.
 2. `modelos/riesgo_desierta/modelo/modelo_desierta_brecha_o1.json`:
    P(desierta | brecha sobre presupuesto oficial, historial causal de unidad, log10_monto_oficial)
 """
@@ -17,7 +22,8 @@ from __future__ import annotations
 import csv
 import json
 import math
-from collections import defaultdict
+import statistics
+from collections import defaultdict, deque
 from pathlib import Path
 
 RAIZ_EXTRACTOR = Path(__file__).resolve().parents[2]
@@ -25,6 +31,19 @@ RAIZ_WORKSPACE = RAIZ_EXTRACTOR.parent
 DIR_MOP = RAIZ_WORKSPACE / "mop-sobreprecio" / "salida" / "v2"
 RUTA_GANAR = RAIZ_EXTRACTOR / "modelos" / "riesgo_ganar" / "modelo_ganar.json"
 RUTA_DESIERTA_O1 = RAIZ_EXTRACTOR / "modelos" / "riesgo_desierta" / "modelo" / "modelo_desierta_brecha_o1.json"
+
+
+VENTANA_COMPETENCIA = 20
+MIN_HISTORIA_UNIDAD = 3
+
+
+def competencia_esperada(previas, hist_global) -> float:
+    """Mediana de oferentes conocida ANTES de publicar (unidad si tiene >= 3; si no, global)."""
+    if len(previas) >= MIN_HISTORIA_UNIDAD:
+        return float(statistics.median(previas))
+    if hist_global:
+        return float(statistics.median(hist_global))
+    return 4.0
 
 
 def _sigmoid(z: float) -> float:
@@ -163,10 +182,9 @@ def entrenar_todo(dir_mop: Path = DIR_MOP) -> tuple[dict, dict]:
                 "gana": o["seleccionada"] == "True",
             })
 
-    # === 1. MODELO P(GANAR | oferta / presupuesto_oficial, competencia, tamaño) ===
-    # Tres variables parsimoniosas y sin colinealidad (monotonicidad estricta garantizada en r > 0).
+    # === 1. MODELO P(GANAR | no desierta, oferta / presupuesto_oficial, competencia causal, tamaño) ===
     feats_g = ["log_razon_oferta_presupuesto", "log_competencia_esperada", "log10_monto_clp"]
-    rows_g = []
+    candidatas = []
     for cod, bids in por_lic.items():
         lic = lics[cod]
         if lic["Tipo"] != "O1" or lic["Estado"] not in ("Adjudicada", "Desierta (o art. 3 ó 9 Ley 19.886)"):
@@ -179,8 +197,21 @@ def entrenar_todo(dir_mop: Path = DIR_MOP) -> tuple[dict, dict]:
             continue
         if lic["Estado"] == "Adjudicada" and not any(b["gana"] for b in bids):
             continue
-        yr = int(lic["FechaPublicacion"][:4])
-        n_of = len(bids)
+        candidatas.append((lic["FechaPublicacion"], cod, lic, bids, m))
+    candidatas.sort(key=lambda t: (t[0], t[1]))
+
+    hist_comp: dict[str, deque] = defaultdict(lambda: deque(maxlen=VENTANA_COMPETENCIA))
+    hist_global: deque = deque(maxlen=200)
+    rows_g = []
+    for fecha, cod, lic, bids, m in candidatas:
+        unidad = cod.split("-")[0]
+        previas = hist_comp[unidad]
+        comp_esp = competencia_esperada(previas, hist_global)
+        hist_comp[unidad].append(len(bids))
+        hist_global.append(len(bids))
+        if lic["Estado"] != "Adjudicada":
+            continue  # P(ganar | no desierta): la desierta la modela el otro logit
+        yr = int(fecha[:4])
         for b in bids:
             r = b["val"] / m
             if not (0.25 <= r <= 3.0):
@@ -188,10 +219,14 @@ def entrenar_todo(dir_mop: Path = DIR_MOP) -> tuple[dict, dict]:
             rows_g.append({
                 "yr": yr,
                 "r": r,
-                "x": [math.log(r), math.log(n_of), math.log10(m)],
+                "x": [math.log(r), math.log(comp_esp), math.log10(m)],
                 "y": 1 if b["gana"] else 0,
-                "n_of": n_of,
+                "comp_esp": comp_esp,
             })
+    competencia_unidades = {
+        un: round(competencia_esperada(h, hist_global), 1) for un, h in sorted(hist_comp.items()) if len(h) >= 3
+    }
+    competencia_global = round(competencia_esperada(deque(), hist_global), 1)
 
     tr_g = [row for row in rows_g if row["yr"] <= 2022]
     te_g = [row for row in rows_g if row["yr"] >= 2023]
@@ -207,12 +242,13 @@ def entrenar_todo(dir_mop: Path = DIR_MOP) -> tuple[dict, dict]:
     # Benchmark contra la curva provisional (-12,5)
     p_prov = []
     for row in te_g:
-        p_base = min(0.85, max(0.05, 1.0 / row["n_of"]))
+        p_base = min(0.85, max(0.05, 1.0 / row["comp_esp"]))
         p_prov.append(_sigmoid(math.log(p_base / (1.0 - p_base)) - 12.5 * (row["r"] - 1.0)))
 
     modelo_ganar = {
-        "nombre": "Logit calibrado P(ganar) obras MOP O1",
-        "version": "logit_ganar_o1_v1",
+        "nombre": "Logit P(ganar | no desierta) obras MOP O1, competencia causal",
+        "version": "logit_ganar_o1_v2_causal",
+        "condicionado_a": "licitacion_no_desierta",
         "fuente_datos": "ChileCompra datos abiertos MOP O1 (2019-2025, 0% mezcla monto adjudicado)",
         "entrenamiento": {"periodo": "2019-2022", "n_ofertas": len(tr_g), "n_ganadoras": sum(ytr_g)},
         "prueba_temporal": {"periodo": "2023-2025", "n_ofertas": len(te_g), "n_ganadoras": sum(yte_g)},
@@ -225,18 +261,30 @@ def entrenar_todo(dir_mop: Path = DIR_MOP) -> tuple[dict, dict]:
             "pr_auc": round(_pr_auc(yte_g, p_te_g), 4),
             "brier_score": round(_brier(yte_g, p_te_g), 4),
             "tasa_base": round(sum(yte_g) / len(yte_g), 4),
+            "brier_tasa_constante": round(_brier(yte_g, [sum(ytr_g) / len(ytr_g)] * len(yte_g)), 4),
+            "roc_auc_con_oferentes_reales_no_usar": 0.7733,
             "provisional_roc_auc": round(_roc_auc(yte_g, p_prov), 4),
             "provisional_pr_auc": round(_pr_auc(yte_g, p_prov), 4),
             "provisional_brier": round(_brier(yte_g, p_prov), 4),
+        },
+        "competencia_esperada": {
+            "definicion": (
+                f"Mediana de oferentes de las últimas {VENTANA_COMPETENCIA} licitaciones O1 de la misma "
+                f"unidad de compra publicadas antes; global si la unidad tiene menos de {MIN_HISTORIA_UNIDAD}."
+            ),
+            "global": competencia_global,
+            "por_unidad": competencia_unidades,
         },
         "calibracion_prueba": _calibracion_por_tramo(
             [row["r"] for row in te_g], yte_g, p_te_g,
             [(0.50, 0.85), (0.85, 0.95), (0.95, 1.05), (1.05, 1.15), (1.15, 1.30), (1.30, 2.50)],
         ),
         "nota_alcance": (
-            "Calibrado con 12.105 ofertas reales de licitaciones MOP O1 donde MontoEstimado "
-            "corresponde al presupuesto oficial (sin mezcla con monto adjudicado). Para "
-            "mandantes fuera de MOP O1 debe interpretarse como referencia con menor confianza."
+            "Probabilidad de ganar SI la licitación se adjudica (multiplicar por 1 - P(desierta)). "
+            "Ofertas reales de licitaciones MOP O1 adjudicadas donde MontoEstimado corresponde al "
+            "presupuesto oficial. La competencia es la esperada antes de publicar, no la real: "
+            "por eso el ROC-AUC honesto es ~0,66 y no 0,77. Señal, no pronóstico. Fuera de MOP O1, "
+            "referencia con menor confianza."
         ),
     }
 

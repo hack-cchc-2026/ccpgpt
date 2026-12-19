@@ -13,6 +13,7 @@ from agente.contexto.armado import SYSTEM_MODO, herramientas_disponibles
 from agente.herramientas.ejecutor import Herramientas
 from agente.herramientas.registro import Registro
 from agente.ingesta.indice import Indice
+from agente.reglas.admisibilidad import revisar_admisibilidad
 from agente.reglas.consistencia import candidatos_itemizado_eett
 from agente.reglas.presupuesto import (
     actualizar_presupuesto_caso,
@@ -318,6 +319,16 @@ class Sesion:
                 "Cita este calculo_id si usas estas cifras en un hallazgo."
             ),
         }
+
+    def revisar_admisibilidad(self, args: dict) -> dict:
+        """Checklist de admisibilidad (ficha + bases) y contraste con la oferta, si viene."""
+        codigo, _ = self.caso()
+        oferta = args.get("oferta")
+        if oferta is not None and not isinstance(oferta, dict):
+            raise ErrorConector("«oferta» debe ser un objeto (ver el esquema de la herramienta).")
+        resultado = revisar_admisibilidad(self.indice, codigo, oferta)
+        cid = self.registro.guardar_calculo(codigo, "oferta_revisar_admisibilidad", args, resultado, "adm")
+        return {"calculo_id": cid, **resultado}
 
     def evaluar_riesgo_hibrido(self, args: dict) -> dict:
         """Ejecuta Presupuesto al Presente + M7 (desierta) + Monte Carlo correlacionado + VE."""

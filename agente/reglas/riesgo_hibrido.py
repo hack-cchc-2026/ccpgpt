@@ -6,17 +6,22 @@ Combina cuatro capas deterministas y auditables (sin red y solo librería están
 3. Simulación de Monte Carlo correlacionada por partida usando ventanas históricas reales
    de los 18 grupos y 3 divisiones del IPMIC (2019-2026) + supuestos editables de ejecución,
    tipo de contrato (suma alzada vs precios unitarios) y reajuste polinómico.
-4. Curva de probabilidad de ganar P(ganar | oferta) enchufable (usa modelo calibrado si
-   existe modelo_ganar.json; mientras llega presupuestos_api_obras.csv, usa una curva
-   logística provisional explícitamente marcada) y cálculo de Valor Esperado:
+4. Curva de probabilidad de ganar P(ganar | no desierta, oferta) enchufable (modelo O1 con
+   competencia esperada causal si existe modelo_ganar.json; si no, curva provisional marcada)
+   y cálculo de Valor Esperado:
 
-       VE(p) = P(ganar | p) * (1 - P(desierta)) * E[Margen(p)] - Costo_ofertar
+       VE(p) = (1 - P(desierta | p)) * P(ganar | no desierta, p) * E[Margen(p)] - Costo_ofertar
+
+   P(desierta | p) usa la oferta MÍNIMA esperada = mín(p, mercado), con el mercado integrado
+   sobre el error típico de estimación (±21 %): el logit se entrenó con la oferta más baja,
+   no con la propia.
 """
 from __future__ import annotations
 
 import json
 import math
 import random
+import statistics
 from dataclasses import asdict
 from functools import lru_cache
 from pathlib import Path
@@ -34,7 +39,27 @@ RUTA_MODELO_DESIERTA_O1 = (
     RAIZ_REPO / "modelos" / "riesgo_desierta" / "modelo" / "modelo_desierta_brecha_o1.json"
 )
 
+DEFINICIONES_DESIERTA = {
+    "desierta_m7": (
+        "Tasa base ~1%: licitaciones de obras de todos los mandantes 2020-2025 con al menos una "
+        "oferta; desiertas / (adjudicadas + desiertas). Semáforo general, discrimina débil (AUC 0,64)."
+    ),
+    "desierta_brecha_o1": (
+        "Tasa base 8-10%: obras MOP O1 2019-2025 con oferta valorada; sube de 5,7% a 36,8% según la "
+        "oferta más baja / presupuesto oficial. Es la que respalda la tesis de precio."
+    ),
+    "no_comparar_con": (
+        "18,3% vs 14,1% (licitaciones de terminación de obras 2024-2025 contra el resto) es otro universo."
+    ),
+}
 TIPOS_CONTRATO = ("suma_alzada", "precios_unitarios")
+# Error típico propio de cada proyecto en la razón mercado/presupuesto (±21 % medido por el
+# equipo en obras MOP 2019-2024), como desviación del log de la razón.
+SIGMA_LOG_BRECHA_MERCADO = math.log(1.21)
+_N_CUADRATURA = 15
+_Z_CUADRATURA = tuple(
+    statistics.NormalDist().inv_cdf((i + 0.5) / _N_CUADRATURA) for i in range(_N_CUADRATURA)
+)
 GRILLA_RAZONES_DEFECTO = (0.88, 0.92, 0.96, 1.00, 1.05, 1.10, 1.15)
 
 
@@ -226,6 +251,65 @@ def evaluar_desierta_brecha_o1(
     }
 
 
+def evaluar_desierta_mercado_o1(
+    codigo: str,
+    monto_oficial_clp: float,
+    brecha_mercado_esperada: float,
+    razon_oferta_propia: float | None = None,
+    tipo_mandante: str | None = None,
+    sigma_log: float = SIGMA_LOG_BRECHA_MERCADO,
+    modelo: dict | None = None,
+) -> dict:
+    """P(desierta) para quien oferta, consistente con cómo se entrenó el logit O1.
+
+    El logit O1 se entrenó con la oferta MÁS BAJA de cada licitación sobre el presupuesto
+    oficial. Antes de ofertar esa cifra no se conoce: se integra la brecha de mercado esperada
+    con error log-normal (cuadratura determinista de 15 cuantiles) y, si se indica la oferta
+    propia, la oferta mínima es mín(propia, mercado). Así P(desierta) no depende de una oferta
+    propia que nadie más ve, pero sí baja si yo oferto bajo un mercado caro.
+    """
+    base = max(0.25, min(3.0, float(brecha_mercado_esperada)))
+    puntos = []
+    ultimo = None
+    for z in _Z_CUADRATURA:
+        mercado = base * math.exp(sigma_log * z)
+        minima = min(mercado, float(razon_oferta_propia)) if razon_oferta_propia else mercado
+        ultimo = evaluar_desierta_brecha_o1(codigo, monto_oficial_clp, minima, tipo_mandante, modelo)
+        if not ultimo.get("disponible"):
+            return ultimo
+        puntos.append(ultimo["probabilidad"])
+    p = sum(puntos) / len(puntos)
+    P0 = ultimo["tasa_base_o1"]
+    veces = p / P0 if P0 > 0 else 1.0
+    nivel = "alto" if (p >= 0.18 or veces >= 2.0) else "medio" if (p >= 0.10 or veces >= 1.2) else "bajo"
+    return {
+        **{k: v for k, v in ultimo.items() if k not in ("contribuciones", "brecha_sobre_oficial")},
+        "probabilidad": round(p, 5),
+        "veces_tasa_base": round(veces, 2),
+        "nivel": nivel,
+        "brecha_mercado_esperada": round(base, 4),
+        "razon_oferta_propia": round(float(razon_oferta_propia), 4) if razon_oferta_propia else None,
+        "sigma_log_brecha": round(sigma_log, 4),
+        "metodo": (
+            "Logit O1 entrenado con la oferta mínima / presupuesto oficial; se evalúa con la oferta "
+            "mínima esperada = mín(oferta propia, mercado), integrando el mercado con error "
+            "log-normal (±21 %) en 15 cuantiles."
+        ),
+    }
+
+
+def competencia_esperada_unidad(codigo: str | None, modelo_ganar: dict | None = None) -> tuple[float, str]:
+    """Competencia conocida antes de publicar: mediana histórica de la unidad o global O1."""
+    modelo = modelo_ganar if modelo_ganar is not None else _cargar_modelo_ganar()
+    comp = (modelo or {}).get("competencia_esperada") or {}
+    un = unidad_de(codigo) if codigo else None
+    if un and un in (comp.get("por_unidad") or {}):
+        return float(comp["por_unidad"][un]), "historial_unidad_o1"
+    if comp.get("global"):
+        return float(comp["global"]), "mediana_global_o1"
+    return 5.0, "defecto"
+
+
 # --- Capa P(ganar | oferta) enchufable --------------------------------------------------
 
 @lru_cache(maxsize=2)
@@ -237,18 +321,19 @@ def _cargar_modelo_ganar(ruta: Path = RUTA_MODELO_GANAR) -> dict | None:
 
 def estimar_prob_ganar(
     razon_oferta_presupuesto: float,
-    n_competidores: int = 5,
+    n_competidores: float = 5,
     tipo_contrato: str = "suma_alzada",
     modelo_ganar: dict | None = None,
     monto_clp: float | None = None,
 ) -> dict:
-    """Estima P(ganar | oferta / presupuesto_oficial).
+    """Estima P(ganar | licitación no desierta, oferta / presupuesto_oficial).
 
-    Usa ``modelos/riesgo_ganar/modelo_ganar.json`` (calibrado out-of-time con 12.105 ofertas
-    reales MOP O1, 0% corrupción de montos). Si se pasa `modelo_ganar={}` o falta el JSON,
-    cae a la curva logística provisional anclada a 1/n_competidores en razón=1,00.
+    Usa ``modelos/riesgo_ganar/modelo_ganar.json`` (validado out-of-time con ofertas reales de
+    licitaciones MOP O1 adjudicadas). `n_competidores` es la competencia ESPERADA antes de
+    publicar (no la real, que solo se conoce tras la apertura). Si se pasa `modelo_ganar={}` o
+    falta el JSON, cae a la curva logística provisional anclada a 1/n_competidores en 1,00.
     """
-    n_comp = max(1, int(n_competidores))
+    n_comp = max(1.0, float(n_competidores))
     razon = max(0.05, float(razon_oferta_presupuesto))
     modelo = modelo_ganar if modelo_ganar is not None else _cargar_modelo_ganar()
 
@@ -1114,13 +1199,15 @@ def evaluar_riesgo_hibrido(
     canasta = {k: round(float(v) / suma_pesos, 6) for k, v in canasta_raw.items() if float(v) > 0}
 
     # Si llegan datos de mercado en vivo, aprovechar competencia mediana real y TPM real
-    origen_competencia = "parametro_usuario" if n_competidores is not None else "defecto"
-    n_comp_efectivo = int(n_competidores) if n_competidores is not None else 5
+    if n_competidores is not None:
+        n_comp_efectivo, origen_competencia = float(int(n_competidores)), "parametro_usuario"
+    else:
+        n_comp_efectivo, origen_competencia = competencia_esperada_unidad(codigo)
     tasa_fin_anual = None
     if datos_mercado:
         comp_res = (datos_mercado.get("comparables_recientes") or {}).get("resumen") or {}
         if n_competidores is None and comp_res.get("competencia_mediana_oferentes"):
-            n_comp_efectivo = int(comp_res["competencia_mediana_oferentes"])
+            n_comp_efectivo = float(comp_res["competencia_mediana_oferentes"])
             origen_competencia = "comparables_mercado_publico"
         fin_ref = (datos_mercado.get("macro") or {}).get("costo_financiero_referencia") or {}
         if fin_ref.get("tasa_anual_estimada_pct") is not None:
@@ -1148,9 +1235,19 @@ def evaluar_riesgo_hibrido(
     )
     brecha_desfase = float(presupuesto_actualizado_clp) / monto_oficial_ref
 
+    # Brecha de mercado esperada (oferta mínima / presupuesto oficial) ANTES de ofertar:
+    # comparables recientes si hay (adjudicado / presupuesto), si no el desfase IPMIC.
+    brecha_mercado, origen_brecha = brecha_desfase, "desfase_ipmic_presupuesto_actualizado"
+    if datos_mercado:
+        comp_res_b = (datos_mercado.get("comparables_recientes") or {}).get("resumen") or {}
+        if comp_res_b.get("brecha_mediana_adjudicado_sobre_presupuesto") and (comp_res_b.get("n_con_brecha") or 0) >= 3:
+            brecha_mercado = float(comp_res_b["brecha_mediana_adjudicado_sobre_presupuesto"])
+            origen_brecha = "comparables_mercado_publico"
+
     # 1. Semáforo de desierta:
     #    - M7 recibe el monto OFICIAL (nunca el inflado por IPMIC, evitando inversión de signo).
-    #    - Logit O1 por brecha evalúa P(desierta | oferta / presupuesto_oficial), sensible al desfase.
+    #    - Logit O1 por brecha evalúa P(desierta | oferta mínima esperada / presupuesto_oficial):
+    #      mín(oferta propia, mercado esperado), con el mercado integrado sobre su error típico.
     desierta_m7 = evaluar_desierta_m7(
         codigo=codigo,
         monto_clp=monto_oficial_ref,
@@ -1159,12 +1256,14 @@ def evaluar_riesgo_hibrido(
         mandante=mandante,
     )
     brecha_obj = oferta_eval / monto_oficial_ref
-    desierta_brecha = evaluar_desierta_brecha_o1(
+    desierta_brecha = evaluar_desierta_mercado_o1(
         codigo=codigo,
         monto_oficial_clp=monto_oficial_ref,
-        brecha_sobre_oficial=brecha_obj,
+        brecha_mercado_esperada=brecha_mercado,
+        razon_oferta_propia=brecha_obj,
         tipo_mandante=tipo_mandante,
     )
+    desierta_brecha["origen_brecha_mercado"] = origen_brecha
     p_desierta_obj = (
         desierta_brecha["probabilidad"]
         if desierta_brecha.get("disponible") and desierta_brecha.get("probabilidad") is not None
@@ -1202,10 +1301,12 @@ def evaluar_riesgo_hibrido(
         tipo_contrato=tipo_contrato,
         monto_clp=monto_oficial_ref,
     )
-    ve_obj = ganar_obj["prob_ganar"] * (1.0 - p_desierta_obj) * mc_objetivo["margen_esperado_clp"] - costo_estudiar
+    # P(ganar) está condicionada a que la licitación se adjudique: la desierta se descuenta una vez.
+    ve_obj = (1.0 - p_desierta_obj) * ganar_obj["prob_ganar"] * mc_objetivo["margen_esperado_clp"] - costo_estudiar
 
     # 4. Curva de Valor Esperado sobre la grilla de precios candidatos
-    #    Tanto P(ganar) como P(desierta) varían con la brecha real sobre el presupuesto oficial.
+    #    P(ganar | no desierta) baja con el precio; P(desierta) sube solo si mi oferta pasa a ser
+    #    la mínima (mín(propia, mercado)), no por el mero hecho de ofertar caro.
     grilla_extra = (1.20, 1.25) if (costo_base / presupuesto_actualizado_clp) > 0.98 else ()
     razones = sorted({*GRILLA_RAZONES_DEFECTO, *grilla_extra, round(razon_obj, 4)})
     curva: list[dict] = []
@@ -1226,10 +1327,11 @@ def evaluar_riesgo_hibrido(
             tipo_contrato=tipo_contrato,
             monto_clp=monto_oficial_ref,
         )
-        pd_r_obj = evaluar_desierta_brecha_o1(
+        pd_r_obj = evaluar_desierta_mercado_o1(
             codigo=codigo,
             monto_oficial_clp=monto_oficial_ref,
-            brecha_sobre_oficial=brecha_r,
+            brecha_mercado_esperada=brecha_mercado,
+            razon_oferta_propia=brecha_r,
             tipo_mandante=tipo_mandante,
         )
         p_des_r = (
@@ -1237,7 +1339,7 @@ def evaluar_riesgo_hibrido(
             if pd_r_obj.get("disponible") and pd_r_obj.get("probabilidad") is not None
             else desierta_m7["probabilidad"]
         )
-        ve = pg["prob_ganar"] * (1.0 - p_des_r) * mc["margen_esperado_clp"] - costo_estudiar
+        ve = (1.0 - p_des_r) * pg["prob_ganar"] * mc["margen_esperado_clp"] - costo_estudiar
         curva.append({
             "razon_sobre_presupuesto_actualizado": round(r, 4),
             "razon_sobre_presupuesto_oficial": round(brecha_r, 4),
@@ -1337,6 +1439,8 @@ def evaluar_riesgo_hibrido(
             "acoplamiento_cola": acoplamiento_cola,
             "n_competidores_esperados": n_comp_efectivo,
             "origen_competencia": origen_competencia,
+            "brecha_mercado_esperada_sobre_oficial": round(brecha_mercado, 4),
+            "origen_brecha_mercado": origen_brecha,
             "tasa_financiera_anual_pct": tasa_fin_anual,
             "n_iteraciones": n_iteraciones,
             "semilla": semilla,
@@ -1345,6 +1449,7 @@ def evaluar_riesgo_hibrido(
         "mercado_vivo": datos_mercado,
         "desierta_m7": desierta_m7,
         "desierta_brecha_o1": desierta_brecha,
+        "definiciones_desierta": DEFINICIONES_DESIERTA,
         "probabilidad_ganar": ganar_obj,
         "monte_carlo_oferta": mc_objetivo,
         "matriz_riesgo": matriz_riesgo,
