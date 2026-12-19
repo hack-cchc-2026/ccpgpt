@@ -211,7 +211,7 @@ function Cifras({ p }: { p: PanelCliente }) {
     { t: 'Resueltas tarde', v: pct(p.atraso.pct), d: p.atraso.n ? `${n0.format(p.atraso.casos ?? 0)} de ${n0.format(p.atraso.n)}` : 'Sin fechas' },
     { t: 'Amplió la postulación', v: pct(p.prorroga.pct), d: p.prorroga.n ? `${n0.format(p.prorroga.casos ?? 0)} de ${n0.format(p.prorroga.n)} revisadas` : 'Sin revisar aún' },
     { t: 'Oferentes', v: num(p.oferentes.mediana), d: 'Mediana por licitación' },
-    { t: 'Reclamos por atraso de pago', v: num(p.pago?.reclamos_pago_12m), d: p.pago?.compras_12m == null ? 'Últimos 12 meses' : `${n0.format(p.pago.compras_12m)} compras en 12 meses` },
+    { t: 'Reclamos por retraso en pagos', v: num(p.pago?.reclamos_pago_12m), d: p.pago?.compras_12m == null ? 'En los últimos 12 meses' : `de ${n0.format(p.pago.compras_12m)} compras en los últimos 12 meses` },
   ]
   return (
     <dl className="cli-cifras" aria-label={`Resumen de ${total} licitaciones`}>
