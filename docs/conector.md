@@ -33,12 +33,36 @@ python -m conector
 
 ### Búsqueda
 
-Usa el mismo buscador que www.mercadopublico.cl (sin sesión ni ticket): estado (por defecto `publicada`, abiertas), región, tipo (L1, LE, LP…), texto y orden (`cierre` por defecto). Devuelve 10 por página.
+Usa el mismo buscador que www.mercadopublico.cl (sin sesión ni ticket). La persona pide en lenguaje natural y la IA lo traduce a filtros: la descripción de `licitaciones_buscar` trae las reglas de traducción (sinónimos, obras → `categoria`, comuna → `comunas`, «abiertas» → `publicada`, etc.).
 
-- El buscador **no filtra por comuna**. Con `comunas`, el conector busca cada una como texto y deja solo las licitaciones que la nombran en el nombre, la descripción o el organismo.
-- El buscador une las palabras con «o». Con texto y comunas, busca el texto en la región y filtra las comunas en local. Así «construcción en Chiloé» no trae Osorno.
+| Pedido | Filtros |
+|---|---|
+| obras abiertas en Chiloé | `zona: chiloe`, `categoria: obras` |
+| agua potable rural en Chiloé | `zona: chiloe`, `palabras: [APR, SSR, agua potable, pozo profundo]` |
+| obras sobre 500 millones en Los Lagos | `categoria: obras`, `region: X`, `monto_min_clp: 500000000` |
+| obras de la Municipalidad de Castro | `comprador: castro`, `categoria: obras` |
+| obras adjudicadas en noviembre | `estado: adjudicada`, `desde: 2026-11-01`, `hasta: 2026-11-30` |
+| colegios que cierran este mes | `palabras: [escuela, colegio, liceo, …]`, `cierre: [este_mes]` |
+
+**Cómo se comporta el buscador (medido el 18-12-2026) y qué hace el conector:**
+
+| Comportamiento | Qué pasaba | Qué hace ahora |
+|---|---|---|
+| Las páginas cuentan desde 1; la 0 repite la 1 | Se leía dos veces la primera y nunca la segunda: faltaban resultados (los pozos profundos de Chonchi y Puqueldón) | Pide desde la página 1 |
+| Varias palabras se unen con «o» | «Quellón construcción» traía Puerto Montt | Con comunas, filtra en local las que nombran la comuna |
+| «de», «la» calzan con todo | «Curaco de Vélez» traía la región entera (262) | Frases entre comillas; saca palabras vacías y avisa |
+| Sin plurales ni sinónimos («vereda» 1, «veredas» 3; «asfalto» 0) | Se perdían licitaciones | Agrega singular/plural; la IA pone sinónimos en `palabras` |
+| El texto «construcción» trae calderas y fumigación (88) | Ruido | `categoria: obras` filtra por 12 rubros de construcción (72 en Los Lagos) |
+| Rubro por código exacto, no por familia | `72000000` da 0 | Lista de códigos exactos |
+| No filtra por comuna; «Castro» nacional calza con calles | Salía una obra de Curicó | Región desde `extractor/comunas.json` (343 comunas, datos abiertos de ChileCompra) |
+| «Próximas a cerrar» no sirve en adjudicadas | Orden sin sentido | Ordena por las más recientes del estado |
+| Orden por monto confiable | Filtro de monto leía 8 páginas (10 s) | Ordena por monto y corta al bajar del mínimo (0,2 s) |
+
+Cada resultado dice en `coincidencias` en qué campo calzó cada término; si ninguno está en el nombre, la respuesta lo avisa para que la IA revise antes de mostrarlo. `avisos` explica lo descartado (sin comuna, sin monto publicado, palabras ignoradas) y `consulta` muestra lo que se envió de verdad.
+
 - `zona: chiloe` = Chiloé (Servicio de Salud), Castro, Ancud, Quellón, Dalcahue, Chonchi, Quemchi, Puqueldón, Queilén, Curaco de Vélez y Quinchao, en Los Lagos.
-- Medido el 18-12-2026: con texto, unos 4 s; Chiloé sin texto (11 consultas), unos 15 s.
+- Límites: obras de organismos regionales (MOP, SERVIU, GORE) que solo nombran el sector, no la comuna, quedan fuera del filtro por comuna (se avisa). Sin monto publicado no se puede filtrar por monto: se nombran con su tipo (rango en UTM).
+- Tiempos medidos: 1 a 2,5 s por pedido; hasta ~10 s si hay que recorrer toda una región.
 - Por licitación trae código, nombre, organismo, monto, fechas, y compras y reclamos por pago del organismo en 12 meses. No guarda datos de personas.
 
 
