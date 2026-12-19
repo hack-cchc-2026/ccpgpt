@@ -6,6 +6,7 @@ import type { Decision } from '../decisiones.ts'
 import { ACCIONES } from '../ui/acciones.ts'
 import { EtiquetaDecision } from '../ui/comunes.tsx'
 import { useCaso } from '../ui/contexto.ts'
+import { MapaRevision } from '../ui/graficos.tsx'
 import { ICONO_SEV, ETIQUETA_DOC, ETIQUETA_HERRAMIENTA, ETIQUETA_TIPO, formatoUSD } from '../formato.ts'
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString()
@@ -29,7 +30,7 @@ export function HallazgosGlass() {
   return (
     <>
       <div className="hallazgos-grid">
-        <div className="columna">
+        <div className="columna" data-tour="hallazgos">
           {esReal && origen === 'conector' ? (
             <p className="aviso">
               {hallazgos.length > 0
@@ -64,9 +65,22 @@ export function HallazgosGlass() {
           )}
         </div>
 
-        <Visor caso={caso} documentos={licitacion.documentos} doc={visor?.doc ?? null} pagina={visor?.pagina ?? 1}
+        {licitacion.documentos.length === 0 && hallazgos.length > 0 ? (
+          <aside className="visor vidrio panel-mapa">
+            <h2 className="tarjeta__t">Mapa de la revisión</h2>
+            <p className="texto">
+              {hallazgos.length} hallazgos en {new Set(hallazgos.map((h) => h.doc_id)).size} documentos.
+              {' '}{(() => { const a = hallazgos.filter((h) => h.severidad === 'alta').length; return a ? <><b>{a} de severidad alta</b>; empieza por {a === 1 ? 'ese' : 'esos'}.</> : 'Ninguno es de severidad alta.' })()}
+            </p>
+            <MapaRevision hallazgos={hallazgos} actual={actual?.hallazgo_id} titulo={(h) => ETIQUETA_TIPO[h.tipo] ?? h.tipo} onElegir={seleccionar} />
+            <ul className="leyenda-sev">
+              {(['alta', 'media', 'baja'] as const).map((s) => <li key={s}><span className={`sev sev--${s}`}><i>{ICONO_SEV[s]}</i></span>{s}</li>)}
+            </ul>
+            <p className="nota">Cada marca es la página que cita el hallazgo. Esta licitación es ficticia y no tiene los documentos cargados; en una real, la marca abre el PDF en esa página.</p>
+          </aside>
+        ) : <Visor caso={caso} documentos={licitacion.documentos} doc={visor?.doc ?? null} pagina={visor?.pagina ?? 1}
           cita={actual && visor?.doc === actual.doc_id ? actual.cita_textual : null}
-          onCambiar={(doc, pagina) => setVisorManual({ doc, pagina })} />
+          onCambiar={(doc, pagina) => setVisorManual({ doc, pagina })} />}
       </div>
     </>
   )
@@ -173,7 +187,7 @@ function HallazgoAbierto({ h, perfil, verificado, decision, onDecidir }: {
   const [motivo, setMotivo] = useState('')
   const a = ACCIONES[perfil]
   return (
-    <article className={`hallazgo vidrio ${decision?.tipo === 'descartado' ? 'descartado' : ''}`}>
+    <article className={`hallazgo vidrio ${decision?.tipo === 'descartado' ? 'descartado' : ''}`} data-tour="hallazgo">
       <span className={`sev sev--${h.severidad}`}><i>{ICONO_SEV[h.severidad]}</i>Severidad {h.severidad}</span>
       <h2>{ETIQUETA_TIPO[h.tipo] ?? h.tipo}</h2>
       <p>{decision?.texto_editado ?? h.explicacion}</p>
@@ -188,7 +202,7 @@ function HallazgoAbierto({ h, perfil, verificado, decision, onDecidir }: {
           <button className="enlace" style={{ marginLeft: 'auto' }} onClick={() => onDecidir(null)}>Deshacer</button>
         </div>
       ) : modo === 'ver' ? (
-        <div className="acciones">
+        <div className="acciones" data-tour="decidir">
           <button className="btn btn--primary btn--sm" onClick={() => onDecidir({ tipo: 'aprobado', rol: ROL })}>{a.aprobar}</button>
           <button className="btn btn--secondary btn--sm" onClick={() => setModo('editar')}>{a.editar}</button>
           <button className="enlace enlace--peligro" style={{ marginLeft: 'auto' }} onClick={() => setModo('descartar')}>{a.descartar}</button>
