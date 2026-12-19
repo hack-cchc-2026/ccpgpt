@@ -651,7 +651,8 @@ export function crearPuente(opciones: Opciones) {
       // POST /api/bip {consulta}: vida del proyecto (BIP + Mercado Público + SEIA)
       if (req.method === 'POST' && partes[1] === 'bip' && partes.length === 2) {
         const { consulta } = await leerCuerpo(req)
-        const r = await correrRiesgo({ accion: 'bip', consulta }, 120_000)
+        // la primera vez, o cuando el CKAN publica un corte nuevo (~330 MB), la tool lo baja e indexa: puede tardar minutos
+        const r = await correrRiesgo({ accion: 'bip', consulta }, 15 * 60_000)
         const conError = r && typeof r === 'object' && 'error' in r
         return json(res, conError ? 422 : 200, r)
       }

@@ -353,6 +353,7 @@ function Resultado({ plan, ruta, elegida, onElegir, pregunta, ia }: { plan: Plan
       advertencias_del_modelo: riesgo.advertencias,
     } : null,
     historia_bip: historia && historia.estado === 'ok' ? {
+      fuente: { base: 'BIP oficial del Ministerio de Desarrollo Social (CKAN)', corte: historia.fuente?.corte, avisos_que_debes_mencionar: historia.fuente?.avisos ?? [] },
       licitaciones_en_mercado_publico: {
         total: historia.licitaciones?.length ?? 0,
         desiertas: historia.licitaciones?.filter((l) => /desiert/i.test(l.estado)).length ?? 0,

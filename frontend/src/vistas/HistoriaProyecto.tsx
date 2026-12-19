@@ -8,6 +8,10 @@ import { escribirMemoria, leerMemoria, unaVez, useMemoria } from '../ui/memoria.
  * las licitaciones en Mercado Público y la evaluación ambiental, en una sola línea de tiempo.
  * Usa la tool del BIP del equipo con el corte mensual descargado en este equipo.
  */
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
+/** «202611» → «noviembre de 2026». */
+const corteLegible = (c: string) => (/^\d{6}$/.test(c) ? `${MESES[Number(c.slice(4)) - 1]} de ${c.slice(0, 4)}` : c)
+
 export function HistoriaProyecto({ consulta, onCargada }: { consulta: string; onCargada?: (h: HistoriaBIP | null) => void }) {
   // La búsqueda elegida y su resultado quedan en la memoria de la sesión (tarda ~20 s: no se repite al volver).
   const [q, setQ] = useMemoria(`historia:q:${consulta}`, consulta)
@@ -37,7 +41,7 @@ export function HistoriaProyecto({ consulta, onCargada }: { consulta: string; on
     return (
       <section className="tarjeta vidrio" data-tour="historia" aria-busy="true">
         <h2 className="tarjeta__t">Vida del proyecto</h2>
-        <p className="tenue">Buscando en el BIP, Mercado Público y el SEIA. Puede tardar unos 20 segundos…</p>
+        <p className="tenue">Buscando en el BIP, Mercado Público y el SEIA. Suele tardar unos 20 segundos; si el Ministerio publicó un corte nuevo del BIP, primero se baja del CKAN y puede tardar unos minutos…</p>
         <div className="riesgo__esqueleto" />
       </section>
     )
@@ -77,8 +81,13 @@ export function HistoriaProyecto({ consulta, onCargada }: { consulta: string; on
     <section className="tarjeta vidrio historia" data-tour="historia">
       <div className="riesgo__cabeza">
         <h2 className="tarjeta__t">Vida del proyecto</h2>
-        <span className="tenue nota">{res.fuente?.base}, corte {res.fuente?.corte}</span>
+        <span className="tenue nota">
+          {res.fuente?.url ? <a href={res.fuente.url} target="_blank" rel="noreferrer">BIP oficial (CKAN)</a> : 'BIP'}
+          {res.fuente?.corte && <>, corte {corteLegible(res.fuente.corte)}</>}
+          {res.fuente?.actualizado_ahora && ' · recién traído'}
+        </span>
       </div>
+      {(res.fuente?.avisos ?? []).map((a) => <p key={a} className="aviso aviso--caja">{a}</p>)}
       <p className="historia__nombre">{capitalizar(p.nombre)}</p>
       <p className="texto">
         <span className="mono">BIP {p.codigo_bip}</span>

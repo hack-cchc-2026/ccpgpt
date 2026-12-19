@@ -177,7 +177,8 @@ export interface AnioBIP { anio: number; postula_a: string; situacion: string | 
 export interface HistoriaBIP {
   estado: 'ok' | 'ambiguo' | 'no_encontrado' | 'error'
   mensaje?: string
-  fuente?: { base: string; corte: string }
+  /** Corte oficial del BIP en el CKAN: la tool lo baja sola si falta o si se publicó uno nuevo. */
+  fuente?: { base: string; corte: string; url?: string; corte_publicado?: string | null; actualizado_ahora?: boolean; avisos?: string[] }
   candidatos: CandidatoBIP[]
   proyecto?: {
     codigo_bip: string; nombre: string; otros_nombres: string[]; tipologia: string | null; region: string | null
