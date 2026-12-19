@@ -5,6 +5,7 @@ import { api, usePeticion } from './api.ts'
 import './estilo.css'
 import type { Ctx } from './ui/contexto.ts'
 import { Icono, type NombreIcono } from './ui/iconos.tsx'
+import { Signo } from './ui/signo.tsx'
 import { BandejaGlass } from './vistas/Bandeja.tsx'
 import { CasoLayout } from './vistas/Caso.tsx'
 import { ConectarIA } from './vistas/ConectarIA.tsx'
@@ -111,7 +112,7 @@ function Shell() {
         <aside className="lateral vidrio">
           <div className="lateral__cabeza">
             <Link to="/inicio" className="marca" title="Pantalla de inicio">
-              <span className="marca__signo">R/</span>
+              <Signo />
               <span className="marca__nombre lateral__texto">Revisor de licitaciones<small>Sector privado</small></span>
             </Link>
             <button type="button" className="lateral__alternar" onClick={alternarCompacta}

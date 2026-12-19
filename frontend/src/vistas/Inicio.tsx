@@ -3,6 +3,7 @@ import { api, usePeticion } from '../api.ts'
 import { estadisticas, mercado } from '../datos/mercado.ts'
 import { formatoEntero } from '../formato.ts'
 import { Grabado } from '../ui/grabado.tsx'
+import { Signo } from '../ui/signo.tsx'
 import { CLAVE_RECORRIDO } from './Recorrido.tsx'
 
 export const CLAVE_INICIO = 'inicio-visto'
@@ -37,7 +38,7 @@ export function Inicio() {
         <Grabado />
         <header className="inicio__barra">
           <span className="marca">
-            <span className="marca__signo">R/</span>
+            <Signo />
             <span className="marca__nombre">Revisor de licitaciones</span>
           </span>
           <span className="agente-estado">
