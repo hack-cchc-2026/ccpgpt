@@ -173,3 +173,57 @@ def test_pedido_enrutar_por_mcp_clasifica_condiciones_y_deja_modulos_desconectad
     assert c1["accion"] == "output_1_vida_proyecto"
     assert c1["modulos_desconectados"] == ["presupuesto", "modelo_predictivo", "matriz_riesgo"]
     assert amb["accion"] == "preguntar_usuario" and amb["pregunta"]
+
+
+# --- Sin conexión con Mercado Público o el BIP: error de la fuente, no del usuario ----------
+def _sin_red(*_a, **_k):
+    from extractor.red import ErrorRed
+    raise ErrorRed("Sin respuesta de www.mercadopublico.cl tras 3 intentos: timed out")
+
+
+def _http(estado):
+    from extractor.red import Respuesta
+    return lambda *_a, **_k: Respuesta("u", "u", estado, b"", 5)
+
+
+def _es_aviso_de_conexion(texto, fuente="Mercado Público"):
+    return (f"Error de conexión con {fuente}" in texto and "No es un problema del usuario" in texto
+            and "vuelva a intentar" in texto and "error interno" not in texto)
+
+
+@pytest.mark.parametrize("red", [_sin_red, _http(503)])
+def test_buscar_sin_conexion_dice_que_es_de_mercado_publico(tmp_path, red):
+    sesion = Sesion(":memory:", ocr=(None, None), get=red, post=red, dir_descargas=tmp_path)
+    _, s = conversar([("licitaciones_buscar", {"zona": "chiloe", "categoria": "obras"}),
+                      ("licitaciones_buscar", {"comprador": "castro"})], sesion)
+    for texto, error in s:
+        assert error and _es_aviso_de_conexion(texto), texto
+
+
+@pytest.mark.parametrize("red", [_sin_red, _http(502)])
+def test_descargar_sin_conexion_dice_que_es_de_mercado_publico(tmp_path, red):
+    sesion = Sesion(":memory:", ocr=(None, None), get=red, post=red, dir_descargas=tmp_path)
+    _, [(texto, error)] = conversar([("licitacion_descargar", {"codigo": "6-36-LP26"})], sesion)
+    assert error and _es_aviso_de_conexion(texto), texto
+
+
+def test_licitacion_inexistente_no_se_confunde_con_falta_de_conexion(tmp_path):
+    _, [(texto, error)] = conversar([("licitacion_descargar", {"codigo": "9-9-XX26"})],
+                                    _sesion_con_red_falsa(tmp_path))
+    assert error and "Error de conexión" not in texto
+
+
+def test_red_sin_manejo_propio_tambien_avisa_conexion(monkeypatch):
+    monkeypatch.setattr(Sesion, "listar", lambda self: _sin_red())
+    _, [(texto, error)] = conversar([("casos_listar", {})])
+    assert error and _es_aviso_de_conexion(texto), texto
+
+
+def test_bip_sin_conexion_dice_que_es_del_bip(monkeypatch):
+    requests = pytest.importorskip("requests")
+
+    def caido(self, consulta):
+        raise requests.ConnectionError("bid-ckan.ministeriodesarrollosocial.gob.cl no responde")
+    monkeypatch.setattr(Sesion, "proyecto", caido)
+    _, [(texto, error)] = conversar([("proyecto_historial", {"consulta": "hospital de castro"})])
+    assert error and _es_aviso_de_conexion(texto, "el BIP"), texto

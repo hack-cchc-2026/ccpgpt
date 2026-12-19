@@ -17,7 +17,8 @@ from mcp.server.stdio import stdio_server
 
 from agente.ciclo import ErrorHerramienta
 from agente.contexto.armado import SYSTEM_COMUN, herramientas_disponibles
-from conector.sesion import MODOS, ErrorConector, Sesion
+from conector.sesion import MODOS, ErrorConector, Sesion, mensaje_sin_conexion
+from extractor.red import ErrorRed
 
 log = logging.getLogger("ccpgpt.conector")
 
@@ -295,10 +296,27 @@ def ejecutar(sesion: Sesion, nombre: str, args: dict) -> tuple[str, bool]:
         return sesion.herramientas()(nombre, args), False
     except (ErrorHerramienta, ErrorConector) as e:
         return str(e), True
-    except Exception:
+    except ErrorRed as e:              # red de Mercado Público que no pasó por un manejo propio
+        log.warning("sin conexión con Mercado Público en %s: %s", nombre, e)
+        return mensaje_sin_conexion("MP", str(e)), True
+    except Exception as e:
+        if _es_error_de_red(e) and nombre == "proyecto_historial":
+            log.warning("sin conexión con el BIP en %s: %s", nombre, e)
+            return mensaje_sin_conexion("BIP", str(e)), True
         log.error("error interno en %s:\n%s", nombre, traceback.format_exc())
         return (f"{nombre} tuvo un error interno y no respondió. No es un problema de tu "
                 "llamada: no la repitas igual; sigue con otra herramienta."), True
+
+
+def _es_error_de_red(e: BaseException) -> bool:
+    """requests (BIP) o la red de bajo nivel, sin importar requests si no está instalado."""
+    if isinstance(e, (ConnectionError, TimeoutError)):
+        return True
+    try:
+        import requests
+    except ImportError:
+        return False
+    return isinstance(e, requests.RequestException)
 
 
 def crear_servidor(sesion: Sesion) -> Server:

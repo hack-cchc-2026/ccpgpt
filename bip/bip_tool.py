@@ -242,7 +242,7 @@ def _descargar(url, destino, aviso):
             nuevo = parcial.stat().st_size if parcial.exists() else 0
             fallos = 0 if nuevo > pos else fallos + 1
             if fallos >= 8:
-                raise RuntimeError("No se pudo descargar %s: %s" % (url, e))
+                raise requests.ConnectionError("No se pudo descargar %s: %s" % (url, e)) from e
             aviso("conexión cortada en %d MB, se retoma" % (nuevo >> 20))
             time.sleep(2)
     parcial.replace(destino)
@@ -850,6 +850,11 @@ def main(argv=None):
             base.with_suffix(".json").write_text(json.dumps(r, ensure_ascii=False, indent=2), encoding="utf-8")
             base.with_suffix(".md").write_text(a_markdown(r), encoding="utf-8")
             _log("Guardado: %s.json y .md" % base)
+    except requests.RequestException as e:
+        r = {"consulta": a.nombre, "estado": "error",
+             "error": "Error de conexión con el BIP (Ministerio de Desarrollo Social): el servicio no respondió "
+                      "o falló de su lado, no es un problema de la consulta. Vuelve a intentar en unos minutos. "
+                      "Detalle: %s" % e}
     except Exception as e:
         r = {"consulta": a.nombre, "estado": "error", "error": "%s: %s" % (type(e).__name__, e)}
     print(json.dumps(r, ensure_ascii=False, indent=2))

@@ -40,6 +40,27 @@ class ErrorConector(Exception):
     """Error esperado: el mensaje dice qué hacer."""
 
 
+FUENTES = {"MP": ("Mercado Público", "mercadopublico.cl"),
+           "BIP": ("el BIP", "Banco Integrado de Proyectos, Ministerio de Desarrollo Social")}
+
+
+def mensaje_sin_conexion(fuente: str, detalle: str = "") -> str:
+    """Error de la fuente externa, no del usuario: decirlo así y pedir reintentar."""
+    corto, largo = FUENTES[fuente]
+    return (f"Error de conexión con {corto} ({largo}): el servicio no respondió o falló de su "
+            f"lado. No es un problema del usuario ni de la consulta. Dile al usuario que hubo un "
+            f"error de conexión con {corto} y que vuelva a intentar en unos minutos; no cambies "
+            f"los filtros ni el código por esto." + (f" Detalle: {detalle}" if detalle else ""))
+
+
+class ErrorConexion(ErrorConector):
+    """La fuente externa (MP o BIP) no respondió."""
+
+    def __init__(self, fuente: str, detalle: str = ""):
+        self.fuente = fuente
+        super().__init__(mensaje_sin_conexion(fuente, detalle))
+
+
 def _dir_descargas_por_defecto() -> Path:
     """Donde baja licitacion_descargar: la primera de CCPGPT_FOTOS o fotos/ del repo.
 
@@ -167,12 +188,15 @@ class Sesion:
     # --- Mercado Público (red, solo lectura, vía extractor/red.py) ---------------------
     def buscar(self, args: dict) -> dict:
         from extractor.busqueda import ErrorBusqueda, buscar
+        from extractor.red import ErrorRed
         campos = ("palabras", "texto", "region", "comunas", "zona", "estado", "tipo", "categoria",
                   "rubros", "comprador", "garantias", "presupuesto_publicado", "cierre", "desde",
                   "hasta", "monto_min_clp", "monto_max_clp", "orden", "max_resultados")
         kwargs = {k: args[k] for k in campos if args.get(k) not in (None, "", [])}
         try:
             r = buscar(**kwargs, obtener=self._post, obtener_get=self._get)
+        except ErrorRed as e:
+            raise ErrorConexion("MP", str(e)) from e
         except ErrorBusqueda as e:
             raise ErrorConector(str(e)) from e
         descargadas = set(self.fotos())
@@ -190,6 +214,8 @@ class Sesion:
         try:
             foto = extraer(codigo, self.dir_descargas, obtener=self._get)
         except ErrorExtraccion as e:
+            if e.sin_conexion:
+                raise ErrorConexion("MP", str(e)) from e
             raise ErrorConector(f"No se pudo descargar {codigo}: {e}") from e
         return {"codigo": codigo, "nombre": foto.get("nombre"), "estado": foto.get("estado"),
                 "mandante": foto.get("mandante"), "monto_estimado_clp": foto.get("monto_estimado_clp"),
@@ -211,9 +237,16 @@ class Sesion:
             raise ErrorConector("Falta la base del BIP (~335 MB, una vez al mes). Pide al usuario que corra "
                                 "«python -m bip --actualizar» en la carpeta del repositorio.")
         r = bip_tool.rastrear(consulta)
+        errores_mp = (r.get("mercado_publico") or {}).get("errores") or []
+        if errores_mp:     # el BIP respondió, pero la parte de Mercado Público quedó incompleta
+            r.setdefault("avisos", []).append(mensaje_sin_conexion("MP", "; ".join(errores_mp[:3])))
         if r["estado"] != "ok":
-            return {k: r.get(k) for k in ("estado", "mensaje", "interpretacion", "coincidencias", "obras", "candidatos")}
-        return _resumir_proyecto(r)
+            return {k: r.get(k) for k in ("estado", "mensaje", "interpretacion", "coincidencias", "obras",
+                                          "candidatos", "avisos") if k != "avisos" or r.get(k)}
+        salida = _resumir_proyecto(r)
+        if r.get("avisos"):
+            salida["avisos"] = r["avisos"]
+        return salida
 
     def expediente_seia(self, expediente: str) -> dict:
         from sea import almacen
