@@ -353,7 +353,7 @@ def test_pedido_que_solo_nombra_al_mandante_pide_aclaracion():
 def test_entradas_limite_del_router():
     """A02-12."""
     plan = plan_ejecucion(clasificar_rapido("hola", ["a", "b"]))
-    assert plan["accion"] == "sin_identificador" and plan["pasos"][0]["herramienta"] == "casos_listar"
+    assert plan["accion"] == "sin_entender" and plan["pasos"][0]["herramienta"] == "casos_listar"
     assert clasificar_rapido(None).necesita_aclaracion
     assert clasificar_rapido("hola", "6-36-LP26").codigo_mp == "6-36-LP26"
 

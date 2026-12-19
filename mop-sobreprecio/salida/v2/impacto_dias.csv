@@ -1,0 +1,4 @@
+grupo_razon_adjudicada,n,mediana_dias,p25,p75,promedio
+bajo 1,3175,78,26,245,179
+"entre 1 y 1,2",849,266,153,441,328
+"sobre 1,2",533,329,169,503,359

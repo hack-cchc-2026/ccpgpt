@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { api, usePeticion, type Licitacion, type Severidad } from '../api.ts'
+import { api, usePeticion, type Licitacion, type SemaforoM7, type Severidad } from '../api.ts'
 import { casosIlustrativos } from '../datos/ilustrativos.ts'
 import { mercado, ofertasSegunMonto } from '../datos/mercado.ts'
 import { capitalizar, cierreRelativo, diasHasta, nombrePropio, fechaCorta, formatoFecha, montoCorto, regionCorta } from '../formato.ts'
@@ -219,6 +219,19 @@ function Oportunidades() {
   const enRegion = todas.filter((o) => !region || o.region === region)
   const visibles = enRegion.filter((o) => pasaFiltro(o, filtro))
 
+  // Semáforo M7 para toda la lista: una sola llamada, se recalcula solo si cambian las obras.
+  const [semaforos, setSemaforos] = useState<Record<string, SemaforoM7>>({})
+  const firma = todas.map((o) => o.codigo).join('|')
+  useEffect(() => {
+    if (!firma) return
+    let vigente = true
+    api.semaforoRiesgo(todas.map((o) => ({ codigo: o.codigo, monto: o.monto, organismo: o.organismo })))
+      .then((lista) => { if (vigente) setSemaforos(Object.fromEntries(lista.map((s) => [s.codigo, s]))) })
+      .catch(() => {})
+    return () => { vigente = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [firma])
+
   // lectura: cuándo cierran (respeta la región) y dónde están (todas)
   const proximas = enRegion.map((o) => ({ o, dias: o.cierre ? diasHasta(o.cierre) : -1 })).filter((p) => p.dias >= 0)
   const enMes = proximas.filter((p) => p.dias <= 30)
@@ -283,7 +296,7 @@ function Oportunidades() {
         ) : (
           <table className="tabla">
             <thead>
-              <tr><th>Obra</th><th className="der">Monto estimado</th><th>Cierre</th><th>Revisión</th></tr>
+              <tr><th>Obra</th><th className="der">Monto estimado</th><th>Cierre</th><th title="Modelo M7: probabilidad de quedar desierta frente a la tasa histórica">Riesgo de desierta</th><th>Revisión</th></tr>
             </thead>
             <tbody>
               {visibles.map((o) => {
@@ -299,6 +312,7 @@ function Oportunidades() {
                     </td>
                     <td className="der mono">{o.monto ? montoCorto(o.monto) : <span className="tenue" title="El mandante no publicó el monto">No publicado</span>}</td>
                     <td title={fechaCorta(o.cierre, true)} className={cierre.urgente ? 'urgente' : 'tenue'}>{cierre.texto}</td>
+                    <td><CeldaM7 s={semaforos[o.codigo]} /></td>
                     <td>
                       {o.revisada ? (
                         <span className="sevs">
@@ -317,5 +331,18 @@ function Oportunidades() {
         </p>
       </section>
     </>
+  )
+}
+
+const NIVEL_M7 = { bajo: 'Bajo', medio: 'Medio', alto: 'Alto' } as const
+
+function CeldaM7({ s }: { s?: SemaforoM7 }) {
+  if (!s) return <span className="tenue">…</span>
+  if (!s.nivel || s.probabilidad == null) return <span className="tenue">—</span>
+  const pct = (s.probabilidad * 100).toFixed(1).replace('.', ',')
+  return (
+    <span className={`semaforo-m7 semaforo-m7--${s.nivel}`} title={`${pct} % de probabilidad · ${s.veces?.toFixed(1).replace('.', ',')}× la tasa histórica`}>
+      {NIVEL_M7[s.nivel]} · {pct} %
+    </span>
   )
 }

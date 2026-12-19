@@ -32,7 +32,13 @@ from agente.reglas.riesgo_hibrido import (
     evaluar_riesgo_hibrido_caso,
 )
 from agente.reglas.validacion import validar_datos
-from agente.router import armar_salida_condicion_1, clasificar_rapido, enrutar_pedido, plan_ejecucion
+from agente.router import (
+    armar_salida_condicion_1,
+    clasificar_rapido,
+    enrutar_pedido,
+    normalizar_aclaraciones,
+    plan_ejecucion,
+)
 
 RAIZ = Path(__file__).resolve().parent.parent
 MODOS = ("mandante", "ofertante")
@@ -46,6 +52,27 @@ def _carpetas_fotos() -> list[Path]:
 
 class ErrorConector(Exception):
     """Error esperado: el mensaje dice qué hacer."""
+
+
+FUENTES = {"MP": ("Mercado Público", "mercadopublico.cl"),
+           "BIP": ("el BIP", "Banco Integrado de Proyectos, Ministerio de Desarrollo Social")}
+
+
+def mensaje_sin_conexion(fuente: str, detalle: str = "") -> str:
+    """Error de la fuente externa, no del usuario: decirlo así y pedir reintentar."""
+    corto, largo = FUENTES[fuente]
+    return (f"Error de conexión con {corto} ({largo}): el servicio no respondió o falló de su "
+            f"lado. No es un problema del usuario ni de la consulta. Dile al usuario que hubo un "
+            f"error de conexión con {corto} y que vuelva a intentar en unos minutos; no cambies "
+            f"los filtros ni el código por esto." + (f" Detalle: {detalle}" if detalle else ""))
+
+
+class ErrorConexion(ErrorConector):
+    """La fuente externa (MP o BIP) no respondió."""
+
+    def __init__(self, fuente: str, detalle: str = ""):
+        self.fuente = fuente
+        super().__init__(mensaje_sin_conexion(fuente, detalle))
 
 
 # --- Argumentos MCP: un valor mal tipado es un error de la llamada, no un «error interno» --------
@@ -276,12 +303,15 @@ class Sesion:
     # --- Mercado Público (red, solo lectura, vía extractor/red.py) ---------------------
     def buscar(self, args: dict) -> dict:
         from extractor.busqueda import ErrorBusqueda, buscar
+        from extractor.red import ErrorRed
         campos = ("palabras", "texto", "region", "comunas", "zona", "estado", "tipo", "categoria",
                   "rubros", "comprador", "garantias", "presupuesto_publicado", "cierre", "desde",
                   "hasta", "monto_min_clp", "monto_max_clp", "orden", "max_resultados")
         kwargs = {k: args[k] for k in campos if args.get(k) not in (None, "", [])}
         try:
             r = buscar(**kwargs, obtener=self._post, obtener_get=self._get)
+        except ErrorRed as e:
+            raise ErrorConexion("MP", str(e)) from e
         except ErrorBusqueda as e:
             raise ErrorConector(str(e)) from e
         descargadas = set(self.fotos())
@@ -299,6 +329,8 @@ class Sesion:
         try:
             foto = extraer(codigo, self.dir_descargas, obtener=self._get)
         except ErrorExtraccion as e:
+            if e.sin_conexion:
+                raise ErrorConexion("MP", str(e)) from e
             raise ErrorConector(f"No se pudo descargar {codigo}: {e}") from e
         return {"codigo": codigo, "nombre": foto.get("nombre"), "estado": foto.get("estado"),
                 "mandante": foto.get("mandante"), "monto_estimado_clp": foto.get("monto_estimado_clp"),
@@ -329,18 +361,20 @@ class Sesion:
         if not (consulta or "").strip():
             consulta = self._consulta_de_licitacion_abierta()
         try:
+            import requests
             from bip import bip_tool
         except ImportError as e:
             raise ErrorConector("Falta instalar el tool del BIP: pip install -e \".[bip]\"") from e
-        if not (bip_tool.DATOS / "bip" / "bip.parquet").exists():      # son ~335 MB: no se bajan sin avisar
-            raise ErrorConector("Falta la base del BIP (~335 MB, una vez al mes). Pide al usuario que corra "
-                                "«python -m bip --actualizar» en la carpeta del repositorio.")
+        # rastrear trae del CKAN el último corte oficial si falta o si hay uno nuevo (~336 MB la primera vez)
         from functools import partial
 
         from extractor.busqueda import buscar
-        r = bip_tool.rastrear(consulta, buscar_mp=partial(buscar, obtener=self._post, obtener_get=self._get))
         try:
-            base = bip_tool.revisar_corte()      # a lo más una consulta liviana al portal por día
+            r = bip_tool.rastrear(consulta, buscar_mp=partial(buscar, obtener=self._post, obtener_get=self._get))
+        except requests.RequestException as e:
+            raise ErrorConexion("BIP", str(e)) from e
+        try:
+            base = bip_tool.revisar_corte()      # ya revisado hoy: no vuelve a preguntar al portal
         except Exception as e:                   # el aviso del corte nunca tumba la consulta ya resuelta
             base = {"corte_local": None, "corte_publicado": None, "al_dia": None, "edad_dias": None,
                     "aviso": f"No se pudo revisar el corte de la base BIP ({type(e).__name__})."}
@@ -348,7 +382,14 @@ class Sesion:
             out = {k: r.get(k) for k in ("estado", "mensaje", "interpretacion", "coincidencias", "obras", "candidatos")}
         else:
             out = _resumir_proyecto(r)
-        out["base_bip"] = {k: base[k] for k in ("corte_local", "corte_publicado", "al_dia", "edad_dias", "aviso")}
+        out["base_bip"] = {**{k: base[k] for k in ("corte_local", "corte_publicado", "al_dia", "edad_dias")},
+                           "fuente": bip_tool.FUENTE_CKAN,
+                           "actualizado_ahora": (r.get("fuente") or {}).get("actualizado_ahora", False),
+                           "aviso": " ".join([*((r.get("fuente") or {}).get("avisos") or []),
+                                              *([base["aviso"]] if base.get("aviso") else [])]) or None}
+        errores_mp = (r.get("mercado_publico") or {}).get("errores") or []
+        if errores_mp:     # el BIP respondió, pero la parte de Mercado Público quedó incompleta
+            out["avisos"] = [mensaje_sin_conexion("MP", "; ".join(errores_mp[:3]))]
         self._guardar_antecedente("proyecto_historial", {"consulta": consulta}, out, "bip")
         return out
 
@@ -433,17 +474,10 @@ class Sesion:
                                for e in ("abierto", "hallazgo", "descartado")},
                 "nota": "Todos los hallazgos están pendientes: una persona los aprueba o descarta."}
 
-    def enrutar(self, consulta: str, aclaraciones: list[str] | None = None) -> dict:
-        if not isinstance(consulta, str):
-            raise ErrorConector("«consulta» debe ser el texto del pedido del usuario.")
-        if isinstance(aclaraciones, str):
-            aclaraciones = [aclaraciones]
-        if aclaraciones is not None and (not isinstance(aclaraciones, list)
-                                         or not all(isinstance(a, str) for a in aclaraciones)):
-            raise ErrorConector("«aclaraciones» debe ser una lista de textos.")
-        if not (consulta or "").strip():
-            raise ErrorConector("Indica el pedido del usuario en «consulta».")
-        ruta = enrutar_pedido(consulta, cliente=None, aclaraciones=aclaraciones)
+    def enrutar(self, consulta, aclaraciones=None) -> dict:
+        if not isinstance(consulta, str) or not consulta.strip():
+            raise ErrorConector("Indica en «consulta» el pedido del usuario, como texto y tal cual lo escribió.")
+        ruta = enrutar_pedido(consulta, cliente=None, aclaraciones=normalizar_aclaraciones(aclaraciones))
         return plan_ejecucion(ruta)
 
     def actualizar_presupuesto(self, args: dict) -> dict:
@@ -755,13 +789,17 @@ class Sesion:
             motivos_semaforo.insert(0, f"oferta inadmisible: {len(fallas_adm)} chequeo(s) de "
                                        "admisibilidad con falla")
         hallazgos = self.registro.hallazgos(codigo)
-        ruta = clasificar_rapido(f"Diagnóstico integral y decisión de ofertar para {codigo}")
-        if ruta.codigo_mp is None:
-            # Un caso local (C01) no es un código MP: se toma el de la ficha descargada (A02-11).
-            codigo_ficha = (self.indice.licitacion(codigo) or {}).get("codigo")
-            ruta = ruta.model_copy(update={"codigo_mp": codigo_ficha or codigo})
+        # Ruta fija de Condición 1: el diagnóstico siempre es la decisión de ofertar sobre el caso
+        # abierto (el nombre del caso, ej. «C01», no es un código MP que el clasificador reconozca).
+        codigo_mp = pres.get("codigo") or (self.indice.licitacion(codigo) or {}).get("codigo") or codigo
+        ruta = clasificar_rapido(f"Diagnóstico integral y decisión de ofertar para la licitación {codigo_mp}")
+        ruta = ruta.model_copy(update={
+            "condicion": "condicion_1_vida_proyecto", "necesita_aclaracion": False, "pregunta_usuario": None,
+            "codigo_mp": ruta.codigo_mp or codigo_mp, "consulta_proyecto": None, "dato_solicitado": None,
+            "intenciones": ["vida", "riesgo", "presupuesto", "revision"],
+            "motivo": "Diagnóstico integral y decisión de ofertar sobre la licitación abierta."})
         # El híbrido ya corrió: se registra con la entrada de la herramienta y los puertos lo
-        # reutilizan (antes se recalculaba el Monte Carlo con otro calculo_id).
+        # reutilizan (antes se recalculaba el Monte Carlo con otro calculo_id, A01-08).
         entrada_hib = {k: v for k, v in args.items() if k != "oferta"}
         cid_hib = self.registro.guardar_calculo(codigo, "riesgo_hibrido_evaluar", entrada_hib, hib, "hib")
         puertos = puertos_hibridos_para_caso(self.indice, codigo, registro=self.registro,

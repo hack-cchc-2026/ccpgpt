@@ -41,6 +41,12 @@ ADJUNTOS_MOTIVO = ("Los adjuntos (bases, EETT, itemizado) no están en la foto. 
 
 
 class ErrorExtraccion(Exception):
+    """sin_conexion=True: Mercado Público no respondió (error de su lado o de la red)."""
+
+    def __init__(self, mensaje: str, sin_conexion: bool = False):
+        super().__init__(mensaje)
+        self.sin_conexion = sin_conexion
+
     """Ninguna fuente devolvió la licitación."""
 
 
@@ -118,8 +124,11 @@ def extraer(codigo: str, dir_fotos: Path, obtener=get, hoy: date | None = None) 
     adj, f3 = _consultar("ocds_award", ocds.url_award(codigo), obtener, crudo,
                          "ocds_award.json", ocds.leer_award)
     if not fic and not ten:
+        sin_conexion = f1["estado"] == "error" and f2["estado"] == "error"
+        detalle = "; ".join(x["error"] for x in (f1, f2) if x.get("error"))
         raise ErrorExtraccion(f"Ni la ficha ni OCDS devolvieron {codigo}: "
-                              f"{f1['estado']} / {f2['estado']}")
+                              f"{f1['estado']} / {f2['estado']}" + (f" ({detalle})" if detalle else ""),
+                              sin_conexion=sin_conexion)
     fic, ten = fic or {"fechas": {}}, ten or {"fechas": {}}
 
     def primero(campo):

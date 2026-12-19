@@ -28,7 +28,7 @@ export function Inicio() {
   }
   const irAConectar = () => {
     sessionStorage.setItem(CLAVE_INICIO, '1')
-    navegar('/perfil')
+    navegar('/conectar')
   }
 
   return (
@@ -59,11 +59,11 @@ export function Inicio() {
           {!sinAgente && (
             <p className="tenue" style={{ marginTop: '0.85rem', fontSize: '0.9rem' }}>
               {conectados.length > 0 ? (
-                <>Conectado a tu cuenta vía MCP ({conectados.map((c) => c.nombre).join(', ')}) · <button className="enlace" onClick={irAConectar}>Gestionar</button></>
+                <>IA de tu empresa conectada vía MCP ({conectados.map((c) => c.nombre).join(', ')}) · <button className="enlace" onClick={irAConectar}>Gestionar</button></>
               ) : detectados.length > 0 ? (
-                <>Detectamos {detectados.map((c) => c.nombre).join(', ')} en este equipo · <button className="enlace" onClick={irAConectar}>Conectar en 1 clic sin API key →</button></>
+                <>Detectamos {detectados.map((c) => c.nombre).join(', ')} en este equipo · <button className="enlace" onClick={irAConectar}>Conectar la IA de tu empresa en 1 clic →</button></>
               ) : (
-                <><button className="enlace" onClick={irAConectar}>Conectar a tu cuenta de IA (sin API key) →</button></>
+                <><button className="enlace" onClick={irAConectar}>Conectar la IA de tu empresa (sin API key) →</button></>
               )}
             </p>
           )}

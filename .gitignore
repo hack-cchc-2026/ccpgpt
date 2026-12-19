@@ -30,3 +30,17 @@ estado/
 
 # Base del BIP (~400 MB): se baja con «python -m bip --actualizar»
 /datos/
+
+# Datos crudos de ChileCompra (1,6 GB, públicos): se bajan con la URL de mop-sobreprecio/DATOS.md
+*.zip
+mop-sobreprecio/datos/
+analisis/datos/
+
+# Archivos con RUT reales: nunca al repo (Ley 19.628). Se suben solo las versiones seudonimizadas.
+analisis/salida/ofertas.csv
+analisis/salida/ofertas_detalle.csv
+analisis/salida/iva_ofertas.csv
+clave_rut.key
+tabla_rut.csv
+
+.DS_Store

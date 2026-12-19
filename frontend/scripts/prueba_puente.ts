@@ -33,6 +33,8 @@ await espera('json roto', pedir('POST', '/api/conector/instalar', '{bad json'), 
 await espera('percent roto', pedir('GET', '/api/casos/C01/docs/%E0%A4%A'), 400)
 await espera('caso sin foto', pedir('POST', '/api/corridas', '{"caso": "VACIO", "cliente": "vivo"}'), 400)
 await espera('caso no texto', pedir('POST', '/api/corridas', '{"caso": 5}'), 400)
+await espera('login constructor', pedir('POST', '/api/ia/login', '{"cliente": "constructor"}'), 400)
+await espera('login __proto__', pedir('POST', '/api/ia/login', '{"cliente": "__proto__"}'), 400)
 
 // A10-13: hallazgos con calculo_ids y citas_adicionales como listas (también si faltan o vienen rotos)
 const [h1, h2] = conListas([{ calculo_ids: '["it-1"]', citas_adicionales: '[]' }, { calculo_ids: '{roto' }])

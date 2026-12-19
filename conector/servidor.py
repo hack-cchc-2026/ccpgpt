@@ -17,7 +17,8 @@ from mcp.server.stdio import stdio_server
 
 from agente.ciclo import ErrorHerramienta
 from agente.contexto.armado import SYSTEM_COMUN, herramientas_disponibles
-from conector.sesion import MODOS, ErrorConector, Sesion
+from conector.sesion import MODOS, ErrorConector, Sesion, mensaje_sin_conexion
+from extractor.red import ErrorRed
 
 log = logging.getLogger("ccpgpt.conector")
 
@@ -35,11 +36,19 @@ cada constructora decide con su propio costo. Si citas una tasa de desierta, di 
 Cómo trabajar con este conector:
 - El usuario siempre es una constructora privada (modo ofertante por defecto): no preguntes si
   revisa como mandante u ofertante.
-- pedido_enrutar clasifica el pedido del usuario en Condición 1 (toda la vida del proyecto o
-  la decisión de ofertar: MP + BIP + SEIA + revisión documental F4 + presupuesto al presente +
-  riesgo híbrido + admisibilidad + diagnostico_armar) o Condición 2 (fast-path para un dato
-  puntual: licitación, fechas, monto, estado, garantías o admisibilidad) y devuelve los pasos
-  con sus argumentos. Úsala al inicio; si pide aclaración, haz esa pregunta antes de seguir.
+- Ante cada pedido nuevo, llama primero a pedido_enrutar con el texto del usuario tal cual en
+  «consulta». Devuelve «accion» y «pasos» con sus «argumentos» (los «<…>» los completas tú con
+  lo que devuelva el paso anterior; un paso con «si» se ejecuta solo si se cumple):
+  · preguntar_usuario: haz solo esa pregunta. Con la respuesta, vuelve a llamar con la misma
+    «consulta» y «aclaraciones» = [todas las respuestas del usuario, en orden] (máximo 2).
+  · output_2_fast_path (Condición 2): un dato puntual (fechas, monto, estado, garantías,
+    criterios, documentos, admisibilidad de la oferta) o una búsqueda de licitaciones.
+    Ejecuta los pasos y responde solo eso.
+  · output_1_vida_proyecto (Condición 1): historia del proyecto (BIP + MP + SEIA), revisión
+    documental con F4, presupuesto al presente, riesgo híbrido, admisibilidad y
+    diagnostico_armar. Ejecuta los pasos en orden.
+  · output_1_simulacion_ofertante: simulación con el monto que dio el usuario, sin licitación.
+  · sin_entender: no hay qué buscar; explica qué puede hacer ccpgpt y pide un código o una obra.
 - presupuesto_actualizar, riesgo_hibrido_evaluar y diagnostico_armar son las únicas fuentes de
   cifras de presupuesto al presente, desierta, Monte Carlo, valor esperado y matriz de riesgo:
   no las recalcules ni las inventes, cítalas con su calculo_id (si lo traen) y repite sus
@@ -204,16 +213,19 @@ PROPIAS = [
      "inputSchema": {**_OBJ, "properties": {}, "required": []},
      "annotations": {"readOnlyHint": True}},
     {"name": "pedido_enrutar",
-     "description": "Clasifica el pedido de la constructora en Condición 1 (toda la vida del "
-                    "proyecto o decisión de ofertar: BIP + Mercado Público + SEIA + revisión F4 + "
-                    "presupuesto al presente + riesgo híbrido + admisibilidad + diagnostico_armar) "
-                    "o Condición 2 (fast-path para un dato específico: licitación, fechas, monto, "
-                    "estado, garantías o admisibilidad) y devuelve el plan de herramientas con "
-                    "argumentos listos o una sola pregunta si es ambiguo. Sin red.",
+     "description": "Llámala primero ante cada pedido nuevo de la constructora, con el texto tal "
+                    "cual. Clasifica sin red: Condición 1 (vida del proyecto BIP + MP + SEIA, "
+                    "revisión documental F4, presupuesto al presente, riesgo híbrido o decisión de "
+                    "ofertar, admisibilidad y diagnostico_armar) o Condición 2 (un dato puntual: "
+                    "fechas, monto, estado, garantías, criterios, documentos o admisibilidad; o una "
+                    "búsqueda de licitaciones). Devuelve accion y los pasos con argumentos, o una "
+                    "sola pregunta si falta un código o una obra. «aclaraciones» es la lista de "
+                    "respuestas del usuario a las preguntas anteriores.",
      "inputSchema": {**_OBJ, "properties": {
-         "consulta": {"type": "string", "description": "Pedido original del usuario."},
+         "consulta": {"type": "string", "description": "Pedido del usuario, tal cual lo escribió."},
          "aclaraciones": {"type": ["array", "null"], "items": {"type": "string"},
-                          "description": "Respuestas breves del usuario a aclaraciones previas."}},
+                          "description": "Lista con las respuestas del usuario a las preguntas "
+                                         "previas de pedido_enrutar, en orden (máximo 2)."}},
          "required": ["consulta"]},
      "annotations": {"readOnlyHint": True}},
     {"name": "presupuesto_actualizar",
@@ -448,10 +460,27 @@ def _ejecutar(sesion: Sesion, nombre: str, args: dict) -> tuple[str, bool]:
         return sesion.herramientas()(nombre, args), False
     except (ErrorHerramienta, ErrorConector) as e:
         return str(e), True
-    except Exception:
+    except ErrorRed as e:              # red de Mercado Público que no pasó por un manejo propio
+        log.warning("sin conexión con Mercado Público en %s: %s", nombre, e)
+        return mensaje_sin_conexion("MP", str(e)), True
+    except Exception as e:
+        if _es_error_de_red(e) and nombre == "proyecto_historial":
+            log.warning("sin conexión con el BIP en %s: %s", nombre, e)
+            return mensaje_sin_conexion("BIP", str(e)), True
         log.error("error interno en %s:\n%s", nombre, traceback.format_exc())
         return (f"{nombre} tuvo un error interno y no respondió. No es un problema de tu "
                 "llamada: no la repitas igual; sigue con otra herramienta."), True
+
+
+def _es_error_de_red(e: BaseException) -> bool:
+    """requests (BIP) o la red de bajo nivel, sin importar requests si no está instalado."""
+    if isinstance(e, (ConnectionError, TimeoutError)):
+        return True
+    try:
+        import requests
+    except ImportError:
+        return False
+    return isinstance(e, requests.RequestException)
 
 
 def crear_servidor(sesion: Sesion) -> Server:

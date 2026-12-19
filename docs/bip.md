@@ -4,7 +4,7 @@ De lo que escriba el usuario a todo el historial del proyecto en el Banco Integr
 
 ```bash
 pip install -e ".[bip]"
-python -m bip --actualizar                                  # una vez al mes: baja ~335 MB a datos/bip/
+python -m bip --actualizar                                  # opcional: adelanta la descarga del último corte
 python -m bip --revisar                                     # solo pregunta si hay corte nuevo (no descarga)
 python -m bip "oye, ¿qué pasó con el cesfam de pan de asucar?" --salida resultados/
 ```
@@ -59,11 +59,16 @@ Límite: lee hasta 30 resultados por nombre y región; `consultas[].hay_mas` avi
 
 **Pruebas:** `pytest tests/test_bip.py` y `python -m evals.medir_bip 100` (prompts generados con nombres reales).
 
-Fuente: base histórica abierta del BIP (Ministerio de Desarrollo Social y Familia, CC-BY), corte mensual.
+Fuente: el CKAN del Ministerio de Desarrollo Social y Familia (dataset `proyectos-de-inversion-rdata`, CC-BY),
+corte mensual. Ese CKAN no permite consultar estos datos en línea: cada corte es un archivo `.rdata` (~336 MB) con
+`datastore_active: false` (solo el diccionario de columnas está en la datastore). Por eso la tool trae el corte
+oficial sola y busca sobre él; la copia en `datos/bip/` es solo caché del archivo del CKAN.
 Montos en pesos, salvo que `moneda` diga otra cosa. La ficha PDF reajusta el gasto de años anteriores, así que su costo
 total puede diferir del de la base (hasta 8% en las fichas comparadas).
 
 **Cuándo actualizar:** el portal publica la foto del mes M entre el día 1 y 5 del mes M+1 (a veces semanas tarde; julio
 2026 no salió). `proyecto_historial` pregunta al portal a lo más una vez al día (`datos/bip/revision.json`) y devuelve
-`base_bip` con el corte local, el publicado y un `aviso` si hay uno nuevo o si la base tiene más de 70 días. Nunca
-descarga sola: la descarga la decide el usuario con `--actualizar`.
+`base_bip` con el corte usado, el publicado y un `aviso` si la base tiene más de 70 días. Si no hay corte traído o el
+CKAN publicó uno nuevo, la consulta lo baja sola antes de buscar (`asegurar_corte`, con candado para no bajarlo dos
+veces) y borra el anterior. Si el CKAN no responde, sigue con el último corte traído y lo avisa; sin ninguno, responde
+error de conexión con el BIP (no es un problema del usuario).

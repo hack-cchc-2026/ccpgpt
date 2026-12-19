@@ -103,6 +103,144 @@ export interface RespuestaConector {
   clientes: ClienteIA[]
 }
 
+
+
+// --- Input del usuario: enrutador Condición 1 / Condición 2 ---
+export type Condicion = 'condicion_1_vida_proyecto' | 'condicion_2_dato_especifico'
+export interface DecisionRuta {
+  condicion: Condicion
+  necesita_aclaracion: boolean
+  pregunta_usuario: string | null
+  modo: 'mandante' | 'ofertante' | null
+  codigo_mp: string | null
+  codigo_bip: string | null
+  consulta_proyecto: string | null
+  dato_solicitado: string | null
+  fuentes: ('MP' | 'BIP' | 'SEIA')[]
+  motivo: string
+  /** Simulación directa sin licitación: monto en pesos y mes de los precios (AAAA-MM). */
+  monto_clp?: number | null
+  fecha_base?: string | null
+  institucion?: string | null
+  /** Búsqueda en Mercado Público antes de elegir la licitación. */
+  buscar_licitacion?: boolean
+  region?: string | null
+  comprador?: string | null
+  terminos_busqueda?: string[] | null
+  intenciones?: ('vida' | 'revision' | 'riesgo' | 'presupuesto' | 'busqueda' | 'dato')[]
+}
+export interface PlanConsulta {
+  plan: {
+    ruta: DecisionRuta
+    accion: 'preguntar_usuario' | 'output_2_fast_path' | 'output_1_vida_proyecto' | 'output_1_simulacion_ofertante' | 'sin_entender'
+    pasos: { herramienta: string; motivo: string; argumentos?: Record<string, unknown>; si?: string }[]
+    nota?: string
+  }
+  max_aclaraciones: number
+  intento: number
+  /** App de IA que interpretó el pedido; null si se usaron las reglas. */
+  interpretado_por?: string | null
+  aviso_ia?: string | null
+}
+
+export type EstadoLogin = { estado: 'sin_iniciar' | 'esperando' | 'listo' | 'error'; url: string | null; mensaje?: string }
+
+/** App de IA con línea de comandos: trabaja con la cuenta del usuario, sin clave de API. */
+export type CliIA = {
+  id: string
+  nombre: string
+  cuenta: string
+  instalado: boolean
+  sesion: boolean
+  iniciar: string
+}
+
+
+// --- Vida del proyecto: BIP + Mercado Público + SEIA ---
+export interface HechoLinea { fecha: string; fuente: 'BIP' | 'Mercado Público' | 'SEIA'; referencia: string; hecho: string; confianza: string; relacion: string | null }
+export interface CandidatoBIP { codigo_bip: string; nombre: string; desde: number; hasta: number; region: string | null; comuna?: string | null; codigos?: string[] }
+export interface AnioBIP { anio: number; postula_a: string; situacion: string | null; rate: string | null; financia: string | null; moneda: string; solicitado: number | null; costo_total: number | null; asignado: number | null; gastado: number | null }
+export interface HistoriaBIP {
+  estado: 'ok' | 'ambiguo' | 'no_encontrado' | 'error'
+  mensaje?: string
+  fuente?: { base: string; corte: string }
+  candidatos: CandidatoBIP[]
+  proyecto?: {
+    codigo_bip: string; nombre: string; otros_nombres: string[]; tipologia: string | null; region: string | null
+    etapa_actual: string | null; desde: number; hasta: number; descripcion: string | null; instituciones: string[]
+    contrato_vigente_clp: Record<string, number>; historial: AnioBIP[]; cambios: { anio: number; tipo: string; antes: unknown; despues: unknown }[]
+  }
+  obra?: { codigos: string[]; desde: number; hasta: number; unidos: { codigo_bip: string; nombre: string; relacion: string; confianza: string; motivo: string }[] }
+  licitaciones?: { codigo: string; nombre: string; estado: string; fecha_publicacion: string | null; monto: number | null; confianza: string }[]
+  errores_mercado_publico?: string[]
+  linea_de_tiempo?: HechoLinea[]
+}
+
+// --- Motor de riesgo (M7 + Monte Carlo + valor esperado) ---
+export type NivelM7 = 'bajo' | 'medio' | 'alto'
+export type SemaforoIntegrado = 'favorable' | 'cautela' | 'alto_riesgo'
+
+export interface SemaforoM7 { codigo: string; probabilidad?: number; veces?: number; nivel?: NivelM7; error?: string }
+
+export interface EntradaRiesgo {
+  codigo: string
+  monto: number | null
+  moneda?: string | null
+  organismo?: string | null
+  nombre?: string | null
+  publicacion?: string | null
+  division?: '41' | '42' | '43'
+  rezago_meses?: number
+  oferta_pct?: number
+  costo_pct?: number
+  plazo_meses?: number
+  tipo_contrato?: 'suma_alzada' | 'precios_unitarios'
+  reajuste?: boolean
+  competidores?: number
+  margen_meta?: number
+}
+
+export interface PuntoCurva {
+  razon_sobre_presupuesto_actualizado: number
+  oferta_clp: number
+  prob_ganar_pct: number
+  margen_esperado_pct: number
+  margen_esperado_clp: number
+  margen_p10_pct: number
+  prob_perdida_si_gana_pct: number
+  valor_esperado_clp: number
+}
+
+export interface ResultadoRiesgo {
+  monto_publicado_clp: number
+  division: string
+  rezago_meses: number
+  presupuesto_al_presente: {
+    monto_actualizado_clp: number; delta_clp: number; delta_pct: number
+    fecha_base_usada: string; fecha_destino_usada: string; meses_desfase: number
+    serie: { glosa: string }
+  } | null
+  codigo: string
+  semaforo_integrado: SemaforoIntegrado
+  parametros_simulacion: {
+    presupuesto_actualizado_clp: number; oferta_evaluada_clp: number; razon_oferta_sobre_actualizado: number
+    costo_esperado_base_clp: number; costo_ofertar_clp: number; plazo_meses: number; tipo_contrato: string
+    n_competidores_esperados: number; origen_competencia: string; n_iteraciones: number
+  }
+  desierta_m7: { probabilidad: number; veces_tasa_base: number; nivel: NivelM7; unidad_conocida: boolean; institucion_usada: string; contribuciones: Record<string, number> }
+  probabilidad_ganar: { prob_ganar: number; estado: string; advertencia: string | null }
+  monte_carlo_oferta: {
+    margen_planificado_pct: number; margen_esperado_pct: number; margen_esperado_clp: number; margen_mediano_pct: number
+    margen_p10_pct: number; margen_p90_pct: number; cvar_10_pct: number; cvar_10_clp: number
+    prob_perdida_pct: number; prob_bajo_meta_pct: number; margen_meta_pct: number
+    tornado_spearman: { factor: string; descripcion: string; correlacion_spearman: number; impacto_absoluto: number }[]
+  }
+  valor_esperado_oferta: { valor_esperado_clp: number; conviene_ofertar_por_ve: boolean }
+  recomendaciones_precio: { optimo_valor_esperado: PuntoCurva; conservador_max_15pct_perdida: PuntoCurva }
+  curva_valor_esperado: PuntoCurva[]
+  advertencias: string[]
+}
+
 async function pedir<T>(url: string, init?: RequestInit): Promise<T> {
   const r = await fetch(url, init)
   const datos = await r.json()
@@ -127,6 +265,40 @@ export const api = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ cliente }),
+    }),
+  clisIA: () => pedir<CliIA[]>('/api/ia/clis'),
+  responderIA: (cliente: string, pregunta: string, contexto: string) =>
+    pedir<{ respuesta: string; cliente: string | null }>('/api/ia/responder', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cliente, pregunta, contexto }),
+    }),
+  loginIA: (cliente: string) =>
+    pedir<EstadoLogin>('/api/ia/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cliente }) }),
+  codigoLoginIA: (cliente: string, codigo: string) =>
+    pedir<{ ok: boolean }>('/api/ia/login/codigo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cliente, codigo }) }),
+  estadoLoginIA: (cliente: string) => pedir<EstadoLogin>(`/api/ia/login/estado?cliente=${encodeURIComponent(cliente)}`),
+  consultar: (prompt: string, aclaraciones: string[], cliente?: string) =>
+    pedir<PlanConsulta>('/api/consulta', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt, aclaraciones, cliente }),
+    }),
+  historiaBIP: (consulta: string) =>
+    pedir<HistoriaBIP>('/api/bip', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ consulta }),
+    }),
+  semaforoRiesgo: (items: { codigo: string; monto: number | null; moneda?: string | null; organismo?: string | null }[]) =>
+    pedir<SemaforoM7[]>('/api/riesgo/semaforo', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items }),
+    }),
+  evaluarRiesgo: (entrada: EntradaRiesgo) =>
+    pedir<ResultadoRiesgo>('/api/riesgo/evaluar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(entrada),
     }),
   desconectarIA: (cliente: string) =>
     pedir<RespuestaConector>('/api/conector/desinstalar', {

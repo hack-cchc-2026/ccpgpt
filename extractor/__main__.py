@@ -119,7 +119,11 @@ def main(argv=None) -> int:
             foto = extraer(codigo, a.dir)
         except (ErrorExtraccion, ValueError) as e:
             fallas.append({"codigo": codigo, "error": str(e)})
-            print(f"{codigo}: FALLÓ · {e}", file=sys.stderr)
+            if getattr(e, "sin_conexion", False):
+                print(f"{codigo}: error de conexión con Mercado Público (falla de su lado o de la "
+                      f"red, no del código). Vuelve a intentar en unos minutos · {e}", file=sys.stderr)
+            else:
+                print(f"{codigo}: FALLÓ · {e}", file=sys.stderr)
             continue
         tiempos.append(foto["tiempo_extraccion_ms"])
         for f in foto["fuentes"]:
