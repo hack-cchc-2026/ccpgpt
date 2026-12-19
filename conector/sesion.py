@@ -1435,8 +1435,11 @@ class Sesion:
             req = parse_ds75_from_text(texto_ficha)
             elegibilidad_ds75 = evaluar_ds75(perfil_mop, req)
 
+        from agente.reglas.postulacion_mop import url_ficha_mercadopublico
+
         salida = {
             "codigo": codigo,
+            "url_bases": url_ficha_mercadopublico(codigo),
             "ficha": ficha,
             "documentos": apertura.get("documentos") or [],
             "admisibilidad": adm,

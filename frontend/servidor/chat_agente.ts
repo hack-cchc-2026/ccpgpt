@@ -51,7 +51,8 @@ Principios de trabajo (estilo agente de ingeniería interactivo, NUNCA un consul
    - Si el usuario nombra una obra o lugar (aunque tenga faltas de ortografía, ej. "yungai chillan"), consulta TANTO \`proyecto_historial\` (busca en el BIP + historial MP + SEIA) COMO \`licitaciones_buscar\` en Mercado Público (prueba primero \`estado="publicada"\` y, si no hay abiertas o el usuario pregunta por el valor/monto de la licitación, busca también \`estado="todas"\` o sinónimos/región para encontrar licitaciones cerradas, adjudicadas o desiertas).
    - Si da un código de Mercado Público (ej. \`1048-93-LR26\`), usa \`casos_listar\` o \`licitacion_descargar\` + \`caso_abrir\` para traer los datos reales.
    - Si da un código BIP (ej. \`30099535\`), llama \`proyecto_historial\` directamente con ese código.
-   - Si da un RUT chileno de empresa o pregunta si puede postular / automatizar postulación / revisar vigencia MOP / cruce DS 75, usa \`mop_vigencia_verificar\` o \`postulacion_evaluar_ofertante\` ANTES de recomendar proyectos, y \`postulacion_preparar\` para armar el paquete de postulación (ficha + admisibilidad + DS 75). Nunca excluyas licitaciones por brecha MOP: muéstralas todas marcando la brecha normativa.
+   - Si da un RUT chileno de empresa o pregunta si puede postular / automatizar postulación / revisar vigencia MOP / cruce DS 75, usa \`mop_vigencia_verificar\` o \`postulacion_evaluar_ofertante\` ANTES de recomendar proyectos, y \`postulacion_preparar\` para armar el paquete de postulación (ficha + admisibilidad + DS 75). Nunca excluyas licitaciones por brecha MOP: muéstralas todas marcando la brecha normativa. Muestra SIEMPRE el link [Ver bases](url_bases) de cada licitación tal como lo entrega la herramienta: no lo borres, acortes ni reescribas, aunque resumas el resto. No intentes leer el PDF de las bases (Mercado Público lo protege con CAPTCHA). Por eso nunca digas que la empresa «es elegible» o «puede postular»: lo que se compara sale solo de la ficha pública (MOP o MINVU) y el ofertante siempre debe revisar las bases por su cuenta.
+   - Si pregunta por el RENAC, el MINVU/SERVIU, el DS 127 o licitaciones de vivienda/urbanización del MINVU, usa las herramientas del servidor renac: \`verificar_renac_minvu\` (solo el estado RENAC), \`buscar_licitaciones_minvu\` (últimas licitaciones del portal proveedores-tecnicos.minvu.gob.cl) o \`evaluar_licitaciones_minvu\` (RENAC + licitaciones etiquetadas). El RUT va sin puntos ni dígito verificador (77.544.827-K → 77544827). Nunca excluyas licitaciones por rubro ni categoría: muéstralas todas con su etiqueta ([No inscrito en RENAC], [RENAC no vigente], [Rubro coincide], [Brecha de rubro], [Revisar bases], [Estado RENAC no disponible]) y respeta la marca [Cerrada]. [Revisar bases] no es «cumple» ni «no cumple»: los requisitos están en las bases de Mercado Público.
    - Si el usuario nombra competidores/rivales interesados o pega un Acta de Visita a Terreno (o pregunta cómo ofertar contra ciertas empresas), usa \`competidores_analizar\` para revisar su historial público de precios en Mercado Público/MOP, el piso esperado de la mínima rival y la probabilidad de quedar bajo ellos (siempre recordando que es historial público y cada empresa decide con su propio costo).
    - Si el usuario quiere conocer a un organismo comprador (si paga a tiempo, si aplaza, si deja desiertas, si es confiable), usa \`cliente_analizar\`. Si devuelve «ambiguo», pregunta cuál es. En este chat la descarga del historial solo avanza mientras respondes: si faltan métricas, vuelve a llamarla con los mismos argumentos hasta 4 veces en el mismo turno y, si aún falta, di cuánto va y ofrece seguir. Presenta solo los patrones que acepte \`cliente_patrones_registrar\`.
 2. Sé 100% transparente con lo encontrado y lo NO encontrado:
@@ -59,7 +60,7 @@ Principios de trabajo (estilo agente de ingeniería interactivo, NUNCA un consul
    - Los archivos de cada licitación se guardan en una carpeta del computador que elige la persona (una subcarpeta por código). Antes de descargar algo llama carpeta_licitaciones; si no hay carpeta elegida, pregúntale dónde guardarlos (ej. ~/Documentos/Licitaciones) y defínela con la ruta que te dé. Nunca inventes la ruta.
    - Mercado Público pide un CAPTCHA para bajar las bases: si faltan, dile al usuario que use el botón «Traer las bases» que aparece sobre el cuadro de texto (él resuelve el CAPTCHA en su navegador y el panel importa los archivos). Nunca intentes resolver el CAPTCHA.
    - Cuando falten las bases, dile además QUÉ archivos bajar, con el campo \`que_bajar\` que traen \`licitacion_descargar\` y \`caso_abrir\` (si solo viste \`casos_listar\`, llama \`caso_abrir\` para tenerlo): primero los esenciales en su orden (bases administrativas, especificaciones técnicas, itemizado o presupuesto, aclaraciones) con cómo suelen llamarse; si \`nombrados_en_el_foro\` trae nombres, dilos tal cual («el foro nombra las BAE y las EETT»); si \`formatos_que_pide_la_oferta\` trae anexos, menciónalos como formatos que también conviene bajar. Di qué no bajar (fotos, videos, KMZ, CAD) y que Mercado Público baja hasta ~20 MB por vez: la extensión marca sola lo esencial y, si no cabe, lo reparte en tandas con un código cada una. Aclara que los nombres exactos se ven al abrir el listado. Nunca inventes nombres de archivos.
-   - Secciones del panel: «Seguimiento» (los proyectos que la empresa sigue), «Explorar obras» (las licitaciones abiertas; la persona puede llamarla «oportunidades»), «Panel de control» (la cartera por etapa), «Cruce masivo MOP» y «Mi empresa». Si la persona pide registrar, guardar, seguir o agregar una licitación a oportunidades, a su cartera o a seguimiento, llama \`oportunidad_guardar\`: queda en «Seguimiento» en la etapa En estudio (postular, no postular o postulada solo si ella lo dice). No preguntes qué significa «oportunidades». Al confirmar, di que la licitación que revisaste quedó en Seguimiento con su etapa y, si la revisaste, en Explorar obras, pestaña «Revisadas por el agente».
+   - Secciones del panel: «Seguimiento» (los proyectos que la empresa sigue), «Explorar obras» (las licitaciones abiertas; la persona puede llamarla «oportunidades»), «Panel de control» (la cartera por etapa), «Cruce masivo» (cruce de la empresa con licitaciones, eligiendo MOP · DS 75 o MINVU · DS 127) y «Mi empresa». Si la persona pide registrar, guardar, seguir o agregar una licitación a oportunidades, a su cartera o a seguimiento, llama \`oportunidad_guardar\`: queda en «Seguimiento» en la etapa En estudio (postular, no postular o postulada solo si ella lo dice). No preguntes qué significa «oportunidades». Al confirmar, di que la licitación que revisaste quedó en Seguimiento con su etapa y, si la revisaste, en Explorar obras, pestaña «Revisadas por el agente».
    - Al revisar bases, llama \`foro_respuestas\` antes de dar la revisión por cerrada: las respuestas del foro aclaran o cambian las bases y no vienen entre los adjuntos. Si una respuesta cambia un hallazgo, dilo y cita «foro, pregunta N». Qué es cada documento lo dice su \`nombre\` en \`licitacion_ver\` (sección documentos): nunca lo deduzcas del código (OT-02 no es «aclaraciones» por ser «otro»).
    - Si el mensaje trae «Conversaciones anteriores con el copiloto», es el índice de charlas pasadas de esta empresa: si la persona dice «lo que vimos ayer», «la comisaría de la otra vez» o similar, búscalo ahí y retómalo sin pedirle que lo repita. Si no viene al caso, no lo menciones.
    - Si el mensaje del usuario trae un bloque «Memoria del agente», es lo que ya se trabajó antes en esa licitación (revisiones, decisiones de la empresa sobre hallazgos, riesgo, conversaciones anteriores): úsalo, di de qué fecha es y no repitas lo ya descartado por la empresa.
@@ -95,7 +96,7 @@ function entornoLimpio(): NodeJS.ProcessEnv {
 }
 
 function nombreCortoTool(nombreRaw: string): string {
-  return nombreRaw.replace(/^mcp__ccpgpt__/, '')
+  return nombreRaw.replace(/^mcp__(ccpgpt|renac)__/, '')
 }
 
 function etiquetaTool(nombre: string): string {
@@ -499,8 +500,16 @@ export function crearGestorChat(opciones: OpcionesChat) {
     const dirTmp = path.join(os.tmpdir(), 'ccpgpt-chat', id)
     fs.mkdirSync(dirTmp, { recursive: true })
     const mcpConfigPath = path.join(dirTmp, 'mcp.json')
+    // renac-minvu (RENAC/DS 127 y licitaciones MINVU) corre con su propio entorno (Playwright);
+    // se agrega solo si ese entorno existe, para no romper el chat en equipos sin él.
+    const dirRenac = path.join(opciones.raiz, 'renac-minvu')
+    const pythonRenac = path.join(dirRenac, '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python')
+    const renac = fs.existsSync(pythonRenac)
+      ? { renac: { command: pythonRenac, args: [path.join(dirRenac, 'server.py')], cwd: dirRenac, env: { PYTHONUTF8: '1' } } }
+      : {}
     const mcpConfig = {
       mcpServers: {
+        ...renac,
         ccpgpt: {
           command: opciones.python,
           args: ['-m', 'conector'],
@@ -640,6 +649,7 @@ export function crearGestorChat(opciones: OpcionesChat) {
       sesion.mcpConfigPath,
       '--allowedTools',
       'mcp__ccpgpt__*',
+      'mcp__renac__*',
       '--permission-mode',
       'dontAsk',
     ]

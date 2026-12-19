@@ -3,7 +3,7 @@ import type { PerfilMOP } from '../api.ts'
 
 /**
  * Estado compartido de la empresa (RUT y certificado vigente MOP).
- * Se guarda una sola vez desde «Mi empresa» (o «Cruce masivo MOP») y alimenta
+ * Se guarda una sola vez desde «Mi empresa» (o «Cruce masivo») y alimenta
  * automáticamente Seguimiento, Explorar y cada Expediente.
  */
 const CLAVE_RUT_LEGADO = 'ccpgpt_rut_empresa'

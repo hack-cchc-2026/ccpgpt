@@ -588,6 +588,35 @@ export function crearPuente(opciones: Opciones) {
     })
   }
 
+  /**
+   * renac-minvu (RENAC/DS 127 y licitaciones MINVU) corre con su propio entorno (Playwright):
+   * renac-minvu/.venv. Recibe y entrega JSON por stdin/stdout (renac-minvu/cli.py).
+   */
+  const dirRenac = path.join(opciones.raiz, 'renac-minvu')
+  const pythonRenac = path.join(dirRenac, '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python')
+  function correrMinvu(entrada: unknown, limiteMs = 180_000): Promise<unknown> {
+    if (!fs.existsSync(pythonRenac)) {
+      return Promise.resolve({
+        error: 'Falta el entorno de renac-minvu: crea renac-minvu/.venv, instala requirements.txt y ejecuta «playwright install chromium».',
+      })
+    }
+    return new Promise((resolver, rechazar) => {
+      const p = spawn(pythonRenac, [path.join(dirRenac, 'cli.py')], { cwd: dirRenac, env: { ...process.env, PYTHONUTF8: '1' } })
+      let out = ''
+      let err = ''
+      const reloj = setTimeout(() => p.kill(), limiteMs)
+      p.stdout.on('data', (d) => (out += d))
+      p.stderr.on('data', (d) => (err += d))
+      p.on('error', rechazar)
+      p.on('close', (codigo) => {
+        clearTimeout(reloj)
+        if (codigo !== 0) return rechazar(new Error(err.trim().split('\n').at(-1) || `renac-minvu terminó con ${codigo}`))
+        try { resolver(JSON.parse(out)) } catch (e) { rechazar(e) }
+      })
+      p.stdin.end(JSON.stringify(entrada))
+    })
+  }
+
   const middleware: Connect.NextHandleFunction = async (req, res, next) => {
     const url = new URL(req.url ?? '/', 'http://localhost')
     const partes = url.pathname.split('/').filter(Boolean) // ['api', ...]
@@ -837,6 +866,20 @@ export function crearPuente(opciones: Opciones) {
       // GET /api/ia/clis: apps de IA con línea de comandos y sesión iniciada (sin clave de API)
       if (req.method === 'GET' && partes[1] === 'ia' && partes[2] === 'clis') {
         return json(res, 200, await correrRiesgo({ accion: 'clis' }))
+      }
+
+      // POST /api/minvu/verificar {rut} | /evaluar {rut, palabra_clave, limite} (RENAC + licitaciones MINVU)
+      if (req.method === 'POST' && partes[1] === 'minvu' && partes.length === 3 && (partes[2] === 'verificar' || partes[2] === 'evaluar')) {
+        const { rut, palabra_clave, limite } = await leerCuerpo(req)
+        if (!esTexto(rut) || !/^[0-9]{6,8}$/.test(rut.trim())) {
+          return json(res, 400, { error: 'RUT inválido: van 6 a 8 dígitos, sin puntos ni dígito verificador.' })
+        }
+        const entrada = partes[2] === 'verificar'
+          ? { accion: 'verificar', rut: rut.trim() }
+          : { accion: 'evaluar', rut: rut.trim(), palabra_clave: esTexto(palabra_clave) ? palabra_clave.slice(0, 80) : '', limite: Number(limite) || 5 }
+        const r = await correrMinvu(entrada)
+        const conError = r && typeof r === 'object' && !Array.isArray(r) && 'error' in r
+        return json(res, conError ? 422 : 200, r)
       }
 
       // POST /api/postulacion/vigencia | /evaluar | /preparar (Registro MOP + DS 75 + Admisibilidad)

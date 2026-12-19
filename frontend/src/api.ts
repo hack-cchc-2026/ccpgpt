@@ -171,6 +171,8 @@ export interface LicitacionEvaluadaMOP {
   fecha_cierre?: string | null
   reclamos_pago_12m?: number | null
   origen_ds75?: string
+  /** Ficha oficial en Mercado Público, donde están las bases. */
+  url_bases?: string
   clasificacion: ClasificacionDS75
   etiqueta: string
   motivo: string
@@ -183,12 +185,15 @@ export interface ResultadoEvaluacionPostulacion {
   resumen: { total: number; elegibles: number; con_brecha: number; revisar_bases: number }
   licitaciones: LicitacionEvaluadaMOP[]
   error_mercado_publico?: string | null
+  /** Listadas como «Publicada» pero con el cierre ya pasado: no se muestran. */
+  cerradas_omitidas?: number
   advertencia_ds75: string
 }
 
 export interface PaquetePostulacion {
   calculo_id?: string
   codigo: string
+  url_bases?: string
   ficha: Record<string, unknown>
   documentos: Record<string, unknown>[]
   admisibilidad: Record<string, unknown>
@@ -434,6 +439,39 @@ export interface ResultadoRiesgo {
   advertencias: string[]
 }
 
+/** RENAC del MINVU (DS 127), servidor renac-minvu. */
+export type EstadoRenac = 'vigente' | 'no_vigente' | 'no_inscrito' | 'error'
+export type ClaseEtiquetaMinvu = 'coincide' | 'brecha' | 'revisar' | 'no_inscrito' | 'no_vigente' | 'sin_estado'
+
+export interface PerfilRenac {
+  rut: string
+  estado: EstadoRenac
+  estado_texto: string
+  /** Rubro (A1, B2…) → categoría (1 = la más alta; null si no se informa). */
+  rubros: Record<string, number | null>
+}
+
+export interface LicitacionMinvu {
+  id: string
+  nombre: string
+  organismo: string
+  cierre: string
+  cerrada: boolean
+  descripcion: string
+  url: string
+  mercado_publico: string
+  etiqueta: string
+  clase: ClaseEtiquetaMinvu
+}
+
+export interface EvaluacionMinvu extends PerfilRenac {
+  palabra_clave: string
+  limite: number
+  nota_limite: string
+  licitaciones: LicitacionMinvu[]
+  error_licitaciones: string | null
+}
+
 async function pedir<T>(url: string, init?: RequestInit): Promise<T> {
   const r = await fetch(url, init)
   const datos = await r.json()
@@ -575,6 +613,18 @@ export const api = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ codigo, rut: rut || undefined }),
+    }),
+  verificarRenacMinvu: (rut: string) =>
+    pedir<PerfilRenac>('/api/minvu/verificar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rut }),
+    }),
+  evaluarLicitacionesMinvu: (params: { rut: string; palabra_clave?: string; limite?: number }) =>
+    pedir<EvaluacionMinvu>('/api/minvu/evaluar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
     }),
   /** Envía un mensaje en una sesión y entrega cada evento SSE del agente en vivo. */
   enviarMensajeChat: async (

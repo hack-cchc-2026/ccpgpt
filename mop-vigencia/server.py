@@ -6,6 +6,7 @@ import re
 import sqlite3
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import quote
 
 import requests
 from dotenv import load_dotenv
@@ -44,6 +45,13 @@ def _cache_conn() -> sqlite3.Connection:
                rut            TEXT PRIMARY KEY,
                fecha_consulta TEXT,  -- YYYY-MM-DD
                perfil         TEXT   -- JSON (ver _consultar_portal_mop)
+           )"""
+    )
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS resumen_bases (
+               codigo       TEXT PRIMARY KEY,
+               resumen_json TEXT,  -- JSON (ver _procesar_bases)
+               updated_at   TEXT
            )"""
     )
     return conn
@@ -498,6 +506,7 @@ def buscar_licitaciones_activas(palabra_clave: str = "", limite: int = 10) -> st
 
     lineas = [
         f"- {item.get('CodigoExterno')} | {item.get('Nombre', '')[:90]} | Cierre: {item.get('FechaCierre', 'N/A')}"
+        f" | [Ver bases]({url_ficha_mercadopublico(item.get('CodigoExterno') or '')})"
         for item in listado
     ]
     return "\n".join(lineas)
@@ -649,7 +658,7 @@ async def evaluar_licitaciones_para_ofertante(rut: str, palabra_clave: str = "ob
         nota = f" — {origen}" if req is None else ""
         lineas.append(
             f"- {codigo} | {nombre[:90]} | Cierre: {item.get('FechaCierre', 'N/A')} {etiqueta}{nota}"
-            f" | [Ver bases]({_url_ficha(codigo)})"
+            f" | [Ver bases]({url_ficha_mercadopublico(codigo)})"
         )
 
     return (
@@ -695,8 +704,10 @@ _NOTA_BASES = (
 )
 
 
-def _url_ficha(codigo: str) -> str:
-    return FICHA_URL.format(codigo)
+def url_ficha_mercadopublico(codigo: str) -> str:
+    """URL oficial directa de la ficha de la licitación en Mercado Público (código limpio y codificado)."""
+    limpio = (codigo or "").strip().upper()
+    return FICHA_URL.format(quote(limpio, safe="-"))
 
 
 def _checklist_ds75_lineas() -> list[str]:
@@ -717,7 +728,9 @@ def consultar_bases_licitacion(codigo: str) -> str:
     if not re.fullmatch(r"[\w-]+", codigo):
         return f"Código de licitación inválido: {codigo}"
     return "\n".join([
-        f"Licitación: {codigo} — [Ver bases en Mercado Público]({_url_ficha(codigo)})",
+        f"[Ver bases en Mercado Público]({url_ficha_mercadopublico(codigo)})",
+        "",
+        f"Licitación: {codigo}",
         "",
         *_checklist_ds75_lineas(),
         "",

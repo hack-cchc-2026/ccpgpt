@@ -34,12 +34,19 @@ Respuestas posibles:
 
 ### Licitaciones MINVU
 
-Fuente: https://proveedores-tecnicos.minvu.gob.cl/ultimas-licitaciones-2/ (página pública). Las fichas se cachean por ID de licitación en `renac_cache.db` (tabla `requisitos_ds127`) y no se vuelven a descargar.
+Fuente: https://proveedores-tecnicos.minvu.gob.cl/ultimas-licitaciones-2/ (página pública). Las fichas se cachean por ID de licitación en `renac_cache.db` (tabla `requisitos_ds127`): las cerradas no se vuelven a descargar y las abiertas se actualizan una vez al día.
 
-- `buscar_licitaciones_minvu(palabra_clave="", limite=5)`: últimas licitaciones con ID, nombre, organismo, fecha de cierre y link. Solo filtra por palabra clave (en nombre, organismo o descripción; sin distinguir tildes), nunca por rubro ni categoría. `limite` va de 1 a 20.
+- `buscar_licitaciones_minvu(palabra_clave="", limite=5)`: últimas licitaciones con ID, nombre, organismo, fecha de cierre y link. Solo filtra por palabra clave (en nombre, organismo o descripción; sin distinguir tildes), nunca por rubro ni categoría. `limite` va de 1 a 20 (fuera de ese rango se ajusta y se avisa). Las que ya cerraron se marcan `[Cerrada]`, sin ocultarlas.
 - `evaluar_licitaciones_minvu(rut, palabra_clave="", limite=5)`: verifica el RUT en el RENAC, busca las licitaciones y etiqueta cada una sin ocultar ninguna:
   - `[No inscrito en RENAC]` / `[RENAC no vigente]` según el estado del ofertante.
   - `[Rubro coincide]` o `[Brecha de rubro]` si la ficha indica rubro (A1, A2, B1, B2, C1…), con una nota cuando la categoría exigida es mayor que la del ofertante.
-  - `[Revisar bases]` si la ficha no indica rubro; en ese caso los requisitos están en las bases de Mercado Público.
+  - `[Revisar bases]` si la ficha no indica rubro (o no se pudieron leer los rubros del ofertante); en ese caso los requisitos están en las bases de Mercado Público.
+  - `[Estado RENAC no disponible]` si falló la consulta al RENAC.
 
   Devuelve dos bloques: `Estado RENAC:` y `Licitaciones evaluadas:`.
+
+## Pruebas (sin red)
+
+```powershell
+.\.venv\Scripts\python -m unittest discover -s tests -v
+```

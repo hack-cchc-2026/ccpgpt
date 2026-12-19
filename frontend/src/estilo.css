@@ -1781,6 +1781,16 @@ button.ranking__fila:hover, button.ranking__fila.activo { background: color-mix(
 .post-encabezado h1 { margin-top: 6px; }
 .post-encabezado p { max-width: 68ch; }
 .post-bloque { display: flex; flex-direction: column; gap: 16px; }
+/* Cruce masivo: selector del registro (MOP · DS 75 / MINVU · DS 127) */
+.postulacion[hidden] { display: none; }
+.cruce-fuente {
+  display: inline-flex; gap: 4px; padding: 4px; align-self: flex-start;
+  border: 1px solid var(--line); border-radius: 14px; background: color-mix(in oklab, var(--ink) 3%, transparent);
+}
+.cruce-fuente .pestana { height: 36px; padding: 0 14px; font-weight: 500; transition: background-color 150ms var(--ease-ui), color 150ms var(--ease-ui), transform 160ms var(--ease-ui); }
+.cruce-fuente .pestana:active { transform: scale(.97); }
+.cruce-fuente .pestana:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .cruce-fuente .pestana:active { transform: none; } }
 
 .post-form-rut { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
 .post-campo { display: flex; flex-direction: column; gap: 6px; flex: 1 1 220px; min-width: 0; }
@@ -1893,6 +1903,21 @@ button.ranking__fila:hover, button.ranking__fila.activo { background: color-mix(
 .post-paquete__cab { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
 .post-paquete__cab h3 { font-size: 17px; font-weight: 500; margin: 4px 0 4px; }
 .post-paquete__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.post-checklist { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.post-checklist li {
+  display: flex; gap: 9px; align-items: flex-start;
+  padding: 6px 10px; border-radius: 9px;
+  border: 1px solid color-mix(in oklab, var(--muted) 18%, transparent);
+  background: color-mix(in oklab, var(--ink) 3%, transparent);
+  font-size: 12.5px; line-height: 1.35;
+}
+.post-checklist li b { color: var(--ink); font-weight: 500; display: block; }
+.post-checklist__caja {
+  flex: none; width: 6px; height: 6px; margin-top: 6px; border-radius: 50%;
+  background: var(--ink);
+}
+.post-checklist__detalle { display: block; color: var(--muted); font-size: 11.5px; margin-top: 1px; }
+.post-paquete__avisos .panel-lista { margin-top: 10px; }
 .post-paquete__col h4, .post-paquete__avisos h4 { font-size: 12.5px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); margin: 0 0 8px; }
 
 @media (max-width: 960px) {

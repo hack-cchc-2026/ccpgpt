@@ -58,7 +58,7 @@ const GRUPOS: { titulo: string; items: Herramienta[] }[] = [
       {
         to: '/postulacion',
         icono: 'postulacion',
-        texto: 'Cruce masivo MOP',
+        texto: 'Cruce masivo',
         activa: (r) => r === '/postulacion',
         tour: 'postulacion-nav',
       },
