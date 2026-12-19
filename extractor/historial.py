@@ -34,6 +34,7 @@ REINTENTO_ERROR_DIAS = 1          # un código que falló se reintenta al otro d
 MAX_FALLAS_SEGUIDAS = 5           # tantas fallas de red seguidas: Mercado Público caído, se para
 SEGUNDOS_POR_LICITACION = 4.6     # medido; solo para estimar cuánto falta
 ARCHIVO = "historial.json"
+VERSION = 2                       # sube al cambiar registro_de_foto: se rehace desde la foto local
 
 
 def es_final(estado: str | None) -> bool:
@@ -109,6 +110,7 @@ def registro_de_foto(foto: dict, tender_crudo: bytes | None) -> dict:
         "garantias": sorted({g.get("tipo") for g in foto.get("garantias", []) if g.get("tipo")}),
         "fuentes": fuentes,
         "fecha_descarga": foto.get("fecha_descarga"),
+        "version": VERSION,
     }
 
 
@@ -130,6 +132,16 @@ def vigente(reg: dict | None, hoy: date) -> bool:
     return reg.get("final") or hoy - bajado < timedelta(days=REFRESCO_ABIERTAS_DIAS)
 
 
+def registro_al_dia(dir_cache: Path, codigo: str, hoy: date) -> dict | None:
+    """El registro de la caché si sirve (rehecho en local si es de una versión anterior), o None."""
+    reg = leer_registro(dir_cache, codigo)
+    if not vigente(reg, hoy):
+        return None
+    if reg.get("error") or reg.get("version") == VERSION:
+        return reg
+    return _rehacer_local(dir_cache, codigo) or reg
+
+
 def _escribir(dir_cache: Path, codigo: str, reg: dict) -> None:
     d = Path(dir_cache) / codigo
     d.mkdir(parents=True, exist_ok=True)
@@ -139,8 +151,8 @@ def _escribir(dir_cache: Path, codigo: str, reg: dict) -> None:
 def historial_de(codigo: str, dir_cache: Path, obtener=get, hoy: date | None = None) -> dict:
     """Baja (o toma de la caché) el registro de una licitación. ErrorRed si no hay conexión."""
     hoy = hoy or date.today()
-    reg = leer_registro(dir_cache, codigo)
-    if vigente(reg, hoy):
+    reg = registro_al_dia(dir_cache, codigo, hoy)
+    if reg is not None:
         return reg
     try:
         f = foto_mp.extraer(codigo, Path(dir_cache), obtener=obtener, hoy=hoy)
@@ -156,6 +168,18 @@ def historial_de(codigo: str, dir_cache: Path, obtener=get, hoy: date | None = N
     # La ficha cruda pesa ~280 KB: con miles de licitaciones (MOP) serían GB. El registro, la
     # foto y los JSON de OCDS quedan; la ficha se vuelve a bajar si alguien la necesita.
     (crudo / "ficha.html").unlink(missing_ok=True)
+    _escribir(dir_cache, codigo, reg)
+    return reg
+
+
+def _rehacer_local(dir_cache: Path, codigo: str) -> dict | None:
+    d = Path(dir_cache) / codigo
+    try:
+        f = json.loads((d / "licitacion.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    tender = d / "crudo" / "ocds_tender.json"
+    reg = registro_de_foto(f, tender.read_bytes() if tender.exists() else None)
     _escribir(dir_cache, codigo, reg)
     return reg
 

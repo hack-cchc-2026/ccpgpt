@@ -1050,14 +1050,16 @@ def _plan_cliente(ruta: DecisionRuta, base: dict) -> dict:
                         {"nombre": ruta.cliente, "codigo_mp": ruta.codigo_mp, "region": ruta.region,
                          "comprador_id": None},
                         completar={"comprador_id": "solo tras una respuesta «ambiguo»: id elegido por el usuario"})],
-        "modulos_conectados": ["identificacion_cliente", "universo_licitaciones", "historial_licitaciones"],
-        "modulos_desconectados": ["metricas_cliente", "patrones_llm"],
-        "nota": ("Análisis de cliente (etapas 1 a 3 de 5): identifica al organismo, reúne sus licitaciones "
-                 "de obras de 5 años (Mercado Público y BIP) y descarga en segundo plano el historial de cada "
-                 "una. Si universo.avance.completo es false, vuelve a llamar cliente_analizar con los mismos "
-                 "argumentos; si lo que falta es el historial, informa el avance y vuelve a llamar cuando el "
-                 "usuario lo pida. Las métricas y los patrones aún no están conectados: no los inventes ni los "
-                 "deduzcas de la muestra; di que vienen en una próxima versión."),
+        "modulos_conectados": ["identificacion_cliente", "universo_licitaciones", "historial_licitaciones",
+                               "metricas_cliente"],
+        "modulos_desconectados": ["patrones_llm"],
+        "nota": ("Análisis de cliente (etapas 1 a 4 de 5): identifica al organismo, reúne sus licitaciones "
+                 "de obras de 5 años (Mercado Público y BIP), descarga en segundo plano el historial de cada "
+                 "una y calcula métricas (plazos programado vs real, resultados, relicitaciones, montos, "
+                 "competencia, pago). Si universo.avance.completo es false, vuelve a llamar cliente_analizar "
+                 "con los mismos argumentos; si falta historial, las métricas son preliminares (cobertura). "
+                 "Cita cada cifra con su n; los juicios sobre el cliente aún no están conectados: describe "
+                 "cifras, no califiques al cliente."),
     }
 
 

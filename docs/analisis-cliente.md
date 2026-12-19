@@ -12,7 +12,7 @@ comprador** (mandante): una municipalidad, un SERVIU, el MOP, un gobierno region
 | 2. Identificar | Router con intención `cliente` y bucle de aclaración (máx. 2); `cliente_analizar` resuelve el organismo en Mercado Público y su nombre en el BIP. | **Implementada** |
 | 3. Universo | Licitaciones de obras del organismo en los últimos 5 años (Mercado Público por ventanas de fechas + proyectos BIP del organismo), unidas sin duplicados. | **Implementada** |
 | 4. Historial | Foto de cada licitación (ficha + OCDS), todas, con caché en `fotos/`; historia BIP del proyecto vinculado. | **Implementada** (sin historia BIP) |
-| 5. Métricas | Python: plazos (adjudicación programada vs real, días cierre→adjudicación, relicitaciones), resultado, montos, competencia, pago. Cada cifra con su n y sus códigos. | Pendiente |
+| 5. Métricas | Python: plazos (adjudicación programada vs real, días cierre→adjudicación, relicitaciones), resultado, montos, competencia, pago. Cada cifra con su n y sus códigos. | **Implementada** |
 | 6. Patrones | El LLM describe patrones solo con esas cifras, citando código y n. | Pendiente |
 
 ## Etapa 2: identificar
@@ -123,3 +123,37 @@ retoma desde la caché.
   Con Castro en vivo, 23 de 28 tenían ambas fechas.
 - **Pendiente**: la historia BIP del proyecto vinculado a cada licitación (el CKAN no responde
   desde la nube).
+
+## Etapa 5: métricas del cliente
+
+`agente/reglas/metricas_cliente.py` (`metricas_cliente(universo, registros)`): cálculo puro, sin
+red ni imports de extractor. `cliente_analizar` lo llama apenas hay registros de historial; con
+historial parcial las métricas van con `cobertura` y la IA debe decir que son preliminares.
+
+Cada cifra trae `n`, mediana, p25/p75, mínimo, máximo y los códigos de los casos mayores, o
+casos/n/% con ejemplos; con menos de 10 casos va `pocos_datos`. No hay juicios: «confiable» o
+«aplaza» los dirá el LLM en la etapa 6, solo con estas cifras.
+
+| Grupo | Qué mide |
+|---|---|
+| `plazos` | Atraso de la resolución (real − programada, tolerancia 1 día), % resueltas tarde y % más de 30 días tarde, cierre→resolución, cierres prorrogados, días para ofertar, abiertas con la resolución ya vencida. |
+| `resultados` | Cómo terminan las que tienen historial (adjudicada, desierta, revocada…) y el estado de todo el universo según el buscador. |
+| `relicitaciones` | Mismo objeto licitado más de una vez: nombre sin «segundo llamado», «relicitación» ni números de llamado (3 palabras o más), o mismo código BIP. Trae la secuencia de cada grupo. |
+| `montos` | Adjudicado/estimado, % sobre el estimado, montos y total adjudicado, sin monto publicado. |
+| `competencia` | Oferentes por licitación, % con un solo oferente y % sin oferentes. |
+| `pago` | Reclamos por pago no oportuno en 12 meses y compras del organismo (dato de todo el organismo, al día de la consulta). |
+| `condiciones` | Peso del precio, criterios y garantías frecuentes. |
+| `por_anio` | Licitaciones, cobertura del historial y atraso mediano por año. |
+
+Hallazgos que cambiaron el diseño:
+
+- **IVA**: en Castro, la mitad de las razones adjudicado/estimado daban exactamente 0,84
+  (1/1,19): el award de OCDS trae el monto sin IVA y la ficha estima con IVA. Se marca con
+  `adjudicado_igual_al_estimado_sin_iva` y una nota para que no se lea como rebaja.
+- **Estado del award**: OCDS lo da como «active» o como «8-Adjudicada». Al reconocer solo el
+  primero se perdían montos. Los registros llevan `version`; uno de una versión anterior se
+  rehace desde la foto guardada, sin volver a bajar nada.
+
+Medido en vivo con Castro, con 40 de 231 historiales (preliminar): atraso mediano 0 días (p75 9,
+máximo 45, n = 33), 27% resueltas después de lo programado, 2 abiertas con la resolución
+vencida, 44 objetos relicitados (45% del universo). Respuesta completa: ~15 KB.

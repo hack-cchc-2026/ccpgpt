@@ -116,9 +116,24 @@ def test_conector_historial_del_universo(tmp_path):
     s._guardar_universo({"ids": ["1"], "ventanas": [], "licitaciones": {
         c: {"codigo": c, "fecha_publicacion": f} for c, f in
         (("5061-55-L125", "2025-06-18"), ("6-36-LP26", "2026-01-05"), ("1-1-LE24", "2024-01-01"))}})
-    r = s._historial_cliente(["1"], hoy=HOY, espera_s=10)
+    r, regs = s._historial_cliente(["1"], hoy=HOY, espera_s=10)
     assert r["avance"]["completo"] and r["avance"]["listas"] == 2 and r["avance"]["con_error"] == 1
     assert r["datos_disponibles"]["con_ambas"] == 1 and r["datos_disponibles"]["con_monto_adjudicado"] == 1
     t = time.monotonic()
     s._historial_cliente(["1"], hoy=HOY, espera_s=10)        # todo en caché: no espera
     assert time.monotonic() - t < 1
+
+
+def test_registro_de_version_anterior_se_rehace_sin_red(tmp_path):
+    h.historial_de("5061-55-L125", tmp_path, obtener=falso_get(), hoy=HOY)
+    p = tmp_path / "5061-55-L125" / "historial.json"
+    viejo = json.loads(p.read_text())
+    viejo.pop("version")
+    viejo["monto_adjudicado_clp"] = None
+    p.write_text(json.dumps(viejo))
+
+    def sin_red(url):
+        raise AssertionError(f"no debía bajar {url}")
+    r = h.historial_de("5061-55-L125", tmp_path, obtener=sin_red, hoy=HOY)
+    assert r["version"] == h.VERSION and r["monto_adjudicado_clp"] == 4550000
+    assert h.registro_al_dia(tmp_path, "5061-55-L125", HOY)["version"] == h.VERSION

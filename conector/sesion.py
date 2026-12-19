@@ -453,25 +453,38 @@ class Sesion:
             av = salida["universo"]["avance"]
             if av["completo"]:
                 salida["etapa"] = "historial"
-                salida["historial"] = self._historial_cliente(r["identidad"]["ids"])
+                salida["historial"], regs = self._historial_cliente(r["identidad"]["ids"])
                 h = salida["historial"]["avance"]
-                if h["completo"]:
+                if regs:
+                    from agente.reglas.metricas_cliente import metricas_cliente
+                    u = self._universo_guardado(r["identidad"]["ids"])
+                    salida["etapa"] = "metricas"
+                    salida["metricas"] = metricas_cliente(list(u["licitaciones"].values()), regs)
+                cifras = ("Presenta las métricas tal como vienen: cada cifra con su n y, si la citas como "
+                          "patrón, uno o dos códigos de ejemplo; marca las que traen pocos_datos y respeta "
+                          "las notas (IVA, definición de relicitación). Los juicios sobre el cliente "
+                          "(confiable, aplaza, etc.) aún no están conectados: describe cifras, no califiques.")
+                if h["completo"] and not regs:
                     salida["siguiente_paso"] = (
-                        "Confirma al usuario el organismo (nombre y región), resume su universo de licitaciones "
-                        "de obras en 5 años (conteos por año, estado y origen) y di que el historial de cada "
-                        "licitación está descargado. Las métricas y los patrones aún no están conectados: dilo y "
-                        "no inventes cifras ni patrones del cliente.")
+                        "No se pudo leer el historial de ninguna licitación del universo (ver historial.avance."
+                        "con_error). Resume al usuario el universo y dile que no hay métricas: no las inventes.")
+                elif h["completo"]:
+                    salida["siguiente_paso"] = (
+                        "Confirma al usuario el organismo (nombre y región) y resume su universo de obras en 5 "
+                        "años. " + cifras)
                 elif salida["historial"].get("error"):
                     salida["siguiente_paso"] = (
                         "La descarga del historial se detuvo por un error de conexión con Mercado Público "
-                        f"({h['listas']} de {h['total']} listas). Díselo al usuario y que lo intente más tarde; "
-                        "no concluyas nada con el historial parcial.")
+                        f"({h['listas']} de {h['total']} listas). Díselo al usuario y que lo intente más tarde. "
+                        + ("Si muestras métricas, di que son PRELIMINARES (cobertura.pct del universo). " + cifras
+                           if regs else "No inventes métricas."))
                 else:
                     salida["siguiente_paso"] = (
                         f"El historial se descarga en segundo plano: {h['listas']} de {h['total']} licitaciones "
-                        f"(faltan ~{h['minutos_restantes']} min). Resume al usuario el universo (conteos por año, "
-                        "estado y origen) y dile cuánto falta; cuando lo pida, vuelve a llamar cliente_analizar con "
-                        "los mismos argumentos para ver el avance. No inventes métricas ni patrones.")
+                        f"(faltan ~{h['minutos_restantes']} min). Resume al usuario el universo y dile cuánto "
+                        "falta; cuando lo pida, vuelve a llamar cliente_analizar con los mismos argumentos. "
+                        + ("Las métricas son PRELIMINARES: dilo con su cobertura.pct y no las des por definitivas. "
+                           + cifras if regs else "Aún no hay métricas: no las inventes."))
             else:
                 salida["siguiente_paso"] = (
                     f"El universo va en {av['paginas_leidas']} de ~{av['paginas_estimadas']} páginas "
@@ -538,7 +551,7 @@ class Sesion:
         return r, bip
 
     def _historial_cliente(self, ids: list[str], hoy: date | None = None,
-                           espera_s: float = ESPERA_HISTORIAL_S) -> dict:
+                           espera_s: float = ESPERA_HISTORIAL_S) -> tuple[dict, list[dict]]:
         """Pone a bajar en segundo plano el historial de las licitaciones del universo y dice cuánto va."""
         from extractor import historial as h
         hoy = hoy or date.today()
@@ -547,7 +560,8 @@ class Sesion:
         if self._descargador is None:
             self._descargador = h.Descargador(self.dir_historial, obtener=self._get)
         clave = ",".join(u["ids"])
-        pendientes = [c for c in codigos if not h.vigente(h.leer_registro(self.dir_historial, c), hoy)]
+        al_dia = {c: h.registro_al_dia(self.dir_historial, c, hoy) for c in codigos}
+        pendientes = [c for c in codigos if al_dia[c] is None]
         if pendientes:
             self._descargador.pedir(clave, pendientes)
             self._descargador.esperar(espera_s)
@@ -555,7 +569,9 @@ class Sesion:
              "cache": str(self.dir_historial)}
         if self._descargador.error and not self._descargador.activo(clave):
             r["error"] = mensaje_sin_conexion("MP", self._descargador.error)
-        regs = [x for x in (h.leer_registro(self.dir_historial, c) for c in codigos) if x and not x.get("error")]
+        if pendientes:                         # lo que el hilo bajó mientras se esperaba
+            al_dia.update({c: h.leer_registro(self.dir_historial, c) for c in pendientes})
+        regs = [x for x in al_dia.values() if x and not x.get("error")]
         f = [x["fechas"] for x in regs]
         r["datos_disponibles"] = {
             "registros": len(regs),
@@ -565,7 +581,7 @@ class Sesion:
             "con_monto_adjudicado": sum(x["monto_adjudicado_clp"] is not None for x in regs),
             "con_n_oferentes": sum(x["n_oferentes"] is not None for x in regs),
         }
-        return r
+        return r, regs
 
     def _enlazar_bip(self, u: dict, identidad: dict, bip: dict, hoy: date, presupuesto_s: float) -> list[str]:
         """Suma las licitaciones que citan los códigos BIP de los proyectos del cliente (de ahí salen

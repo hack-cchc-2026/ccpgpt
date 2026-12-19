@@ -277,7 +277,8 @@ def test_conector_de_pedido_a_organismo_identificado(monkeypatch, tmp_path):
     assert ok["estado"] == "identificado" and ok["identidad"]["ids"] == ["100127"]
     # Sin conexión con el CKAN el BIP queda como aviso y la identificación en Mercado Público sigue.
     assert ok["bip"]["estado"] == "sin_conexion" and "Error de conexión con el BIP" in ok["bip"]["nota"]
-    assert "no inventes" in ok["siguiente_paso"]
+    # La red falsa no sirve fichas: el historial queda con error y no se inventan métricas.
+    assert "no las inventes" in ok["siguiente_paso"] and "metricas" not in ok
     # Identificado, la misma llamada reúne el universo (aquí cabe completo en una tanda).
     assert ok["etapa"] == "historial" and ok["universo"]["avance"]["completo"]
     assert ok["historial"]["avance"]["total"] == 15
