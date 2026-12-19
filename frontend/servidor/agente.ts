@@ -52,6 +52,51 @@ const MIME: Record<string, string> = {
   '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 }
 
+// --- Inicio de sesión en la IA de la empresa (Claude Code / Codex), sin clave de API ---
+type Login = { proceso: ChildProcess; estado: 'esperando' | 'listo' | 'error'; url: string | null; mensaje: string; salida: string }
+const logins = new Map<string, Login>()
+const COMANDOS_LOGIN: Record<string, [string, string[]]> = {
+  'claude-code': ['claude', ['auth', 'login', '--claudeai']],
+  codex: ['codex', ['login']],
+}
+
+/** Entorno sin claves heredadas: así el CLI guarda la sesión de la cuenta, no una clave. */
+function entornoLimpio(): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(process.env).filter(([k]) =>
+    !k.startsWith('ANTHROPIC_') && !k.startsWith('CLAUDE_CODE_') && !k.startsWith('OPENAI_API') && k !== 'CLAUDECODE'))
+}
+
+function iniciarLogin(cliente: string): Promise<{ estado: string; url: string | null; mensaje: string }> {
+  const cmd = COMANDOS_LOGIN[cliente]
+  if (!cmd) return Promise.resolve({ estado: 'error', url: null, mensaje: `Cliente desconocido: ${cliente}` })
+  logins.get(cliente)?.proceso.kill()
+  const proceso = spawn(cmd[0], cmd[1], { env: entornoLimpio(), stdio: ['pipe', 'pipe', 'pipe'] })
+  const l: Login = { proceso, estado: 'esperando', url: null, mensaje: '', salida: '' }
+  logins.set(cliente, l)
+  const leer = (b: Buffer) => {
+    l.salida += b.toString()
+    l.url ??= l.salida.match(/https:\/\/\S+/)?.[0] ?? null
+  }
+  proceso.stdout?.on('data', leer)
+  proceso.stderr?.on('data', leer)
+  proceso.on('error', (e) => { l.estado = 'error'; l.mensaje = e.message })
+  proceso.on('exit', (codigo) => {
+    if (l.estado !== 'esperando') return
+    l.estado = codigo === 0 ? 'listo' : 'error'
+    l.mensaje = codigo === 0 ? 'Sesión iniciada.' : (l.salida.trim().split('\n').pop() ?? 'No se pudo iniciar sesión.')
+  })
+  setTimeout(() => { if (l.estado === 'esperando') { proceso.kill(); l.estado = 'error'; l.mensaje = 'Pasaron 10 minutos sin completar el inicio de sesión.' } }, 600_000)
+  // Espera a que aparezca el enlace (o a que termine) para devolverlo al panel.
+  return new Promise((resolver) => {
+    const inicio = Date.now()
+    const mirar = () => {
+      if (l.url || l.estado !== 'esperando' || Date.now() - inicio > 15_000) resolver({ estado: l.estado, url: l.url, mensaje: l.mensaje })
+      else setTimeout(mirar, 200)
+    }
+    mirar()
+  })
+}
+
 export function crearPuente(opciones: Opciones) {
   const corridas = new Map<string, Corrida>()
   const casosDir = path.join(opciones.raiz, 'evals', 'casos')
@@ -340,15 +385,15 @@ export function crearPuente(opciones: Opciones) {
   }
 
   /** Llama al motor de riesgo (M7 + Monte Carlo) por stdin/stdout, sin tocar el harness. */
-  function correrRiesgo(entrada: unknown): Promise<unknown> {
+  function correrRiesgo(entrada: unknown, limiteMs = 30_000): Promise<unknown> {
     return new Promise((resolver, rechazar) => {
-      const p = spawn(opciones.python, [path.join(import.meta.dirname, 'riesgo_puente.py')], {
+      const p = spawn(opciones.python, [path.join(import.meta.dirname, 'puente_motor.py')], {
         cwd: opciones.raiz,
         env: { ...process.env, PYTHONPATH: opciones.raiz },
       })
       let out = ''
       let err = ''
-      const reloj = setTimeout(() => p.kill(), 30_000)
+      const reloj = setTimeout(() => p.kill(), limiteMs)
       p.stdout.on('data', (d) => (out += d))
       p.stderr.on('data', (d) => (err += d))
       p.on('error', rechazar)
@@ -381,6 +426,54 @@ export function crearPuente(opciones: Opciones) {
         const cuerpo = await leerCuerpo(req)
         const r = await correrRiesgo({ ...cuerpo, accion: partes[2] })
         const conError = r && typeof r === 'object' && !Array.isArray(r) && 'error' in r
+        return json(res, conError ? 422 : 200, r)
+      }
+
+      // POST /api/consulta {prompt, aclaraciones}: interpreta el input (Condición 1 o 2)
+      if (req.method === 'POST' && partes[1] === 'consulta' && partes.length === 2) {
+        const { prompt, aclaraciones, cliente } = await leerCuerpo(req)
+        const r = await correrRiesgo({ accion: 'enrutar', prompt, aclaraciones, cliente }, 120_000)
+        const conError = r && typeof r === 'object' && 'error' in r
+        return json(res, conError ? 422 : 200, r)
+      }
+
+      // POST /api/ia/login {cliente}: inicia sesión en Claude Code o Codex con la cuenta de la empresa
+      if (req.method === 'POST' && partes[1] === 'ia' && partes[2] === 'login' && partes.length === 3) {
+        const { cliente } = await leerCuerpo(req)
+        return json(res, 200, await iniciarLogin(String(cliente)))
+      }
+      // POST /api/ia/login/codigo {cliente, codigo}: el código que muestra la página de Claude tras autorizar
+      if (req.method === 'POST' && partes[1] === 'ia' && partes[2] === 'login' && partes[3] === 'codigo') {
+        const { cliente, codigo } = await leerCuerpo(req)
+        const l = logins.get(String(cliente))
+        if (!l || l.estado !== 'esperando') return json(res, 409, { error: 'No hay un inicio de sesión en curso.' })
+        l.proceso.stdin?.write(`${String(codigo).trim()}\n`)
+        return json(res, 200, { ok: true })
+      }
+      // GET /api/ia/login/estado?cliente=: esperando | listo | error
+      if (req.method === 'GET' && partes[1] === 'ia' && partes[2] === 'login' && partes[3] === 'estado') {
+        const l = logins.get(url.searchParams.get('cliente') ?? '')
+        return json(res, 200, l ? { estado: l.estado, url: l.url, mensaje: l.mensaje } : { estado: 'sin_iniciar' })
+      }
+
+      // POST /api/ia/responder {cliente, pregunta, contexto}: la IA de la empresa redacta la respuesta
+      if (req.method === 'POST' && partes[1] === 'ia' && partes[2] === 'responder') {
+        const { cliente, pregunta, contexto } = await leerCuerpo(req)
+        const r = await correrRiesgo({ accion: 'responder', cliente, pregunta, contexto }, 120_000)
+        const conError = r && typeof r === 'object' && 'error' in r
+        return json(res, conError ? 422 : 200, r)
+      }
+
+      // GET /api/ia/clis: apps de IA con línea de comandos y sesión iniciada (sin clave de API)
+      if (req.method === 'GET' && partes[1] === 'ia' && partes[2] === 'clis') {
+        return json(res, 200, await correrRiesgo({ accion: 'clis' }))
+      }
+
+      // POST /api/bip {consulta}: vida del proyecto (BIP + Mercado Público + SEIA)
+      if (req.method === 'POST' && partes[1] === 'bip' && partes.length === 2) {
+        const { consulta } = await leerCuerpo(req)
+        const r = await correrRiesgo({ accion: 'bip', consulta }, 120_000)
+        const conError = r && typeof r === 'object' && 'error' in r
         return json(res, conError ? 422 : 200, r)
       }
 

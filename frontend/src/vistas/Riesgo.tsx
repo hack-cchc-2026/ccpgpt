@@ -30,7 +30,7 @@ export function RiesgoCaso() {
   return <AnalisisRiesgo base={base} />
 }
 
-export function AnalisisRiesgo({ base }: { base: EntradaRiesgo }) {
+export function AnalisisRiesgo({ base, onResultado }: { base: EntradaRiesgo; onResultado?: (r: ResultadoRiesgo | null) => void }) {
   const [sup, setSup] = useState<Supuestos>({ costo_pct: 0.88, plazo_meses: 12, tipo_contrato: 'suma_alzada', reajuste: false })
   const [res, setRes] = useState<ResultadoRiesgo | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -42,11 +42,12 @@ export function AnalisisRiesgo({ base }: { base: EntradaRiesgo }) {
     const t = setTimeout(() => {
       setCalculando(true)
       api.evaluarRiesgo({ ...base, ...sup })
-        .then((r) => { if (yo === turno.current) { setRes(r); setError(null) } })
-        .catch((e: Error) => { if (yo === turno.current) setError(e.message) })
+        .then((r) => { if (yo === turno.current) { setRes(r); setError(null); onResultado?.(r) } })
+        .catch((e: Error) => { if (yo === turno.current) { setError(e.message); onResultado?.(null) } })
         .finally(() => { if (yo === turno.current) setCalculando(false) })
     }, 300)
     return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [base, sup])
 
   if (error && !res) {

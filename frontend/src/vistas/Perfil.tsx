@@ -56,7 +56,7 @@ export function PerfilVista() {
         </div>
       )}
 
-      <p className="nota">El agente usa tu propia app de IA. <Link to="/conectar" className="enlace-texto">Conecta tu IA</Link></p>
+      <p className="nota">El agente funciona sobre la IA de tu empresa. <Link to="/conectar" className="enlace-texto">Conéctala aquí</Link></p>
     </>
   )
 }

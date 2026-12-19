@@ -16,6 +16,7 @@ import { Oferta } from './vistas/Oferta.tsx'
 import { PerfilVista } from './vistas/Perfil.tsx'
 import { Presupuesto } from './vistas/Presupuesto.tsx'
 import { RiesgoCaso } from './vistas/Riesgo.tsx'
+import { Consulta } from './vistas/Consulta.tsx'
 import { CLAVE_RECORRIDO, Recorrido } from './vistas/Recorrido.tsx'
 
 document.documentElement.dataset.perfil = 'ofertante'
@@ -24,6 +25,9 @@ function Shell() {
   // la plataforma es solo para el sector privado: un único panel, el de la empresa que evalúa licitaciones
   const perfil = 'ofertante' as const
   const { error: sinAgente } = usePeticion(api.config)
+  // App de IA con sesión iniciada (Codex, Claude Code): con ella piensa el agente, sin clave de API.
+  const { datos: ias } = usePeticion(api.clisIA)
+  const iaConectada = (ias ?? []).filter((c) => c.sesion)
   const { pathname } = useLocation()
   // el recorrido en vivo parte al entrar desde la portada (o la primera vez en este navegador)
   const [recorrido, setRecorrido] = useState(() => sessionStorage.getItem(CLAVE_RECORRIDO) === 'pendiente' || !localStorage.getItem(CLAVE_RECORRIDO))
@@ -60,6 +64,7 @@ function Shell() {
             </div>
           </div>
           <nav className="lateral__nav" aria-label="Secciones">
+            {item('/consulta', 'consulta', 'Pregúntale al agente', pathname === '/consulta', 'consulta-nav')}
             {item('/', 'bandeja', 'Oportunidades', pathname === '/' || pathname.startsWith('/caso') || pathname.startsWith('/licitacion'))}
             {item('/conectar', 'ia', 'Conecta tu IA', pathname === '/conectar', 'conectar-ia')}
             {item('/perfil', 'perfil', 'Mi empresa', pathname === '/perfil', 'empresa')}
@@ -72,10 +77,17 @@ function Shell() {
 
         <div className="principal">
           <header className="barra">
-            <span className="agente-estado" data-tour="agente" title={sinAgente ? 'No se pudo conectar con el agente local' : 'Agente local conectado'}>
-              <span className={sinAgente ? 'punto punto--error' : 'punto'} />
-              {sinAgente ? 'Agente desconectado' : 'Agente conectado'}
-            </span>
+            {sinAgente ? (
+              <span className="agente-estado" data-tour="agente" title="No se pudo conectar con el agente local">
+                <span className="punto punto--error" />Agente desconectado
+              </span>
+            ) : (
+              <Link to="/consulta" className="agente-estado" data-tour="agente"
+                title={iaConectada.length ? `Con sesión: ${iaConectada.map((c) => `${c.nombre} (${c.cuenta})`).join(', ')}` : 'Inicia sesión con la cuenta de tu empresa en Codex o Claude Code'}>
+                <span className={iaConectada.length ? 'punto' : 'punto punto--apagado'} />
+                {ias == null ? 'Revisando tu IA…' : iaConectada.length ? `IA de la empresa · ${iaConectada[0].nombre}` : 'IA de la empresa sin sesión'}
+              </Link>
+            )}
           </header>
           <div className="contenido" role="main">
             <div className="pagina" key={pathname.split('/').slice(0, 3).join('/')}>
@@ -98,6 +110,7 @@ createRoot(document.getElementById('root')!).render(
           <Route index element={<BandejaGlass />} />
           <Route path="perfil" element={<PerfilVista />} />
           <Route path="conectar" element={<ConectarIA />} />
+          <Route path="consulta" element={<Consulta />} />
           <Route path="licitacion/:codigo" element={<FichaLicitacion />} />
           <Route path="caso/:caso" element={<CasoLayout />}>
             <Route index element={<HallazgosGlass />} />

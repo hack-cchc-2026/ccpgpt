@@ -104,6 +104,68 @@ export interface RespuestaConector {
 }
 
 
+
+// --- Input del usuario: enrutador Condición 1 / Condición 2 ---
+export type Condicion = 'condicion_1_vida_proyecto' | 'condicion_2_dato_especifico'
+export interface DecisionRuta {
+  condicion: Condicion
+  necesita_aclaracion: boolean
+  pregunta_usuario: string | null
+  modo: 'mandante' | 'ofertante' | null
+  codigo_mp: string | null
+  codigo_bip: string | null
+  consulta_proyecto: string | null
+  dato_solicitado: string | null
+  fuentes: ('MP' | 'BIP' | 'SEIA')[]
+  motivo: string
+}
+export interface PlanConsulta {
+  plan: {
+    ruta: DecisionRuta
+    accion: 'preguntar_usuario' | 'output_2_fast_path' | 'output_1_vida_proyecto' | 'sin_entender'
+    pasos: { herramienta: string; motivo: string }[]
+    nota?: string
+  }
+  max_aclaraciones: number
+  intento: number
+  /** App de IA que interpretó el pedido; null si se usaron las reglas. */
+  interpretado_por?: string | null
+  aviso_ia?: string | null
+}
+
+export type EstadoLogin = { estado: 'sin_iniciar' | 'esperando' | 'listo' | 'error'; url: string | null; mensaje?: string }
+
+/** App de IA con línea de comandos: trabaja con la cuenta del usuario, sin clave de API. */
+export type CliIA = {
+  id: string
+  nombre: string
+  cuenta: string
+  instalado: boolean
+  sesion: boolean
+  iniciar: string
+}
+
+
+// --- Vida del proyecto: BIP + Mercado Público + SEIA ---
+export interface HechoLinea { fecha: string; fuente: 'BIP' | 'Mercado Público' | 'SEIA'; referencia: string; hecho: string; confianza: string; relacion: string | null }
+export interface CandidatoBIP { codigo_bip: string; nombre: string; desde: number; hasta: number; region: string | null; comuna?: string | null; codigos?: string[] }
+export interface AnioBIP { anio: number; postula_a: string; situacion: string | null; rate: string | null; financia: string | null; moneda: string; solicitado: number | null; costo_total: number | null; asignado: number | null; gastado: number | null }
+export interface HistoriaBIP {
+  estado: 'ok' | 'ambiguo' | 'no_encontrado' | 'error'
+  mensaje?: string
+  fuente?: { base: string; corte: string }
+  candidatos: CandidatoBIP[]
+  proyecto?: {
+    codigo_bip: string; nombre: string; otros_nombres: string[]; tipologia: string | null; region: string | null
+    etapa_actual: string | null; desde: number; hasta: number; descripcion: string | null; instituciones: string[]
+    contrato_vigente_clp: Record<string, number>; historial: AnioBIP[]; cambios: { anio: number; tipo: string; antes: unknown; despues: unknown }[]
+  }
+  obra?: { codigos: string[]; desde: number; hasta: number; unidos: { codigo_bip: string; nombre: string; relacion: string; confianza: string; motivo: string }[] }
+  licitaciones?: { codigo: string; nombre: string; estado: string; fecha_publicacion: string | null; monto: number | null; confianza: string }[]
+  errores_mercado_publico?: string[]
+  linea_de_tiempo?: HechoLinea[]
+}
+
 // --- Motor de riesgo (M7 + Monte Carlo + valor esperado) ---
 export type NivelM7 = 'bajo' | 'medio' | 'alto'
 export type SemaforoIntegrado = 'favorable' | 'cautela' | 'alto_riesgo'
@@ -193,6 +255,28 @@ export const api = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ cliente }),
+    }),
+  clisIA: () => pedir<CliIA[]>('/api/ia/clis'),
+  responderIA: (cliente: string, pregunta: string, contexto: string) =>
+    pedir<{ respuesta: string; cliente: string | null }>('/api/ia/responder', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cliente, pregunta, contexto }),
+    }),
+  loginIA: (cliente: string) =>
+    pedir<EstadoLogin>('/api/ia/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cliente }) }),
+  codigoLoginIA: (cliente: string, codigo: string) =>
+    pedir<{ ok: boolean }>('/api/ia/login/codigo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cliente, codigo }) }),
+  estadoLoginIA: (cliente: string) => pedir<EstadoLogin>(`/api/ia/login/estado?cliente=${encodeURIComponent(cliente)}`),
+  consultar: (prompt: string, aclaraciones: string[], cliente?: string) =>
+    pedir<PlanConsulta>('/api/consulta', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt, aclaraciones, cliente }),
+    }),
+  historiaBIP: (consulta: string) =>
+    pedir<HistoriaBIP>('/api/bip', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ consulta }),
     }),
   semaforoRiesgo: (items: { codigo: string; monto: number | null; moneda?: string | null; organismo?: string | null }[]) =>
     pedir<SemaforoM7[]>('/api/riesgo/semaforo', {

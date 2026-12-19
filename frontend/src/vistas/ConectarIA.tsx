@@ -10,7 +10,7 @@ const PEDIDOS = [
 ]
 
 const GARANTIAS = [
-  ['Tus documentos no salen de tu equipo', 'Se leen aquí. La IA solo ve el texto que pide, sin datos personales.'],
+  ['Tus documentos no salen de tu equipo', 'Se leen aquí. La IA de tu empresa solo ve el texto que pide, dentro de su contrato de confidencialidad.'],
   ['Cada cita se comprueba', 'Si la cita no está en esa página, o cambia una cifra, el hallazgo se rechaza. Pasa con cualquier IA.'],
   ['Tú apruebas', 'Lo que registre tu IA queda pendiente en Oportunidades hasta que lo revises.'],
 ] as const
@@ -64,8 +64,8 @@ export function ConectarIA() {
   return (
     <>
       <section className="encabezado">
-        <h1>Conecta tu IA</h1>
-        <p>Usa la app de IA que ya tienes, con tu propia cuenta. No necesitas una clave de API.</p>
+        <h1>Conecta la IA de tu empresa</h1>
+        <p>Funciona sobre la IA que tu empresa ya usa, como ChatGPT o Claude de empresa. Tus datos quedan bajo el contrato de confidencialidad que ya tienen, y no necesitas una clave de API.</p>
       </section>
 
       <ol className="ia-pasos">

@@ -13,8 +13,8 @@ interface Paso { ruta: string; objetivo?: string; titulo: string; texto: string 
 const CASO_EJEMPLO = '/caso/I02' // licitación de ejemplo ya revisada por el agente
 
 const PASOS: Paso[] = [
-  { ruta: '/', titulo: 'Bienvenido a tu panel', texto: 'Te muestro en un minuto cómo conectar tu IA, encontrar licitaciones y qué revisa el agente por ti. Puedes salir cuando quieras.' },
-  { ruta: '/', objetivo: '[data-tour="conectar-ia"]', titulo: 'Primero, conecta tu IA', texto: 'El agente trabaja con la app de IA que ya usas, con tu propia cuenta. No necesitas una clave de API.' },
+  { ruta: '/', titulo: 'Bienvenido a tu panel', texto: 'Te muestro en un minuto cómo conectar la IA de tu empresa, encontrar licitaciones y qué revisa el agente por ti. Puedes salir cuando quieras.' },
+  { ruta: '/', objetivo: '[data-tour="conectar-ia"]', titulo: 'Primero, conecta la IA de tu empresa', texto: 'El agente funciona sobre la IA que tu empresa ya usa, como ChatGPT o Claude de empresa, y bajo su mismo contrato de confidencialidad. No necesitas una clave de API.' },
   { ruta: '/conectar', objetivo: '[data-tour="clientes-ia"]', titulo: 'Tus apps, en un clic', texto: 'Aquí aparecen las apps de IA instaladas en este equipo. Pulsa Conectar: agregamos ccpgpt y guardamos un respaldo de su configuración.' },
   { ruta: '/conectar', objetivo: '[data-tour="pedidos-ia"]', titulo: 'Pídele con tus palabras', texto: 'Desde el chat de tu IA busca licitaciones y pide revisiones. Lo que encuentre llega a este panel para que lo apruebes.' },
   { ruta: '/', objetivo: '[data-tour="cierres"]', titulo: 'Cuándo cierran', texto: 'Cada punto es una obra abierta y su tamaño es el monto. Arriba, las que cierran esta semana. Toca un punto para ir a su ficha.' },
