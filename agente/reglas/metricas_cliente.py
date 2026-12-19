@@ -19,9 +19,15 @@ ATRASO_GRAVE_DIAS = 30
 N_MINIMO = 10                  # con menos casos la cifra va marcada como «pocos datos»
 
 # Palabras que distinguen un nuevo llamado de la misma obra y no su objeto.
+# Un número o un ordinal solo se quita junto a «llamado», «proceso» o «licitación»: «sede N° 1» y
+# «sede N° 2», o «etapa 1» y «etapa 2», son obras distintas.
+_VUELTA = r"(?:llamado|convocatoria|proceso|licitacion)"
+_ORDINAL = (r"(?:primer[oa]?|segund[oa]|tercer[oa]?|cuart[oa]|quint[oa]|nuev[oa]|"
+            r"\d+\s*(?:er|do|ro|to|vo|°|º|a|o)?|i{1,3}|iv|v)")
 _LLAMADO = re.compile(
-    r"\b(?:re ?licitacion|relicitar|nuev[oa]|segund[oa]|tercer[oa]?|cuart[oa]|quint[oa]|"
-    r"\d+\s*(?:er|do|ro|to|vo|no|°|º|a|o)?|llamado|proceso|licitacion|publica|i{1,3}|iv|v)\b")
+    rf"\b{_ORDINAL}\s+{_VUELTA}\b(?:\s+publica\b)?|"
+    rf"\b{_VUELTA}\b(?:\s+publica\b)?(?:\s+(?:n\s*[°º]?|numero)?\s*{_ORDINAL}(?![\w°º]))?|"
+    r"\b(?:re ?licitacion|relicitar)\b|\s(?:ii|iii|iv)\s*$")
 
 
 def _plano(t: str | None) -> str:
@@ -123,8 +129,21 @@ def resultados(regs: list[dict], universo: list[dict]) -> dict:
             "n_universo": len(universo)}
 
 
+def _series(xs: list[dict]) -> list[list[dict]]:
+    """Parte las licitaciones de un mismo objeto, por fecha, después de cada adjudicada."""
+    series, actual = [], []
+    for x in sorted(xs, key=lambda x: (x.get("fecha_publicacion") or "", x["codigo"])):
+        actual.append(x)
+        if _clase_estado(x.get("estado")) == "adjudicada":
+            series.append(actual)
+            actual = []
+    return series + [actual] if actual else series
+
+
 def relicitaciones(universo: list[dict]) -> dict:
-    """Mismo objeto licitado más de una vez (por nombre sin «segundo llamado» o por código BIP)."""
+    """Mismo objeto vuelto a licitar sin haberse adjudicado (por nombre sin «segundo llamado» o por
+    código BIP). Una adjudicación cierra la serie: lo que sigue con el mismo nombre (un programa
+    anual, otra etapa) es una compra nueva, no una relicitación."""
     grupos: dict[str, list[dict]] = {}
     for x in universo:
         claves = {f"bip:{b}" for b in x.get("codigos_bip") or []}
@@ -135,21 +154,23 @@ def relicitaciones(universo: list[dict]) -> dict:
             grupos.setdefault(k, []).append(x)
     repetidos, vistos = [], set()
     for k, xs in sorted(grupos.items(), key=lambda kv: -len(kv[1])):
-        codigos = tuple(sorted({x["codigo"] for x in xs}))
-        if len(codigos) < 2 or codigos in vistos:
-            continue
-        vistos.add(codigos)
-        orden = sorted(xs, key=lambda x: x.get("fecha_publicacion") or "")
-        repetidos.append({"por": k.split(":")[0], "veces": len(codigos),
-                          "nombre": orden[-1].get("nombre"),
-                          "secuencia": [{"codigo": x["codigo"], "fecha": x.get("fecha_publicacion"),
-                                         "estado": x.get("estado")} for x in orden]})
+        for orden in _series(xs):
+            codigos = tuple(sorted(x["codigo"] for x in orden))
+            if len(codigos) < 2 or codigos in vistos:
+                continue
+            vistos.add(codigos)
+            repetidos.append({"por": k.split(":")[0], "veces": len(codigos),
+                              "nombre": orden[-1].get("nombre"),
+                              "secuencia": [{"codigo": x["codigo"], "fecha": x.get("fecha_publicacion"),
+                                             "estado": x.get("estado")} for x in orden]})
+    repetidos.sort(key=lambda g: -g["veces"])
     en_grupo = {s["codigo"] for g in repetidos for s in g["secuencia"]}
     return {"objetos_relicitados": len(repetidos), "licitaciones_involucradas": len(en_grupo),
             "pct_del_universo": round(100 * len(en_grupo) / len(universo), 1) if universo else None,
             "mas_repetidos": repetidos[:MAX_EJEMPLOS],
             "definicion": ("mismo nombre sin «segundo llamado», «relicitación» ni números de llamado "
-                           "(3 palabras o más), o mismo código BIP. Puede juntar obras distintas de "
+                           "(3 palabras o más), o mismo código BIP, licitado de nuevo sin que el llamado "
+                           "anterior se adjudicara. No cuenta lo que sigue a una adjudicación. Puede juntar obras distintas de "
                            "nombre genérico: revisa la secuencia antes de afirmarlo.")}
 
 

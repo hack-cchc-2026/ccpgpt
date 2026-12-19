@@ -198,7 +198,11 @@ def identificar_cliente(nombre: str | None = None, codigo_mp: str | None = None,
         reg = None if region in (None, "") else _codigo_region(region)
     except ErrorBusqueda as e:
         raise ErrorCliente(str(e)) from e
-    reg = reg or region_en_texto(nombre)
+    # «Municipalidad de Los Lagos» o «de O'Higgins» nombran una comuna (de Los Ríos y de Aysén), no
+    # esas regiones: en una municipalidad la región solo se toma si el texto dice «región».
+    plano = _plano(nombre)
+    if reg is None and (not _MUNI.search(plano) or re.search(r"\bregion\b", plano)):
+        reg = region_en_texto(nombre)
 
     exacto = origen != "nombre"           # el nombre viene de OCDS: debe calzar tal cual
     consultas = [nombre.strip()] if exacto else consultas_para(nombre)
@@ -302,6 +306,30 @@ def universo_nuevo(ids: list[str], hoy: date, anios: int = ANIOS_UNIVERSO) -> di
             "licitaciones": {}}
 
 
+def _extender_ventanas(universo: dict, hoy: date) -> None:
+    """Lleva las ventanas hasta hoy: se crean una vez y, sin esto, lo publicado después de ese día
+    no entraría nunca. Reabre la última (si es del mismo año crece) y agrega los años nuevos."""
+    ultima = universo["ventanas"][-1]
+    hasta = date.fromisoformat(ultima["hasta"])
+    if hasta >= hoy:
+        return
+    fin = min(date(hasta.year, 12, 31), hoy)
+    if fin > hasta:
+        ultima.update(hasta=fin.isoformat(), total=None, paginas=0, completa=False)
+    for anio in range(hasta.year + 1, hoy.year + 1):
+        universo["ventanas"].append({"desde": f"{anio}-01-01", "hasta": min(date(anio, 12, 31), hoy).isoformat(),
+                                     "total": None, "paginas": 0, "completa": False})
+
+
+def _fila_universo(fila: dict, previa: dict | None) -> dict:
+    """Fila del buscador sin perder el vínculo BIP que ya tenía la licitación al releerla."""
+    nueva = {**{k: fila.get(k) for k in CAMPOS_FILA}, "origen": ["MP"]}
+    if previa and previa.get("codigos_bip"):
+        nueva["origen"].append("BIP")
+        nueva["codigos_bip"] = previa["codigos_bip"]
+    return nueva
+
+
 def avanzar_universo(universo: dict, hoy: date, presupuesto_s: float = PRESUPUESTO_S,
                      obtener=post_buscador, reloj=time.monotonic) -> dict:
     """Lee páginas del buscador hasta completar todas las ventanas o agotar el presupuesto.
@@ -314,6 +342,7 @@ def avanzar_universo(universo: dict, hoy: date, presupuesto_s: float = PRESUPUES
         for v in universo["ventanas"]:       # lo reciente cambia (adjudicaciones, desiertas)
             if date.fromisoformat(v["hasta"]) >= hoy - timedelta(days=30):
                 v.update(total=None, paginas=0, completa=False)
+    _extender_ventanas(universo, hoy)
     rubros = list(CATEGORIAS[universo.get("categoria", "obras")])
     t0 = reloj()
     for v in universo["ventanas"]:
@@ -337,8 +366,8 @@ def avanzar_universo(universo: dict, hoy: date, presupuesto_s: float = PRESUPUES
             if v["total"] is None or (total and v["paginas"] == 1):
                 v["total"] = total or 0
             for f in filas:
-                universo["licitaciones"][f["codigo"]] = {**{k: f.get(k) for k in CAMPOS_FILA},
-                                                         "origen": ["MP"]}
+                previa = universo["licitaciones"].get(f["codigo"])
+                universo["licitaciones"][f["codigo"]] = _fila_universo(f, previa)
             v["completa"] = len(filas) < POR_PAGINA or v["paginas"] * POR_PAGINA >= (v["total"] or 0)
             universo["actualizado"] = hoy_txt
     universo["actualizado"] = hoy_txt

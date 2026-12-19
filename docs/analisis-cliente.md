@@ -244,7 +244,7 @@ casos/n/% con ejemplos; con menos de 10 casos va `pocos_datos`. No hay juicios: 
 | `cobertura` | n de N total y por año, `preliminar`, consultas omitidas. |
 | `plazos` | Atraso de la resolución (real − programada, tolerancia 1 día), % resueltas tarde y % más de 30 días tarde, cierre→resolución, cierres prorrogados, días para ofertar, abiertas con la resolución ya vencida. |
 | `resultados` | Cómo terminan las que tienen historial (adjudicada, desierta, revocada…) y el estado de todo el universo según el buscador. |
-| `relicitaciones` | Mismo objeto licitado más de una vez: nombre sin «segundo llamado», «relicitación» ni números de llamado (3 palabras o más), o mismo código BIP. Trae la secuencia de cada grupo. |
+| `relicitaciones` | Mismo objeto vuelto a licitar sin haberse adjudicado (una adjudicación cierra la serie): nombre sin «segundo llamado», «relicitación» ni números de llamado (3 palabras o más), o mismo código BIP. Trae la secuencia de cada grupo. |
 | `montos` | Adjudicado/estimado, % sobre el estimado, montos y total adjudicado, sin monto publicado, adjudicadas sin monto adjudicado. |
 | `competencia` | Oferentes por licitación, % con un solo oferente y % sin oferentes. |
 | `pago` | Reclamos por pago no oportuno en 12 meses y compras del organismo (dato de todo el organismo, al día de la consulta). |
@@ -272,7 +272,24 @@ Hallazgos que cambiaron el diseño:
 Castro con el historial completo (231 de 231, no preliminar): atraso mediano 0 días (p75 7, máximo
 445, n 222), 38,3% resueltas después de lo programado, 5,9% más de 30 días tarde, 4 abiertas con la
 resolución vencida; 125 adjudicadas, 80 desiertas, 17 revocadas; oferentes mediana 1 (n 203), 15,3%
-con uno solo y 39,4% sin oferentes; 44 objetos relicitados (45% del universo).
+con uno solo y 39,4% sin oferentes; 44 objetos relicitados (45% del universo) con el criterio anterior,
+que también contaba compras repetidas ya adjudicadas.
+
+## Correcciones tras probar con otros organismos
+
+- **Comunas con nombre de otra región**: «Municipalidad de Los Lagos» (Los Ríos) y «de O'Higgins» (Aysén)
+  no se encontraban. En una municipalidad la región solo se toma si el texto dice «región».
+- **Ventanas al día**: las ventanas del universo se extienden hasta hoy y agregan los años nuevos. Antes
+  quedaban fijas en el día de la primera consulta y lo publicado después no entraba.
+- **Vínculo BIP**: releer una licitación ya no borra sus `codigos_bip`, y un código BIP cuya búsqueda falla
+  por red se reintenta (2 veces) y se avisa.
+- **Base del BIP en segundo plano**: la primera bajada (~336 MB) ya no bloquea la llamada; el universo sale
+  con Mercado Público y el BIP se suma en una llamada posterior. Una llamada apunta a 50 s.
+- **Relicitaciones**: «N° 1» y «N° 2», o «etapa 1» y «etapa 2», son obras distintas.
+- **Porcentajes**: una cantidad de las métricas (n = 222) ya no respalda un «222%».
+
+El verificador revisa cifras, códigos y resguardos, no el sentido de la frase: «casi siempre se atrasa»
+sin cifra todavía pasa.
 
 ## Etapa 6: patrones del cliente
 

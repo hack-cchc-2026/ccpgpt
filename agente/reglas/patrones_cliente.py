@@ -65,6 +65,11 @@ def _pct(x: float | None) -> str:
     return t.replace(".", ",")
 
 
+def _dias_txt(d: int) -> str:
+    """«5 días después», «1 día antes», «0 días»: un «atraso de -1 días» no se entiende."""
+    return f"{abs(d)} {'día' if abs(d) == 1 else 'días'}{' antes' if d < 0 else ' después' if d > 0 else ''}"
+
+
 def _fuerza(n: int | None, preliminar: bool) -> str:
     n = n or 0
     if n < N_MODERADA:
@@ -125,7 +130,8 @@ def senales(metricas: dict) -> list[dict]:
                  "medio" if tarde["pct"] >= u["resueltas_tarde_medio"] else "bajo")
         verbo = {"alto": "Suele resolver", "medio": "Con frecuencia resuelve", "bajo": "Pocas veces resuelve"}[nivel]
         atr = p.get("atraso_resolucion_dias") or {}
-        extra = (f"; atraso mediano {atr['mediana']} días y p75 {atr['p75']} días" if atr else "")
+        extra = (f"; respecto de lo programado, la mediana es {_dias_txt(atr['mediana'])} y el p75 "
+                 f"{_dias_txt(atr['p75'])}" if atr else "")
         out.append(_senal("plazos_resuelve_tarde", "plazos", nivel,
                           f"{verbo} después de lo programado: {_pct(tarde['pct'])}% "
                           f"({tarde['casos']} de {tarde['n']}){extra}.",
@@ -171,7 +177,7 @@ def senales(metricas: dict) -> list[dict]:
     rel = m.get("relicitaciones") or {}
     if rel.get("pct_del_universo") is not None and rel["pct_del_universo"] >= u["relicitadas_alto"]:
         out.append(_senal("relicitaciones_frecuentes", "relicitaciones", "alto",
-                          f"Relicita con frecuencia: {rel['objetos_relicitados']} obras licitadas más de una vez, "
+                          f"Relicita con frecuencia: {rel['objetos_relicitados']} obras vueltas a licitar sin adjudicarse, "
                           f"{rel['licitaciones_involucradas']} licitaciones ({_pct(rel['pct_del_universo'])}% del "
                           "universo). Revisa la secuencia: un nombre genérico puede juntar obras distintas.",
                           ["relicitaciones"], m, pre, m.get("cobertura", {}).get("universo")))
@@ -251,6 +257,30 @@ def _fuentes(metricas: dict, rutas: list[str], senales_: list[dict]) -> list[str
     return fuentes
 
 
+_PORCENTAJE = re.compile(r"(?<![\w.,])[-−]?\d[\d.,]*\s?%")
+
+
+def _porcentajes(x, dentro: bool = False) -> list[float]:
+    """Cifras que de verdad son porcentajes (clave con «pct»), para no aceptar un n como «222%»."""
+    if isinstance(x, dict):
+        return [v for k, y in x.items() for v in _porcentajes(y, "pct" in k or (dentro and k not in ("n", "codigo")))]
+    if isinstance(x, list):
+        return [v for y in x for v in _porcentajes(y, dentro)]
+    return [x] if dentro and isinstance(x, (int, float)) and not isinstance(x, bool) else []
+
+
+def _falsos_porcentajes(texto: str, metricas: dict, rutas: list[str], senales_: list[dict]) -> list[str]:
+    """Porcentajes del texto que en las métricas citadas son otra cosa (una cantidad, unos días)."""
+    texto = re.sub(r"\s?por ciento\b", "%", texto, flags=re.I)
+    validos = _porcentajes(metricas.get("cobertura", {}))
+    for r in rutas:
+        validos += _porcentajes(_ruta(metricas, r), "pct" in r)
+    for s in senales_:
+        if "calculo" in s and set(s["cifras"]) & set(rutas):
+            validos += _porcentajes(s["calculo"])
+    return huerfanos(" ; ".join(_PORCENTAJE.findall(texto)), [json.dumps(validos)])
+
+
 def verificar_patrones(metricas: dict, universo_codigos: set[str], patrones: list[dict],
                        sintesis: str | None = None) -> dict:
     """{"aceptado": bool, "problemas": [..], "patrones": [...], "sintesis": ..., "preliminar": bool}."""
@@ -288,6 +318,10 @@ def verificar_patrones(metricas: dict, universo_codigos: set[str], patrones: lis
         if sueltos:
             problemas.append(f"{pref}: números que no están en las cifras citadas: {', '.join(sueltos)}. "
                              "Cita la ruta que los respalda o quítalos.")
+        falsos = [x for x in _falsos_porcentajes(texto, metricas, rutas, sen) if x not in sueltos]
+        if falsos:
+            problemas.append(f"{pref}: {', '.join(falsos)} está en las cifras citadas pero no es un porcentaje: "
+                             "usa «pct» de esa cifra.")
         evidencia = set().union(*(_codigos_en(_ruta(metricas, r)) for r in rutas))
         fuera = [c for c in codigos if c not in universo_codigos]
         if fuera:
@@ -315,6 +349,9 @@ def verificar_patrones(metricas: dict, universo_codigos: set[str], patrones: lis
             sueltos = huerfanos(sintesis, _fuentes(metricas, rutas_todas, sen))
             if sueltos:
                 problemas.append(f"Síntesis: números que no están en las cifras de los patrones: {', '.join(sueltos)}.")
+            falsos = [x for x in _falsos_porcentajes(sintesis, metricas, rutas_todas, sen) if x not in sueltos]
+            if falsos:
+                problemas.append(f"Síntesis: {', '.join(falsos)} no es un porcentaje en las cifras de los patrones.")
         j = JUICIO.search(sintesis)
         if j and len(temas) < 2:
             problemas.append(f"Síntesis: un juicio global («{j.group(0)}») necesita patrones de al menos dos "

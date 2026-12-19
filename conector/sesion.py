@@ -152,6 +152,10 @@ _CLAVES_IDENTIFICADOR = {"codigo_bip", "bip", "codigos_bip", "codigos", "codigos
 
 
 MAX_CODIGOS_BIP_MOSTRADOS = 20
+LIMITE_LLAMADA_S = 50            # varias apps de IA cortan la herramienta al minuto
+ESPERA_MINIMA_S = 3
+ESPERA_BIP_S = 8                # el corte del BIP pesa ~336 MB: si no está listo, sigue en segundo plano
+MAX_INTENTOS_BIP = 2            # veces que se reintenta un código BIP cuya búsqueda falló
 ESPERA_HISTORIAL_S = 15         # cuánto espera una llamada al hilo del historial antes de responder
 PRESUPUESTO_MINIMO_S = 10        # aunque el BIP se haya comido el presupuesto, algo avanza MP
 MAX_CODIGOS_BIP_UNIVERSO = 60   # códigos BIP del cliente que se buscan en MP (~3 s cada uno)
@@ -255,6 +259,7 @@ class Sesion:
         self.dir_historial = Path(dir_historial or os.environ.get("CCPGPT_HISTORIAL")
                                   or RAIZ / "estado" / "historial_cliente")
         self._descargador = None
+        self._alias_en_curso: dict[str, tuple[threading.Thread, dict]] = {}
         self.db.commit()
 
     # --- Licitaciones disponibles -----------------------------------------------------
@@ -433,10 +438,29 @@ class Sesion:
         return str(consulta)
 
     # --- Análisis de cliente (organismo comprador) -------------------------------------
+    def _alias_bip_sin_bloquear(self, identidad: dict, espera_s: float | None = None) -> dict:
+        """_alias_bip en un hilo: la primera vez baja ~336 MB y no cabe en una llamada. Si no alcanza,
+        devuelve «descargando» y una llamada posterior recoge el resultado."""
+        clave = ",".join(sorted(identidad["ids"]))
+        if clave not in self._alias_en_curso:
+            caja: dict = {}
+            hilo = threading.Thread(target=lambda: caja.update(r=_alias_bip(identidad)),
+                                    name="alias-bip", daemon=True)
+            self._alias_en_curso[clave] = (hilo, caja)
+            hilo.start()
+        hilo, caja = self._alias_en_curso[clave]
+        hilo.join(ESPERA_BIP_S if espera_s is None else espera_s)
+        if hilo.is_alive():
+            return {"estado": "descargando", "alias": [],
+                    "nota": "La base del BIP se está preparando en segundo plano (~336 MB la primera vez)."}
+        del self._alias_en_curso[clave]
+        return caja.get("r") or {"estado": "error", "alias": [], "nota": "No se pudo leer la base del BIP."}
+
     def cliente_analizar(self, args: dict) -> dict:
         """Etapa implementada: identificar al organismo comprador (Mercado Público + alias BIP)."""
         from extractor.cliente import ErrorCliente, identificar_cliente
         from extractor.red import ErrorRed
+        inicio = time.monotonic()
         nombre = _texto_opcional(args, "nombre")
         codigo_mp = _texto_opcional(args, "codigo_mp")
         region = args.get("region")
@@ -460,7 +484,10 @@ class Sesion:
             av = salida["universo"]["avance"]
             if av["completo"]:
                 salida["etapa"] = "historial"
-                salida["historial"], regs = self._historial_cliente(r["identidad"]["ids"])
+                salida["historial"], regs = self._historial_cliente(
+                    r["identidad"]["ids"],
+                    espera_s=min(ESPERA_HISTORIAL_S,
+                                 max(ESPERA_MINIMA_S, LIMITE_LLAMADA_S - (time.monotonic() - inicio))))
                 h = salida["historial"]["avance"]
                 con_cifras = bool(regs) and (h["completo"] or h["muestra_preliminar"])
                 if con_cifras:
@@ -620,8 +647,11 @@ class Sesion:
         presupuesto = c.PRESUPUESTO_S if presupuesto_s is None else presupuesto_s
         u = self._universo_guardado(identidad["ids"]) or c.universo_nuevo(identidad["ids"], hoy)
         if u.get("alias_bip_dia") != hoy.isoformat():
-            u["alias_bip"], u["alias_bip_dia"] = _alias_bip(identidad), hoy.isoformat()
-        bip = u["alias_bip"]
+            bip = self._alias_bip_sin_bloquear(identidad)
+            if bip["estado"] != "descargando":        # listo: no se vuelve a pedir hasta mañana
+                u["alias_bip"], u["alias_bip_dia"] = bip, hoy.isoformat()
+        else:
+            bip = u["alias_bip"]
         try:
             resto = max(PRESUPUESTO_MINIMO_S, presupuesto - (time.monotonic() - inicio))
             c.avanzar_universo(u, hoy, presupuesto_s=resto, obtener=self._post)
@@ -635,7 +665,7 @@ class Sesion:
             avisos += self._enlazar_bip(u, identidad, bip, hoy, resto)
             self._guardar_universo(u)
         r = c.resumen_universo(u)
-        r["bip"] = {k: v for k, v in u.get("bip", {"estado": bip.get("estado")}).items() if k != "hechos"}
+        r["bip"] = {k: v for k, v in u.get("bip", {"estado": bip.get("estado")}).items() if k not in ("hechos", "intentos")}
         if r["bip"].get("pendientes") is None:
             r["bip"].pop("pendientes", None)
         elif r["bip"]["pendientes"]:
@@ -692,6 +722,9 @@ class Sesion:
                                       "codigos_omitidos": 0})
         if bip.get("estado") != "ok":
             estado["estado"] = bip.get("estado")
+            if bip.get("estado") == "descargando":
+                return ["La base del BIP se está bajando en segundo plano: por ahora el universo es solo de Mercado "
+                        "Público; las licitaciones ligadas al BIP se suman en una próxima llamada."]
             return [f"BIP no disponible ({bip.get('estado')}): el universo es solo de Mercado Público."]
         if estado["pendientes"] is None:
             try:
@@ -713,6 +746,14 @@ class Sesion:
             cod = estado["pendientes"].pop(0)
             r = buscar_licitaciones(cod, desde=anio, buscar=partial(buscar, obtener=self._post,
                                                                     obtener_get=self._get))
+            if r["estado"] == "error":       # sin conexión: se reintenta, no se da por revisado
+                intentos = estado.setdefault("intentos", {})
+                intentos[cod] = intentos.get(cod, 0) + 1
+                if intentos[cod] < MAX_INTENTOS_BIP:
+                    estado["pendientes"].append(cod)
+                else:
+                    estado.setdefault("fallidos", []).append(cod)
+                continue
             enlaces[cod] = [x for x in r["licitaciones"] if x["confianza"] == "confirmada"
                             and (x.get("fecha_publicacion") or "") >= u["ventanas"][0]["desde"]]
             estado["hechos"].append(cod)
@@ -720,10 +761,14 @@ class Sesion:
         sumar_bip(u, enlaces)
         estado["completo"] = not estado["pendientes"]
         estado["estado"] = "ok"
+        avisos = []
+        if estado.get("fallidos"):
+            avisos.append(f"No se pudieron buscar las licitaciones de {len(estado['fallidos'])} proyectos BIP "
+                          "por error de conexión: puede faltar alguna.")
         if estado["codigos_omitidos"]:
-            return [f"Se enlazaron los {MAX_CODIGOS_BIP_UNIVERSO} proyectos BIP más recientes del cliente; "
-                    f"quedaron {estado['codigos_omitidos']} sin revisar."]
-        return []
+            avisos.append(f"Se enlazaron los {MAX_CODIGOS_BIP_UNIVERSO} proyectos BIP más recientes del cliente; "
+                          f"quedaron {estado['codigos_omitidos']} sin revisar.")
+        return avisos
 
     def proyecto(self, consulta: str | None) -> dict:
         if consulta is not None and not isinstance(consulta, str):

@@ -81,7 +81,7 @@ def test_relicitaciones_por_nombre_y_por_bip():
     u = [fila("1-1-LE22", 2022, "Sin ofertas recibidas", "Mejoramiento Área Verde Ex Feria"),
          fila("2-1-LE22", 2022, "Sin ofertas recibidas", "2do llamado Mejoramiento Area Verde Ex Feria"),
          fila("3-1-LE23", 2023, nombre="Mejoramiento área verde ex feria"),
-         fila("4-1-LE23", 2023, nombre="Reposición Escuela Rural", codigos_bip=["30111111"]),
+         fila("4-1-LE23", 2023, "Sin ofertas recibidas", nombre="Reposición Escuela Rural", codigos_bip=["30111111"]),
          fila("5-1-LE24", 2024, nombre="Obras escuela (etapa final)", codigos_bip=["30111111"]),
          fila("6-1-LE24", 2024, nombre="Obras menores"), fila("7-1-LE24", 2024, nombre="Obras menores")]
     r = relicitaciones(u)
