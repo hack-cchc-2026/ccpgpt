@@ -10,22 +10,18 @@ export const CLAVE_RECORRIDO = 'recorrido-v1'
 
 interface Paso { ruta: string; objetivo?: string; titulo: string; texto: string }
 
-const CASO_EJEMPLO = '/caso/I02' // licitación de ejemplo ya revisada por el agente
+const CASO_EJEMPLO = '/proyecto/9999-31-LP26?paso=bases' // licitación de ejemplo ya revisada por el agente
 
 const PASOS: Paso[] = [
-  { ruta: '/', titulo: 'Bienvenido a tu panel', texto: 'Te muestro en un minuto cómo conectar la IA de tu empresa, encontrar licitaciones y qué revisa el agente por ti. Puedes salir cuando quieras.' },
-  { ruta: '/', objetivo: '[data-tour="conectar-ia"]', titulo: 'Primero, conecta la IA de tu empresa', texto: 'El agente funciona sobre la IA que tu empresa ya usa, como ChatGPT o Claude de empresa, y bajo su mismo contrato de confidencialidad. No necesitas una clave de API.' },
-  { ruta: '/conectar', objetivo: '[data-tour="clientes-ia"]', titulo: 'Tus apps, en un clic', texto: 'Aquí aparecen las apps de IA instaladas en este equipo. Pulsa Conectar: agregamos ccpgpt y guardamos un respaldo de su configuración.' },
-  { ruta: '/conectar', objetivo: '[data-tour="pedidos-ia"]', titulo: 'Pídele con tus palabras', texto: 'Desde el chat de tu IA busca licitaciones y pide revisiones. Lo que encuentre llega a este panel para que lo apruebes.' },
-  { ruta: '/', objetivo: '[data-tour="cierres"]', titulo: 'Cuándo cierran', texto: 'Cada punto es una obra abierta y su tamaño es el monto. Arriba, las que cierran esta semana. Toca un punto para ir a su ficha.' },
-  { ruta: '/', objetivo: '[data-tour="regiones"]', titulo: 'Dónde están', texto: 'Toca una región y la lista de abajo muestra solo esas obras.' },
-  { ruta: '/', objetivo: '[data-tour="lista"] tbody tr:first-child', titulo: 'Tus oportunidades', texto: 'Cada fila es una obra abierta. Esta es un ejemplo: muestra cómo se ven los hallazgos por severidad cuando el agente revisa las bases. Haz clic en una fila para abrirla.' },
-  { ruta: '/', objetivo: '[data-tour="empresa"]', titulo: 'Tu empresa', texto: 'El agente compara cada licitación con tu experiencia, registros y capital para decirte si cumples.' },
-  { ruta: CASO_EJEMPLO, objetivo: '[data-tour="hallazgos"]', titulo: 'Una licitación revisada', texto: 'Abrimos una de ejemplo. Cada fila es un problema que encontró el agente en las bases, con su severidad.' },
-  { ruta: CASO_EJEMPLO, objetivo: '[data-tour="hallazgo"]', titulo: 'La cita exacta', texto: 'Cada hallazgo explica el problema y cita el documento con su página, para que lo compruebes tú mismo.' },
-  { ruta: CASO_EJEMPLO, objetivo: '[data-tour="decidir"]', titulo: 'Tú decides', texto: 'Envíalo como pregunta al foro, ajusta la redacción o márcalo como que no te afecta.' },
-  { ruta: CASO_EJEMPLO, objetivo: 'a[href$="/oferta"]', titulo: 'Prepara tu oferta', texto: 'Aquí ves si tu empresa cumple los requisitos y las preguntas que dejaste listas para el foro.' },
-  { ruta: '/', titulo: 'Eso es todo', texto: 'Ya conoces tu panel. Puedes repetir este recorrido desde el menú lateral cuando quieras.' },
+  { ruta: '/', titulo: 'Bienvenido a tu cartera', texto: 'Te muestro en un minuto cómo hacer seguimiento a tus proyectos, cruzar tu vigencia MOP y abrir cada expediente paso a paso.' },
+  { ruta: '/', objetivo: '[data-tour="seg-kpis"]', titulo: 'Tu pulso operativo', texto: 'Aquí ves cuántas obras estás siguiendo, tu próximo hito crítico (visita, foro o cierre), tu estado MOP y cuánto avanzaste en el análisis.' },
+  { ruta: '/', objetivo: '[data-tour="tablero"]', titulo: 'Seguimiento por etapas', texto: 'Mueve cada obra entre Radar, Estudio, Foro, Oferta y Cerrada. Cada píldora (MOP, BIP, Bases, Precio, Oferta) te lleva directo a esa herramienta.' },
+  { ruta: '/', objetivo: '[data-tour="explorar-nav"]', titulo: 'Explora nuevas obras', texto: 'En Explorar obras ves las licitaciones abiertas hoy en Mercado Público y puedes agregar cualquiera a tu seguimiento en un clic.' },
+  { ruta: '/explorar', objetivo: '[data-tour="cierres"]', titulo: 'Cuándo cierran', texto: 'Cada punto es una obra abierta y su tamaño es el monto. Arriba, las que cierran esta semana.' },
+  { ruta: '/perfil', objetivo: '[data-tour="empresa"]', titulo: 'Tu empresa y vigencia MOP', texto: 'Ingresa tu RUT una sola vez para consultar el certificado vigente del MOP. Toda la plataforma lo usa para verificar elegibilidad DS 75.' },
+  { ruta: CASO_EJEMPLO, objetivo: '[data-tour="hallazgos"]', titulo: 'Expediente unificado en 5 pasos', texto: 'Abrimos una obra de ejemplo. En un solo lugar tienes Resumen/MOP, Historia BIP, Bases con citas verificadas, Simulador de precio y Paquete de oferta.' },
+  { ruta: CASO_EJEMPLO, objetivo: '[data-tour="decidir"]', titulo: 'Tú decides', texto: 'Cada hallazgo trae su cita exacta. Envíalo como pregunta al foro, edítalo o descártalo.' },
+  { ruta: '/', titulo: 'Eso es todo', texto: 'Ya conoces el flujo completo. Puedes repetir este recorrido desde el menú lateral cuando quieras.' },
 ]
 
 interface Caja { x: number; y: number; w: number; h: number }

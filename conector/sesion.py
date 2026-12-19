@@ -294,7 +294,7 @@ class Sesion:
         return {} if lic.get("documentos") else {"que_bajar": _que_bajar(lic, carpeta)}
 
     def oportunidad(self, codigo: str | None, decision: str | None = "en_estudio", motivo: str | None = None) -> dict:
-        """Deja la licitación en la cartera de la empresa (Oportunidades y Panel de control del panel web),
+        """Deja la licitación en la cartera de la empresa (Panel de control y Explorar obras del panel web),
         con su estado de seguimiento. Lo guarda en la misma memoria que usa el panel (estado/memoria.sqlite)."""
         import importlib.util
         codigo = (codigo or self._leer("caso") or "").strip().upper()
@@ -309,7 +309,7 @@ class Sesion:
         textos = {"en_estudio": "en estudio", "postular": "decidida: postular", "no_postular": "decidida: no postular",
                   "postulada": "oferta presentada"}
         return {"codigo": codigo, "decision": decision, "motivo": motivo,
-                "donde_se_ve": "Oportunidades y Panel de control del panel web",
+                "donde_se_ve": "Panel de control del panel web (y en Explorar obras, si ya la revisaste)",
                 "mensaje": f"{codigo} quedó en tu cartera como «{textos[decision]}». La puedes cambiar ahí mismo."}
 
     def foro(self, codigo: str | None = None, buscar: str | None = None) -> dict:
@@ -1053,6 +1053,58 @@ class Sesion:
         }
         cid = self.registro.guardar_calculo(codigo, "postulacion_preparar", {"codigo": codigo, "rut": rut}, salida, "post")
         return {"calculo_id": cid, **salida}
+
+    def analizar_competidores(self, args: dict) -> dict:
+        """Perfil histórico de competidores interesados y piso esperado de precio rival."""
+        from agente.reglas.competidores import analizar_competidores, analizar_competidores_caso
+
+        competidores = args.get("competidores")
+        if competidores is not None:
+            if not isinstance(competidores, list) or any(not isinstance(x, str) for x in competidores):
+                raise ErrorConector("«competidores» debe ser una lista de nombres o RUTs de empresas.")
+        texto_acta = _texto_opcional(args, "texto_acta")
+        presupuesto = _numero(args, "presupuesto_oficial_clp", None, positivo=True)
+        oferta = _numero(args, "oferta_propia_clp", None, positivo=True)
+        costo = _numero(args, "costo_estimado_clp", None, positivo=True)
+        region = _texto_opcional(args, "region")
+        excluir_rut = _texto_opcional(args, "excluir_rut")
+        prob_oferte = _numero(args, "prob_asistente_oferte", None, minimo=0.05)
+        if prob_oferte is not None and prob_oferte > 1.0:
+            raise ErrorConector("«prob_asistente_oferte» debe estar entre 0,05 y 1,0.")
+
+        codigo_abierto = self._leer("caso")
+        try:
+            if codigo_abierto:
+                res = analizar_competidores_caso(
+                    self.indice,
+                    codigo_abierto,
+                    competidores=competidores,
+                    texto_acta=texto_acta,
+                    presupuesto_oficial_clp=presupuesto,
+                    oferta_propia_clp=oferta,
+                    costo_estimado_clp=costo,
+                    prob_asistente_oferte=prob_oferte,
+                    excluir_rut=excluir_rut,
+                )
+                cid = self.registro.guardar_calculo(codigo_abierto, "competidores_analizar", args, res, "comp")
+                return {"calculo_id": cid, **res}
+            if not competidores and not texto_acta:
+                raise ErrorConector(
+                    "Indica al menos una lista de «competidores» (nombres o RUTs), un «texto_acta» "
+                    "de visita a terreno, o abre antes una licitación con caso_abrir."
+                )
+            return analizar_competidores(
+                competidores=competidores,
+                texto_acta=texto_acta,
+                presupuesto_oficial_clp=presupuesto,
+                oferta_propia_clp=oferta,
+                costo_estimado_clp=costo,
+                region=region,
+                prob_asistente_oferte=prob_oferte,
+                excluir_rut=excluir_rut,
+            )
+        except (ValueError, FileNotFoundError) as e:
+            raise ErrorConector(str(e)) from e
 
 
 HERRAMIENTAS_CASO = [h["name"] for h in herramientas_disponibles()]

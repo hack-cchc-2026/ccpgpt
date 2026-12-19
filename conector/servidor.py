@@ -36,10 +36,11 @@ cada constructora decide con su propio costo. Si citas una tasa de desierta, di 
 Cómo trabajar con este conector:
 - El usuario siempre es una constructora privada (modo ofertante por defecto): no preguntes si
   revisa como mandante u ofertante.
-- El panel web tiene estas secciones: «Oportunidades» (las licitaciones de la empresa), «Panel de
-  control» (su cartera por etapa), «Postulación» y «Mi empresa». «Registrar», «guardar» o «agregar» una
+- El panel web tiene estas secciones: «Seguimiento» (los proyectos que la empresa sigue), «Explorar
+  obras» (las licitaciones abiertas), «Panel de control» (su cartera por etapa), «Cruce masivo MOP» y
+  «Mi empresa». La persona puede llamar «oportunidades» a Explorar obras. «Registrar», «guardar» o «agregar» una
   licitación a oportunidades o a la cartera es oportunidad_guardar; no preguntes qué significa.
-  Toda licitación que revisas con hallazgos queda sola en Oportunidades, pestaña «Revisadas por el
+  Toda licitación que revisas con hallazgos queda sola en Explorar obras, pestaña «Revisadas por el
   agente»: dilo así al confirmar.
 - Antes de cerrar una revisión de bases, llama foro_respuestas: las respuestas del foro aclaran o
   cambian las bases y no están entre los adjuntos. Contrasta cada hallazgo con ellas. Los adjuntos
@@ -92,6 +93,10 @@ Cómo trabajar con este conector:
   postulacion_evaluar_ofertante antes de recomendar proyectos. Nunca excluyas licitaciones por
   categoría o estado de inscripción MOP: muéstralas todas e indica cada brecha normativa DS 75.
   Usa postulacion_preparar para armar el paquete de postulación (ficha + admisibilidad + DS 75).
+- Inteligencia competitiva de rivales: cuando el usuario nombre competidores interesados o pegue
+  un Acta de Visita a Terreno, usa competidores_analizar para devolver su historial público de
+  precios en Mercado Público/MOP, el piso esperado de la mínima oferta rival y la probabilidad de
+  quedar bajo ellos (nunca recomiendes coordinar precios; cada empresa decide con su costo).
 """
 
 _OBJ = {"type": "object", "additionalProperties": False}
@@ -196,7 +201,7 @@ PROPIAS = [
      "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True,
                      "openWorldHint": True}},
     {"name": "oportunidad_guardar",
-     "description": "Guarda una licitación en la cartera de la empresa: la sección «Oportunidades» y el «Panel "
+     "description": "Guarda una licitación en la cartera de la empresa: el «Panel de control» y la pestaña de revisadas de «Explorar obras» "
                     "de control» del panel web. Úsala cuando la persona pida registrarla, guardarla, seguirla o "
                     "agregarla a oportunidades o a su cartera. decision=en_estudio (por defecto) solo la sigue; "
                     "postular, no_postular o postulada solo si la persona lo dijo con esas palabras: esa decisión "
@@ -473,6 +478,33 @@ PROPIAS = [
          "rut": {"type": ["string", "null"], "description": "RUT opcional de la constructora para cruce MOP/DS 75."}},
          "required": ["codigo"]},
      "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True, "openWorldHint": True}},
+    {"name": "competidores_analizar",
+     "description": (
+         "Analiza competidores interesados en una licitación (por nombres, RUTs o texto de un "
+         "Acta de Visita a Terreno; si hay un caso abierto también puede leer su presupuesto y "
+         "buscar actas en los documentos). Devuelve el perfil histórico público de cada empresa "
+         "en obras MOP/Mercado Público (sesgo vs rivales, razón vs presupuesto oficial, tasa de "
+         "ser la más barata y admisibilidad), el piso de precio esperado de esos rivales y la "
+         "probabilidad de ofertar por debajo de todos ellos. Sin red."),
+     "inputSchema": {**_OBJ, "properties": {
+         "competidores": {"type": ["array", "null"], "items": {"type": "string"},
+                          "description": "Lista de nombres o RUTs de empresas competidoras interesadas."},
+         "texto_acta": {"type": ["string", "null"],
+                        "description": "Texto pegado de un Acta de Visita a Terreno / lista de asistencia."},
+         "presupuesto_oficial_clp": {"type": ["number", "null"],
+                                     "description": "Presupuesto oficial en CLP (si hay caso abierto y es null, se toma de la ficha)."},
+         "oferta_propia_clp": {"type": ["number", "null"],
+                               "description": "Precio que planea ofertar la constructora en CLP para estimar P(oferta < mínima rival)."},
+         "costo_estimado_clp": {"type": ["number", "null"],
+                                "description": "Costo estimado propio en CLP para alertar si igualar a los rivales destruye el margen."},
+         "region": {"type": ["string", "null"],
+                    "description": "Región opcional para desempatar nombres de empresas."},
+         "prob_asistente_oferte": {"type": ["number", "null"],
+                                   "description": "Probabilidad de que cada asistente realmente oferte (0,05 a 1,0; defecto 1,0 para lista explícita, 0,75 para acta)."},
+         "excluir_rut": {"type": ["string", "null"],
+                         "description": "RUT de la propia empresa para excluirla del cálculo de rivales."}},
+         "required": []},
+     "annotations": {"readOnlyHint": True}},
 ]
 # diagnostico_armar acepta la misma «oferta» que oferta_revisar_admisibilidad (una sola
 # definición, así el esquema MCP y sesion.diagnostico_armar no se desalinean).
@@ -560,6 +592,8 @@ def _ejecutar(sesion: Sesion, nombre: str, args: dict) -> tuple[str, bool]:
         if nombre == "postulacion_preparar":
             return json.dumps(sesion.preparar_postulacion(args.get("codigo", ""), args.get("rut")),
                               ensure_ascii=False), False
+        if nombre == "competidores_analizar":
+            return json.dumps(sesion.analizar_competidores(args), ensure_ascii=False), False
         if nombre not in _NOMBRES_CASO:
             raise ErrorConector(f"La herramienta {nombre} no existe. Usa una de: "
                                 f"{', '.join(t_.name for t_ in catalogo())}.")

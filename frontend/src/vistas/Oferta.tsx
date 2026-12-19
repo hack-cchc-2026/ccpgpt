@@ -21,7 +21,7 @@ const ESTADO = {
 } as const
 
 /** Lo que el ofertante necesita para decidir y preparar su oferta. Usa un perfil de empresa de ejemplo. */
-export function Oferta() {
+export function Oferta({ ocultarChecklist = false }: { ocultarChecklist?: boolean } = {}) {
   const { caso, esReal, licitacion, hallazgos, decisiones: { de } } = useCaso()
   const [listos, setListos] = useState<Set<number>>(() => new Set())
   const [copiada, setCopiada] = useState<number | null>(null)
@@ -144,21 +144,23 @@ export function Oferta() {
         </section>
       </div>
 
-      <div className="columna">
-        <section className="tarjeta vidrio">
-          <h2 className="tarjeta__t">Documentos de la oferta <span className="tenue">{listos.size} de {documentosOferta.length}</span></h2>
-          <ul className="checklist">
-            {documentosOferta.map((d, i) => (
-              <li key={d}>
-                <label>
-                  <input type="checkbox" checked={listos.has(i)} onChange={() => setListos((s) => { const n = new Set(s); if (n.has(i)) n.delete(i); else n.add(i); return n })} />
-                  <span>{d}</span>
-                </label>
-              </li>
-            ))}
-          </ul>
-        </section>
-      </div>
+      {!ocultarChecklist && (
+        <div className="columna">
+          <section className="tarjeta vidrio">
+            <h2 className="tarjeta__t">Documentos de la oferta <span className="tenue">{listos.size} de {documentosOferta.length}</span></h2>
+            <ul className="checklist">
+              {documentosOferta.map((d, i) => (
+                <li key={d}>
+                  <label>
+                    <input type="checkbox" checked={listos.has(i)} onChange={() => setListos((s) => { const n = new Set(s); if (n.has(i)) n.delete(i); else n.add(i); return n })} />
+                    <span>{d}</span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
+      )}
     </div>
   )
 }

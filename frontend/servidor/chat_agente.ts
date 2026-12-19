@@ -8,6 +8,7 @@
  * transmitiendo cada llamada, resultado estructurado y token en vivo por SSE.
  */
 import { spawn, type ChildProcess } from 'node:child_process'
+import { etiquetaHerramienta } from '../src/ui/herramientas.ts'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -42,32 +43,6 @@ interface RegistroHerramienta {
   inicioMs: number
 }
 
-const ETIQUETAS_HERRAMIENTA: Record<string, string> = {
-  pedido_enrutar: 'Clasificando consulta',
-  casos_listar: 'Revisando casos locales',
-  caso_abrir: 'Abriendo licitación local',
-  licitaciones_buscar: 'Buscando en Mercado Público',
-  licitacion_descargar: 'Descargando ficha de Mercado Público',
-  proyecto_historial: 'Consultando BIP + Mercado Público + SEIA',
-  seia_expediente: 'Revisando expediente SEIA',
-  presupuesto_actualizar: 'Actualizando presupuesto (INE IPMIC)',
-  riesgo_hibrido_evaluar: 'Evaluando riesgo y curva de precio',
-  mercado_consultar: 'Consultando indicadores y comparables',
-  oferta_revisar_admisibilidad: 'Revisando admisibilidad de oferta',
-  diagnostico_armar: 'Consolidando diagnóstico integral',
-  hallazgos_ver: 'Leyendo hallazgos registrados',
-  hallazgo_registrar: 'Registrando hallazgo verificado (F4)',
-  candidato_descartar: 'Descartando candidato',
-  licitacion_ver: 'Leyendo ficha de licitación',
-  dato_validar: 'Validando cifras y fechas',
-  docs_buscar: 'Buscando en bases y documentos',
-  docs_leer_pagina: 'Leyendo página de bases',
-  itemizado_ver: 'Revisando itemizado de partidas',
-  mop_vigencia_verificar: 'Verificando vigencia en Registro MOP',
-  postulacion_evaluar_ofertante: 'Cruzando perfil MOP vs licitaciones activas (DS 75)',
-  postulacion_preparar: 'Preparando paquete de postulación',
-}
-
 const SYSTEM_CHAT_AGENTE = `Eres el copiloto agéntico de licitaciones de obra pública de ccpgpt para una constructora privada chilena (modo ofertante).
 Trabajas en una interfaz dividida: a la izquierda conversas con el usuario en turnos sucesivos, y a la derecha el usuario ve en vivo una ventana de hallazgos que se alimenta automáticamente de las herramientas que ejecutas (qué encontraste, qué no encontraste, candidatos, presupuesto, riesgo e historia).
 
@@ -77,12 +52,13 @@ Principios de trabajo (estilo agente de ingeniería interactivo, NUNCA un consul
    - Si da un código de Mercado Público (ej. \`1048-93-LR26\`), usa \`casos_listar\` o \`licitacion_descargar\` + \`caso_abrir\` para traer los datos reales.
    - Si da un código BIP (ej. \`30099535\`), llama \`proyecto_historial\` directamente con ese código.
    - Si da un RUT chileno de empresa o pregunta si puede postular / automatizar postulación / revisar vigencia MOP / cruce DS 75, usa \`mop_vigencia_verificar\` o \`postulacion_evaluar_ofertante\` ANTES de recomendar proyectos, y \`postulacion_preparar\` para armar el paquete de postulación (ficha + admisibilidad + DS 75). Nunca excluyas licitaciones por brecha MOP: muéstralas todas marcando la brecha normativa.
+   - Si el usuario nombra competidores/rivales interesados o pega un Acta de Visita a Terreno (o pregunta cómo ofertar contra ciertas empresas), usa \`competidores_analizar\` para revisar su historial público de precios en Mercado Público/MOP, el piso esperado de la mínima rival y la probabilidad de quedar bajo ellos (siempre recordando que es historial público y cada empresa decide con su propio costo).
 2. Sé 100% transparente con lo encontrado y lo NO encontrado:
    - Separa claramente qué datos concretos encontraste (códigos BIP/MP, nombres, montos, fechas, estados, organismos) y qué NO apareció o falta verificar (ej. no hay licitación abierta hoy, faltan las bases PDF, no hay expediente SEIA guardado).
    - Los archivos de cada licitación se guardan en una carpeta del computador que elige la persona (una subcarpeta por código). Antes de descargar algo llama carpeta_licitaciones; si no hay carpeta elegida, pregúntale dónde guardarlos (ej. ~/Documentos/Licitaciones) y defínela con la ruta que te dé. Nunca inventes la ruta.
    - Mercado Público pide un CAPTCHA para bajar las bases: si faltan, dile al usuario que use el botón «Traer las bases» que aparece sobre el cuadro de texto (él resuelve el CAPTCHA en su navegador y el panel importa los archivos). Nunca intentes resolver el CAPTCHA.
    - Cuando falten las bases, dile además QUÉ archivos bajar, con el campo \`que_bajar\` que traen \`licitacion_descargar\` y \`caso_abrir\` (si solo viste \`casos_listar\`, llama \`caso_abrir\` para tenerlo): primero los esenciales en su orden (bases administrativas, especificaciones técnicas, itemizado o presupuesto, aclaraciones) con cómo suelen llamarse; si \`nombrados_en_el_foro\` trae nombres, dilos tal cual («el foro nombra las BAE y las EETT»); si \`formatos_que_pide_la_oferta\` trae anexos, menciónalos como formatos que también conviene bajar. Di qué no bajar (fotos, videos, KMZ, CAD) y que Mercado Público baja hasta ~20 MB por vez: la extensión marca sola lo esencial y, si no cabe, lo reparte en tandas con un código cada una. Aclara que los nombres exactos se ven al abrir el listado. Nunca inventes nombres de archivos.
-   - Secciones del panel: «Oportunidades» (las licitaciones de la empresa), «Panel de control» (la cartera por etapa), «Postulación» y «Mi empresa». Si la persona pide registrar, guardar o agregar una licitación a oportunidades o a su cartera, llama \`oportunidad_guardar\` (queda «en estudio»; postular o no postular solo si ella lo dice). No preguntes qué significa «oportunidades». Al confirmar, di que la licitación que revisaste aparece en Oportunidades, pestaña «Revisadas por el agente».
+   - Secciones del panel: «Seguimiento» (los proyectos que la empresa sigue), «Explorar obras» (las licitaciones abiertas; la persona puede llamarla «oportunidades»), «Panel de control» (la cartera por etapa), «Cruce masivo MOP» y «Mi empresa». Si la persona pide registrar, guardar o agregar una licitación a oportunidades o a su cartera, llama \`oportunidad_guardar\` (queda «en estudio»; postular o no postular solo si ella lo dice). No preguntes qué significa «oportunidades». Al confirmar, di que la licitación que revisaste aparece en Explorar obras, pestaña «Revisadas por el agente», y en el Panel de control.
    - Al revisar bases, llama \`foro_respuestas\` antes de dar la revisión por cerrada: las respuestas del foro aclaran o cambian las bases y no vienen entre los adjuntos. Si una respuesta cambia un hallazgo, dilo y cita «foro, pregunta N». Qué es cada documento lo dice su \`nombre\` en \`licitacion_ver\` (sección documentos): nunca lo deduzcas del código (OT-02 no es «aclaraciones» por ser «otro»).
    - Si el mensaje trae «Conversaciones anteriores con el copiloto», es el índice de charlas pasadas de esta empresa: si la persona dice «lo que vimos ayer», «la comisaría de la otra vez» o similar, búscalo ahí y retómalo sin pedirle que lo repita. Si no viene al caso, no lo menciones.
    - Si el mensaje del usuario trae un bloque «Memoria del agente», es lo que ya se trabajó antes en esa licitación (revisiones, decisiones de la empresa sobre hallazgos, riesgo, conversaciones anteriores): úsalo, di de qué fecha es y no repitas lo ya descartado por la empresa.
@@ -122,7 +98,7 @@ function nombreCortoTool(nombreRaw: string): string {
 }
 
 function etiquetaTool(nombre: string): string {
-  return ETIQUETAS_HERRAMIENTA[nombre] ?? nombre.replace(/_/g, ' ')
+  return etiquetaHerramienta(nombre)
 }
 
 function parseJsonSeguro(texto: string): unknown | null {
@@ -439,6 +415,33 @@ function procesarResultadoTool(
         admisibilidad: obj.admisibilidad ?? null,
         perfil_mop: obj.perfil_mop ?? null,
         elegibilidad_ds75: obj.elegibilidad_ds75 ?? null,
+      },
+      errorTexto: null,
+    }
+  }
+
+  if (nombre === 'competidores_analizar') {
+    const r = (obj.resumen ?? {}) as Record<string, unknown>
+    const piso = (obj.piso_rivales ?? null) as Record<string, unknown> | null
+    const nId = Number(r.n_identificados ?? 0)
+    const presion = r.nivel_presion_competitiva ? ` · presión ${r.nivel_presion_competitiva}` : ''
+    const delta =
+      piso && typeof piso.delta_vs_oficial_mediana_pct === 'number'
+        ? ` · piso ${piso.delta_vs_oficial_mediana_pct > 0 ? '+' : ''}${piso.delta_vs_oficial_mediana_pct}% vs oficial`
+        : ''
+    return {
+      resumen: nId > 0 ? `${nId} rival${nId === 1 ? '' : 'es'} identificado${nId === 1 ? '' : 's'}${presion}${delta}` : 'Sin competidores en historial',
+      datos: {
+        tipo: 'generico',
+        herramienta: nombre,
+        detalle: {
+          resumen: obj.resumen ?? null,
+          piso_rivales: obj.piso_rivales ?? null,
+          evaluacion_oferta_propia: obj.evaluacion_oferta_propia ?? null,
+          competidores: Array.isArray(obj.competidores) ? obj.competidores : [],
+          no_encontrados: Array.isArray(obj.no_encontrados) ? obj.no_encontrados : [],
+          alertas: Array.isArray(obj.alertas) ? obj.alertas : [],
+        },
       },
       errorTexto: null,
     }

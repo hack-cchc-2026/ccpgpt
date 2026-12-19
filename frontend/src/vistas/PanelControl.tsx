@@ -6,7 +6,7 @@ import { abrirChat } from '../ui/chats.ts'
 
 /**
  * Panel de control: la cartera de la empresa (licitaciones que el agente o el equipo ya trabajaron), lo que
- * hay que hacer hoy y el estado del sistema. Oportunidades es el mercado; esto es lo propio.
+ * hay que hacer hoy y el estado del sistema. Explorar obras es el mercado; esto es lo propio.
  */
 const ETAPAS: { id: EtapaCartera; texto: string }[] = [
   { id: 'descargada', texto: 'Descargada' },
@@ -190,7 +190,7 @@ function Cartera({ filas, onCambio }: { filas: FilaCartera[]; onCambio: () => vo
       {filas.length === 0 ? (
         <p className="vacio">
           Aún no hay licitaciones en tu cartera. Pídele al copiloto que descargue una, por ejemplo «descarga la licitación 1048-93-LR26», o
-          elígela en <Link to="/">Oportunidades</Link>.
+          elígela en <Link to="/explorar">Explorar obras</Link>.
         </p>
       ) : (
         <table className="tabla">

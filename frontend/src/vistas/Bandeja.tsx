@@ -8,6 +8,13 @@ import { capitalizar, cierreRelativo, diasHasta, nombrePropio, fechaCorta, forma
 import { LineaCierres, Ranking, Tira, type Cierre } from '../ui/graficos.tsx'
 import { Sev } from '../ui/comunes.tsx'
 import { usePerfilGlass } from '../ui/contexto.ts'
+import { useEmpresaMOP } from '../ui/empresa.ts'
+import {
+  coberturaDesdeHallazgos,
+  dejarDeSeguir,
+  seguirProyecto,
+  useProyectosSeguidos,
+} from '../ui/seguimiento.ts'
 
 export function BandejaGlass() {
   const { perfil } = usePerfilGlass()
@@ -152,6 +159,7 @@ function FrenteAlMercado({ montos }: { montos: { valor: number; nombre: string }
 
 interface Oportunidad {
   clave: string
+  casoId?: string | null
   ruta: string
   nombre: string
   codigo: string
@@ -160,7 +168,17 @@ interface Oportunidad {
   region: string | null
   monto: number | null
   cierre: string | null
+  fechas?: {
+    publicacion?: string | null
+    visita_terreno?: string | null
+    cierre_foro?: string | null
+    respuestas?: string | null
+    cierre_ofertas?: string | null
+    adjudicacion?: string | null
+  }
+  codigoBip?: string | null
   revisada?: Partial<Record<Severidad, number>>
+  hallazgosRaw?: { severidad: Severidad }[]
   ficticia?: boolean
 }
 
@@ -173,6 +191,9 @@ const FILTROS = [
 function Oportunidades() {
   const navegar = useNavigate()
   const { datos: reales } = usePeticion(api.casos)
+  const seguidos = useProyectosSeguidos()
+  const codigosSeguidos = new Set(seguidos.map((p) => p.codigo))
+  const { perfil: perfilMOP } = useEmpresaMOP()
   const [filtro, setFiltro] = useState<(typeof FILTROS)[number]['id']>('todas')
   const [region, setRegion] = useState('')
   // decisión de seguimiento de cada licitación (la guarda el Panel de control o el copiloto con oportunidad_guardar)
@@ -194,7 +215,8 @@ function Oportunidades() {
       const licObj = c.licitacion as Licitacion & { comuna?: string | null; region?: string | null }
       return {
         clave: c.caso,
-        ruta: `/caso/${c.caso}`,
+        casoId: c.caso,
+        ruta: `/proyecto/${encodeURIComponent(c.licitacion.codigo)}`,
         nombre: c.licitacion.nombre,
         codigo: c.licitacion.codigo,
         organismo: c.licitacion.mandante ?? '—',
@@ -202,7 +224,13 @@ function Oportunidades() {
         region: licObj.region ?? null,
         monto: c.licitacion.monto_estimado_clp,
         cierre: c.licitacion.fechas?.cierre_ofertas ?? null,
+        fechas: {
+          publicacion: c.licitacion.fechas?.publicacion ?? null,
+          cierre_foro: c.licitacion.fechas?.cierre_foro ?? null,
+          cierre_ofertas: c.licitacion.fechas?.cierre_ofertas ?? null,
+        },
         revisada: hs.length > 0 ? contarSeveridades(hs) : undefined,
+        hallazgosRaw: hs,
       }
     })
   const codigosReales = new Set(realesOfertante.map((o) => o.codigo))
@@ -210,16 +238,68 @@ function Oportunidades() {
   const todas: Oportunidad[] = [
     ...realesOfertante,
     ...casosIlustrativos.filter((c) => c.modo === 'ofertante').map((c) => ({
-      clave: c.caso, ruta: `/caso/${c.caso}`, nombre: c.licitacion.nombre, codigo: c.licitacion.codigo,
-      organismo: c.licitacion.mandante, lugar: null, region: null, monto: c.licitacion.monto_estimado_clp,
-      cierre: c.licitacion.fechas.cierre_ofertas ?? null, revisada: contarSeveridades(c.hallazgos), ficticia: true,
+      clave: c.caso,
+      casoId: c.caso,
+      ruta: `/proyecto/${encodeURIComponent(c.licitacion.codigo)}`,
+      nombre: c.licitacion.nombre,
+      codigo: c.licitacion.codigo,
+      organismo: c.licitacion.mandante,
+      lugar: null,
+      region: null,
+      monto: c.licitacion.monto_estimado_clp,
+      cierre: c.licitacion.fechas.cierre_ofertas ?? null,
+      fechas: {
+        publicacion: c.licitacion.fechas.publicacion ?? null,
+        cierre_foro: c.licitacion.fechas.cierre_foro ?? null,
+        cierre_ofertas: c.licitacion.fechas.cierre_ofertas ?? null,
+      },
+      revisada: contarSeveridades(c.hallazgos),
+      hallazgosRaw: c.hallazgos,
+      ficticia: true,
     })),
     ...mercado.abiertas.filter((f) => !codigosReales.has(f.codigo)).map((f) => ({
-      clave: f.codigo, ruta: `/licitacion/${f.codigo}`, nombre: f.nombre, codigo: f.codigo,
-      organismo: f.organismo ?? '—', lugar: f.comuna, region: f.region,
-      monto: f.moneda === 'CLP' ? f.monto_estimado : null, cierre: f.fechas.cierre,
+      clave: f.codigo,
+      ruta: `/proyecto/${encodeURIComponent(f.codigo)}`,
+      nombre: f.nombre,
+      codigo: f.codigo,
+      organismo: f.organismo ?? '—',
+      lugar: f.comuna,
+      region: f.region,
+      monto: f.moneda === 'CLP' ? f.monto_estimado : null,
+      cierre: f.fechas.cierre,
+      codigoBip: f.codigo_bip,
+      fechas: {
+        publicacion: f.fechas.publicacion,
+        visita_terreno: f.fechas.visita_terreno,
+        cierre_foro: f.fechas.preguntas_fin,
+        respuestas: f.fechas.respuestas,
+        cierre_ofertas: f.fechas.cierre,
+        adjudicacion: f.fechas.adjudicacion_estimada,
+      },
     })),
   ]
+
+  const alternarSeguir = (o: Oportunidad) => {
+    if (codigosSeguidos.has(o.codigo)) {
+      dejarDeSeguir(o.codigo)
+      return
+    }
+    seguirProyecto({
+      codigo: o.codigo,
+      casoId: o.casoId ?? null,
+      nombre: o.nombre,
+      organismo: o.organismo,
+      comuna: o.lugar,
+      region: o.region,
+      monto: o.monto,
+      codigoBip: o.codigoBip ?? null,
+      fechas: o.fechas ?? { cierre_ofertas: o.cierre },
+      etapa: o.revisada ? 'estudio' : 'radar',
+      origen: o.ficticia ? 'ejemplo' : o.casoId ? 'caso' : 'mercado',
+      ficticia: o.ficticia,
+      cobertura: o.hallazgosRaw?.length ? { bases: coberturaDesdeHallazgos(o.hallazgosRaw) } : undefined,
+    })
+  }
   const regiones = [...new Set(todas.map((o) => o.region).filter((r): r is string => !!r))].sort((a, b) => a.localeCompare(b, 'es'))
 
   const pasaFiltro = (o: Oportunidad, id: string) => {
@@ -264,11 +344,29 @@ function Oportunidades() {
 
   return (
     <>
-      <section className="encabezado">
-        <h1>Oportunidades</h1>
-        <p>
-          {mercado.obras_abiertas_total} obras abiertas hoy en Mercado Público. El agente revisa las que te interesan antes de que decidas postular.
-        </p>
+      <section className="encabezado post-encabezado">
+        <div>
+          <span className="chat-bienvenida__eyebrow mono">RADAR DE MERCADO PÚBLICO</span>
+          <h1>Explorar obras abiertas</h1>
+          <p>
+            {mercado.obras_abiertas_total} obras abiertas hoy en Mercado Público. Agrega las que te interesen a tu
+            Seguimiento o abre su expediente completo.
+          </p>
+        </div>
+        <div className="seg-acciones">
+          {perfilMOP?.estado === 'inscrito' ? (
+            <Link to="/postulacion" className="btn btn--secondary btn--sm">
+              Cruzar en vivo con MOP ({perfilMOP.rut}) →
+            </Link>
+          ) : (
+            <Link to="/perfil" className="btn btn--secondary btn--sm">
+              Configurar RUT MOP →
+            </Link>
+          )}
+          <Link to="/" className="btn btn--primary btn--sm">
+            Seguimiento ({seguidos.filter((p) => p.etapa !== 'cerrada').length})
+          </Link>
+        </div>
       </section>
 
       <section className="lectura lectura--doble vidrio">
@@ -312,11 +410,12 @@ function Oportunidades() {
         ) : (
           <table className="tabla">
             <thead>
-              <tr><th>Obra</th><th className="der">Monto estimado</th><th>Cierre</th><th title="Modelo M7: probabilidad de quedar desierta frente a la tasa histórica">Riesgo de desierta</th><th>Revisión</th></tr>
+              <tr><th>Obra</th><th className="der">Monto estimado</th><th>Cierre</th><th title="Modelo M7: probabilidad de quedar desierta frente a la tasa histórica">Riesgo de desierta</th><th>Revisión</th><th className="der">Cartera</th></tr>
             </thead>
             <tbody>
               {visibles.map((o) => {
                 const cierre = cierreRelativo(o.cierre)
+                const seguida = codigosSeguidos.has(o.codigo)
                 return (
                   <tr key={o.clave} className="fila" onClick={() => navegar(o.ruta)}>
                     <td>
@@ -346,6 +445,15 @@ function Oportunidades() {
                         </span>
                       ) : revisadasSinHallazgos.has(o.codigo) ? <span className="tenue">Sin hallazgos</span>
                         : <span className="tenue">Sin revisar</span>}
+                    </td>
+                    <td className="der" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        type="button"
+                        className={`btn-seguir${seguida ? ' btn-seguir--activo' : ''}`}
+                        onClick={() => alternarSeguir(o)}
+                      >
+                        {seguida ? 'Siguiendo ✓' : '+ Seguir'}
+                      </button>
                     </td>
                   </tr>
                 )
