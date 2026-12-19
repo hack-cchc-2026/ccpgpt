@@ -40,7 +40,32 @@ interface Corrida {
   proceso: ChildProcess
 }
 
-const SEGURO = /^[A-Za-z0-9_-]+$/
+// Identificadores de caso o cliente: sin guion inicial, así no pasan como flags a la CLI (A10-12).
+const SEGURO = /^[A-Za-z0-9][A-Za-z0-9_-]*$/
+const CLIENTES_CONECTOR = ['todos', 'claude_desktop', 'claude_code', 'vscode', 'cursor', 'codex', 'gemini_cli']
+
+/** Error del pedido HTTP (cuerpo o parámetro inválido): responde 400, no 500. */
+class ErrorEntrada extends Error {}
+
+const esTexto = (v: unknown): v is string => typeof v === 'string'
+
+/** calculo_ids y citas_adicionales se guardan como JSON en SQLite: la API los entrega como listas. */
+export function conListas(filas: Record<string, unknown>[]) {
+  return filas.map((h) => {
+    const lista = (v: unknown) => {
+      if (Array.isArray(v)) return v
+      try { const x = JSON.parse(String(v ?? '[]')); return Array.isArray(x) ? x : [] } catch { return [] }
+    }
+    return { ...h, calculo_ids: lista(h.calculo_ids), citas_adicionales: lista(h.citas_adicionales) }
+  })
+}
+
+/** Columnas de hallazgos que existen en esta base (las antiguas no tienen citas_adicionales). */
+function columnasHallazgos(db: DatabaseSync) {
+  const hay = new Set((db.prepare('PRAGMA table_info(hallazgos)').all() as { name: string }[]).map((c) => c.name))
+  return ['hallazgo_id', 'modulo', 'tipo', 'severidad', 'doc_id', 'pagina', 'cita_textual', 'explicacion',
+    'calculo_ids', 'citas_adicionales', 'candidato_id', 'estado'].filter((c) => hay.has(c)).join(', ')
+}
 const MODULOS = ['C']
 const INTERVALO_MS = 400
 
@@ -107,11 +132,8 @@ export function crearPuente(opciones: Opciones) {
         (db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as { name: string }[]).map((t) => t.name),
       )
       const hallazgos = tablas.has('hallazgos')
-        ? (db
-            .prepare(
-              `SELECT hallazgo_id, modulo, tipo, severidad, doc_id, pagina, cita_textual, explicacion, candidato_id, estado
-               FROM hallazgos WHERE caso_id = ? ORDER BY hallazgo_id`,
-            )
+        ? conListas(db
+            .prepare(`SELECT ${columnasHallazgos(db)} FROM hallazgos WHERE caso_id = ? ORDER BY hallazgo_id`)
             .all(caso) as Record<string, unknown>[])
         : []
       const candidatos = tablas.has('candidatos')
@@ -243,12 +265,9 @@ export function crearPuente(opciones: Opciones) {
             .all(desdePaso)
         : []
       const hallazgos = tablas.has('hallazgos')
-        ? db
-            .prepare(
-              `SELECT hallazgo_id, modulo, tipo, severidad, doc_id, pagina, cita_textual, explicacion, candidato_id, estado
-               FROM hallazgos ORDER BY hallazgo_id`,
-            )
-            .all()
+        ? conListas(db
+            .prepare(`SELECT ${columnasHallazgos(db)} FROM hallazgos ORDER BY hallazgo_id`)
+            .all() as Record<string, unknown>[])
         : []
       const candidatos = tablas.has('candidatos')
         ? db.prepare('SELECT candidato_id, modulo, tipo, estado, motivo FROM candidatos ORDER BY candidato_id').all()
@@ -321,7 +340,17 @@ export function crearPuente(opciones: Opciones) {
   async function leerCuerpo(req: IncomingMessage) {
     let texto = ''
     for await (const parte of req) texto += parte
-    return texto ? JSON.parse(texto) : {}
+    if (!texto) return {}
+    let cuerpo: unknown
+    try {
+      cuerpo = JSON.parse(texto)
+    } catch {
+      throw new ErrorEntrada('el cuerpo del pedido no es JSON válido')
+    }
+    if (!cuerpo || typeof cuerpo !== 'object' || Array.isArray(cuerpo)) {
+      throw new ErrorEntrada('el cuerpo del pedido debe ser un objeto JSON')
+    }
+    return cuerpo as Record<string, unknown>
   }
 
   function json(res: ServerResponse, estado: number, datos: unknown) {
@@ -362,7 +391,9 @@ export function crearPuente(opciones: Opciones) {
       // POST /api/conector/instalar | /api/conector/desinstalar {cliente}
       if (req.method === 'POST' && partes[1] === 'conector' && (partes[2] === 'instalar' || partes[2] === 'desinstalar') && partes.length === 3) {
         const { cliente } = await leerCuerpo(req)
-        if (!cliente || !SEGURO.test(cliente)) return json(res, 400, { error: 'cliente inválido' })
+        if (!esTexto(cliente) || !CLIENTES_CONECTOR.includes(cliente)) {
+          return json(res, 400, { error: `cliente inválido; usa uno de: ${CLIENTES_CONECTOR.join(', ')}` })
+        }
         try {
           return json(res, 200, await correrConectorCli([partes[2], cliente]))
         } catch (err) {
@@ -382,7 +413,13 @@ export function crearPuente(opciones: Opciones) {
 
       // GET /api/casos/:caso/docs/:archivo
       if (req.method === 'GET' && partes[1] === 'casos' && partes[3] === 'docs' && partes.length === 5) {
-        const [caso, archivo] = [partes[2], decodeURIComponent(partes[4])]
+        let archivo: string
+        try {
+          archivo = decodeURIComponent(partes[4])
+        } catch {
+          return json(res, 400, { error: 'nombre de archivo mal codificado' })
+        }
+        const caso = partes[2]
         const ubic = dirFotoCaso(caso)
         if (!ubic) return json(res, 400, { error: 'caso inválido' })
         const doc = (licitacion(caso).documentos ?? []).find((d: { archivo: string }) => d.archivo === archivo)
@@ -400,8 +437,12 @@ export function crearPuente(opciones: Opciones) {
       // POST /api/corridas {caso, modulo, cliente}
       if (req.method === 'POST' && partes[1] === 'corridas' && partes.length === 2) {
         const { caso, modulo = 'C', cliente = 'vivo' } = await leerCuerpo(req)
+        if (!esTexto(caso) || !esTexto(modulo) || !esTexto(cliente)) {
+          return json(res, 400, { error: 'caso, modulo y cliente deben ser texto' })
+        }
         const modosValidos = modosDisponibles()
-        if (!SEGURO.test(caso ?? '') || !fs.existsSync(path.join(casosDir, caso))) {
+        // Sin foto/licitacion.json la corrida fallaría al partir: se rechaza aquí (A10-12).
+        if (!SEGURO.test(caso) || !fs.existsSync(path.join(casosDir, caso, 'foto', 'licitacion.json'))) {
           const enFotos = caso && SEGURO.test(caso) && fs.existsSync(path.join(fotosDir, caso, 'licitacion.json'))
           return json(res, 400, {
             error: enFotos
@@ -440,6 +481,7 @@ export function crearPuente(opciones: Opciones) {
 
       return json(res, 404, { error: 'ruta no encontrada' })
     } catch (e) {
+      if (e instanceof ErrorEntrada || e instanceof URIError) return json(res, 400, { error: e.message })
       return json(res, 500, { error: String(e) })
     }
   }

@@ -374,3 +374,105 @@ def test_proyecto_historial_usa_el_transporte_inyectado(monkeypatch):
                post=buscador)
     s.proyecto("20064586")
     assert buscador.pedidos
+
+
+# --- Regresiones de hallazgos medios (auditoría 10×10) -------------------------------------
+@pytest.fixture
+def s_c01():
+    s = Sesion(":memory:", ocr=(None, None))
+    s.abrir("C01", "ofertante")
+    return s
+
+
+@pytest.mark.parametrize("nombre,args,palabra", [
+    ("licitacion_ver", {"seccion": "invalida"}, "Sección"),
+    ("caso_abrir", {"codigo": "C01", "modo": 123}, "modo"),
+    ("presupuesto_actualizar", {"plazo_meses": "abc"}, "plazo_meses"),
+    ("presupuesto_actualizar", {"monto_clp": 1e8, "rezago_meses": -5}, "rezago_meses"),
+    ("presupuesto_actualizar", {"monto_clp": 1e8, "plazo_meses": -5}, "plazo_meses"),
+    ("presupuesto_actualizar", {"monto_clp": 1e8, "division": "99"}, "division"),
+    ("riesgo_hibrido_evaluar", {"monto_clp": 1e8, "rezago_meses": -6, "n_iteraciones": 200}, "rezago_meses"),
+    ("riesgo_hibrido_evaluar", {"monto_clp": 1e8, "n_competidores": "muchos"}, "n_competidores"),
+    ("oferta_revisar_admisibilidad", {"oferta": {"garantia_seriedad": "bad"}}, "garantia_seriedad"),
+    ("herramienta_inventada", {}, "no existe"),
+])
+def test_argumentos_invalidos_dan_error_accionable(s_c01, nombre, args, palabra):
+    """A01-10 / A02-13 / A03-08 / A04-06 / A06-12 / A10-10: nunca «error interno» por un argumento."""
+    texto, es_error = servidor.ejecutar(s_c01, nombre, args)
+    assert es_error and palabra in texto and "error interno" not in texto
+
+
+def test_herramienta_inexistente_sin_caso_abierto():
+    """A01-10: sin caso abierto, una herramienta inventada dice que no existe."""
+    texto, es_error = servidor.ejecutar(Sesion(":memory:", ocr=(None, None)), "borrar_todo", {})
+    assert es_error and "no existe" in texto
+
+
+def test_monto_directo_con_caso_abierto_deja_calculo_id(s_c01):
+    """A03-14 / A06-12: con licitación abierta, el monto directo también es citable."""
+    p = json.loads(servidor.ejecutar(s_c01, "presupuesto_actualizar",
+                                     {"monto_clp": 500_000_000, "fecha_base": "2023-06"})[0])
+    h = json.loads(servidor.ejecutar(s_c01, "riesgo_hibrido_evaluar",
+                                     {"monto_clp": 500_000_000, "fecha_base": "2023-06", "n_iteraciones": 200})[0])
+    assert p["calculo_id"].startswith("pres-") and h["calculo_id"].startswith("hib-")
+    assert s_c01.registro.calculos("C01", [p["calculo_id"], h["calculo_id"]]).keys() == {p["calculo_id"], h["calculo_id"]}
+    sin_caso = Sesion(":memory:", ocr=(None, None))
+    assert "calculo_id" not in json.loads(servidor.ejecutar(sin_caso, "presupuesto_actualizar",
+                                                            {"monto_clp": 500_000_000})[0])
+
+
+def test_estres_con_pesos_que_no_suman_uno_y_monto_invalido():
+    """A03-08."""
+    from agente.reglas.presupuesto import prueba_estres_costos
+    a = prueba_estres_costos(500_000_000, pesos_canasta={"grupo:95": 0.6, "grupo:99": 0.6})
+    b = prueba_estres_costos(500_000_000, pesos_canasta={"grupo:95": 0.5, "grupo:99": 0.5})
+    assert a == b
+    for malo in (float("nan"), float("inf"), None, True):
+        with pytest.raises(ValueError):
+            prueba_estres_costos(malo)
+
+
+def test_triangular_degenerada_o_invertida():
+    """A04-06."""
+    from agente.reglas.riesgo_hibrido import _inv_triangular
+    assert _inv_triangular(0.5, 0.05, 0.05, 0.05) == 0.05
+    for lo, mo, hi in ((0.1, 0.05, 0.2), (0.2, 0.1, 0.0)):
+        with pytest.raises(ValueError):
+            _inv_triangular(0.5, lo, mo, hi)
+
+
+def test_instrucciones_no_piden_campos_que_la_herramienta_no_trae():
+    """A02-13."""
+    from pathlib import Path as _P
+
+    import agente.router as _router
+    assert "riesgo_ponderar" not in _P(_router.__file__).read_text(encoding="utf-8")
+    assert "supuestos_activos, en diagnostico_armar" in servidor.INSTRUCCIONES.replace("\n  ", " ")
+
+
+def test_esquemas_declaran_lo_que_lee_la_sesion():
+    """A01-07 / A10-09: oferta en diagnostico_armar; comprador y codigo en riesgo_hibrido_evaluar."""
+    props = {p["name"]: set(p["inputSchema"]["properties"]) for p in servidor.PROPIAS}
+    assert "oferta" in props["diagnostico_armar"]
+    assert {"comprador", "codigo"} <= props["riesgo_hibrido_evaluar"]
+
+
+def test_diagnostico_un_solo_monte_carlo_y_salida_completa(s_c01, monkeypatch):
+    """A01-08 / A02-11: un Monte Carlo y un hib-*, definiciones_desierta y codigo_mp de la ficha."""
+    import conector.sesion as cs
+    llamadas = []
+    original = cs.actualizar_presupuesto_caso
+    monkeypatch.setattr(cs, "actualizar_presupuesto_caso", lambda *a, **k: llamadas.append(1) or original(*a, **k))
+    import agente.reglas.riesgo_hibrido as rh
+    mc = []
+    sim = rh.evaluar_riesgo_hibrido
+    monkeypatch.setattr(rh, "evaluar_riesgo_hibrido", lambda *a, **k: mc.append(1) or sim(*a, **k))
+    texto, es_error = servidor.ejecutar(s_c01, "diagnostico_armar", {"n_iteraciones": 200})
+    d = json.loads(texto)
+    assert not es_error and len(llamadas) == 1 and len(mc) == 1
+    hib = [r[0] for r in s_c01.registro.db.execute(
+        "SELECT calculo_id FROM calculos WHERE calculo_id LIKE 'hib-%'")]
+    assert len(hib) == 1
+    assert d["definiciones_desierta"] and d["salida_condicion_1"]["ruta"]["codigo_mp"] == "9999-1-LP26"
+    texto, es_error = servidor.ejecutar(s_c01, "diagnostico_armar", {"plazo_meses": 0})
+    assert es_error and "plazo_meses" in texto

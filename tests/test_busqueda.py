@@ -230,3 +230,42 @@ def test_el_unico_post_va_al_buscador(monkeypatch):
     assert visto == {"url": red.URL_BUSCADOR, "metodo": "POST", "datos": {"pagina": 1}}
     with pytest.raises(ErrorRed, match="no permitida"):
         red.get("https://evil.example/x")
+
+
+# --- Regresiones de hallazgos medios (auditoría 10×10) -------------------------------------
+import pytest as _pytest  # noqa: E402
+
+from extractor.busqueda import armar_texto as _armar, region_de_comuna as _region  # noqa: E402
+
+
+@_pytest.mark.parametrize("plural,singular", [("puentes", "puente"), ("calles", "calle"), ("postes", "poste"),
+                                              ("cables", "cable"), ("bases", "base"), ("sedes", "sede"),
+                                              ("hospitales", "hospital"), ("redes", "red")])
+def test_plural_en_es_no_corrompe_el_singular(plural, singular):
+    """A08-05."""
+    terminos = _armar([plural])[1]
+    assert singular in terminos and all(len(t) >= len(singular) - 1 for t in terminos)
+    assert "puent" not in terminos and "call" not in terminos
+
+
+def test_comunas_con_apostrofo_o_guion():
+    """A08-07."""
+    assert _region("Llay Llay") == _region("Llay-Llay") is not None
+    assert _region("O’Higgins") == _region("O'Higgins")
+
+
+def test_licitacion_sin_monto_no_se_cuenta_dos_veces():
+    """A08-06: la misma licitación vista en dos consultas aparece una vez en el aviso."""
+    import re as _re
+    from pathlib import Path as _P
+
+    from extractor import busqueda, red
+    h = (_P(__file__).parent / "fixtures" / "mercadopublico" / "buscador_3.html").read_text()
+    h = _re.sub(r"24\.000\.000", "No publicado", h)
+    h = _re.sub(r"(encontrando[\s\S]{0,60}?)\b3\b", r"\g<1>500", h, count=1)
+    h = h.replace("MUNICIPALIDAD CASTRO", "MUNICIPALIDAD CASTRO ANCUD")
+    r = busqueda.buscar(comunas=["Castro", "Ancud"], monto_min_clp=1_000_000,
+                        obtener=lambda f: red.Respuesta(red.URL_BUSCADOR, red.URL_BUSCADOR, 200, h.encode(), 1))
+    aviso = next(a for a in r["avisos"] if "sin monto publicado" in a)
+    codigos = _re.findall(r"\d+-\d+-[A-Z0-9]+ \(", aviso)
+    assert len(codigos) == len(set(codigos)) and "Al menos 1 " in aviso

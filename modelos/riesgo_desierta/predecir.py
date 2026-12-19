@@ -57,7 +57,10 @@ def probabilidad(x: dict) -> tuple[float, dict]:
         z[k] = (z[k] - v["media"]) / v["desv"]
     contrib = {k: coef[k] * z[k] for k in coef if k != "const"}
     logit = coef["const"] + sum(contrib.values())
-    return 1.0 / (1.0 + math.exp(-logit)), contrib
+    if not math.isfinite(logit):
+        raise ValueError("El logit calculado no es finito; revisa las variables de entrada.")
+    logit_acotado = max(-30.0, min(30.0, logit))
+    return 1.0 / (1.0 + math.exp(-logit_acotado)), contrib
 
 
 def unidad_de(codigo: str) -> str:
@@ -65,7 +68,7 @@ def unidad_de(codigo: str) -> str:
     return codigo.strip().split("-")[0]
 
 
-def predecir_riesgo(codigo: str, monto: float | None, moneda: str = "CLP",
+def predecir_riesgo(codigo: str, monto: float | None, moneda: str | None = "CLP",
                     institucion: str = "Otra") -> ResultadoRiesgo:
     """Calcula la probabilidad de desierta para una licitación.
 
@@ -76,6 +79,13 @@ def predecir_riesgo(codigo: str, monto: float | None, moneda: str = "CLP",
     """
     if institucion not in INSTITUCIONES:
         raise ValueError(f"institucion debe ser una de {sorted(INSTITUCIONES)}")
+    if monto is not None:
+        if isinstance(monto, bool) or not isinstance(monto, (int, float)):
+            raise ValueError("monto debe ser numérico o None.")
+        if not math.isfinite(monto):
+            raise ValueError("monto debe ser un número finito.")
+        if monto < 0:
+            raise ValueError("monto no puede ser negativo.")
     m = _modelo()
     A, P0 = m["historial"]["A"], m["historial"]["P0"]
 
@@ -85,14 +95,15 @@ def predecir_riesgo(codigo: str, monto: float | None, moneda: str = "CLP",
         "hist_tasa_unidad": (des + A * P0) / (n + A),
         "log_hist_n": math.log(n + 1),
     }
-    otra_moneda = moneda.upper() != "CLP"
-    if otra_moneda or not monto or monto <= 0:
+    moneda_norm = (moneda or "CLP").strip().upper() or "CLP"
+    otra_moneda = moneda_norm != "CLP"
+    if otra_moneda or monto is None or monto == 0:
         x["log10_monto_clp"] = m["imputacion_log10_monto_otra_moneda"]
     else:
         x["log10_monto_clp"] = math.log10(monto)
     x["institucion_SERVIU"] = 1.0 if institucion == "SERVIU" else 0.0
     x["tramo_monto_Otra moneda"] = 1.0 if otra_moneda else 0.0
-    x["tramo_monto_<5"] = 1.0 if (not otra_moneda and monto and 0 < monto <= 5_000_000) else 0.0
+    x["tramo_monto_<5"] = 1.0 if (not otra_moneda and monto is not None and 0 < monto <= 5_000_000) else 0.0
     p, contrib = probabilidad(x)
     veces = p / P0
     nivel = "alto" if veces >= 2 else "medio" if veces >= 1.2 else "bajo"

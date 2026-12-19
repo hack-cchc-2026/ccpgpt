@@ -1,6 +1,5 @@
 """Mide el intérprete de prompts: casos escritos a mano + miles generados. python -m evals.medir_bip [n]"""
 import random
-import sys
 
 from bip import bip_tool as b
 from tests.casos_bip import CASOS
@@ -57,8 +56,22 @@ def generados(n):
             print("    ", m)
 
 
-def main():
-    n = int(sys.argv[1]) if len(sys.argv) > 1 else 0
+def _args(argv=None):
+    import argparse
+
+    def no_negativo(v):
+        n = int(v)
+        if n < 0:
+            raise argparse.ArgumentTypeError("n debe ser 0 o más")
+        return n
+    p = argparse.ArgumentParser(prog="python -m evals.medir_bip", description=__doc__)
+    p.add_argument("n", nargs="?", type=no_negativo, default=0,
+                   help="cuántos prompts generados medir además de los escritos a mano (0: ninguno)")
+    return p.parse_args(argv)
+
+
+def main(argv=None):
+    n = _args(argv).n
     cuenta = {}
     for p, esp in CASOS:
         r = b.rastrear(p, mercado_publico=False)

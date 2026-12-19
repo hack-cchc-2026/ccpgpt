@@ -283,7 +283,7 @@ def test_plan_busqueda_abierta_parte_por_buscar_con_filtros():
     assert primero["argumentos"]["categoria"] == "obras"
     assert "pavimentacion" in primero["argumentos"]["palabras"]
     hist = next(p for p in plan["pasos"] if p["herramienta"] == "proyecto_historial")
-    assert "elegida" in hist["argumentos"]["consulta"]
+    assert hist["argumentos"]["consulta"] is None and "consulta" in hist["completar"]
     plan = plan_ejecucion(clasificar_rapido("Quiero postular a una licitación de jardín infantil de JUNJI publicada"))
     assert plan["pasos"][0]["argumentos"]["comprador"] == "junji"
 

@@ -14,6 +14,8 @@ from agente.verificacion.citas import _norm, cita_en_texto, verificar_cita
 from agente.verificacion.numeros import huerfanos
 
 MAX_CITAS_ADICIONALES = 3
+MODULOS = {"A", "B", "C"}
+SEVERIDADES = {"alta", "media", "baja"}
 AVISO_OCR = ("Página escaneada: el texto se reconoció por OCR y puede tener errores, sobre todo "
              "en cifras. Cítala tal cual, y si un hallazgo depende de una cifra de esta página, "
              "dilo en la explicación para que la persona revisora la confirme en el PDF.")
@@ -60,6 +62,10 @@ class Herramientas:
         return n
 
     def _docs_buscar(self, e: dict) -> str:
+        if not isinstance(e["consulta"], str) or not e["consulta"].strip():
+            raise ErrorHerramienta("consulta debe ser un texto con las palabras a buscar.")
+        if e["doc_id"] is not None and not isinstance(e["doc_id"], str):
+            raise ErrorHerramienta("doc_id debe ser texto o null.")
         if e["doc_id"]:
             self._doc_valido(e["doc_id"])
         limite = e["max_resultados"]
@@ -201,6 +207,9 @@ class Herramientas:
                         "discrepancias": lic.get("discrepancias", []),
                         "ficha_tal_cual": lic.get("campos_ficha", [])},
         }
+        if e["seccion"] != "todo" and e["seccion"] not in secciones:
+            raise ErrorHerramienta(f"Sección «{e['seccion']}» no existe. Usa una de: todo, "
+                                   f"{', '.join(secciones)}.")
         pedidas = list(secciones) if e["seccion"] == "todo" else [e["seccion"]]
         salida = {**base, **{s: secciones[s] for s in pedidas}}
         if lic.get("discrepancias"):
@@ -235,7 +244,37 @@ class Herramientas:
         self.registro.intento(self.caso_id, "hallazgo_registrar", "rechazado", motivo, entrada)
         raise ErrorHerramienta(mensaje)
 
+    def _entrada_hallazgo_invalida(self, e: dict) -> str | None:
+        """Tipos y dominios de los campos, antes de tocar el índice o la base."""
+        for campo in ("modulo", "tipo", "severidad", "doc_id", "cita_textual", "explicacion"):
+            if not isinstance(e[campo], str):
+                return f"{campo} debe ser texto."
+        if e["modulo"].upper() not in MODULOS:
+            return f"modulo debe ser uno de {', '.join(sorted(MODULOS))}."
+        if e["severidad"].lower() not in SEVERIDADES:
+            return f"severidad debe ser una de {', '.join(sorted(SEVERIDADES))}."
+        if not e["explicacion"].strip():
+            return "Falta la explicación: di en 2 o 3 oraciones por qué es un problema."
+        if e["candidato_id"] is not None and not isinstance(e["candidato_id"], str):
+            return "candidato_id debe ser texto o null."
+        if not isinstance(e["calculo_ids"], list) or not all(isinstance(c, str) for c in e["calculo_ids"]):
+            return "calculo_ids debe ser una lista de textos (puede ir vacía)."
+        adicionales = e.get("citas_adicionales") or []
+        if not isinstance(adicionales, list):
+            return "citas_adicionales debe ser una lista."
+        for i, c in enumerate([e, *adicionales]):
+            cual = "Cita principal" if i == 0 else f"Cita adicional {i}"
+            if not isinstance(c, dict) or not all(k in c for k in ("doc_id", "pagina", "cita_textual")):
+                return f"{cual}: debe traer doc_id, pagina y cita_textual."
+            if not isinstance(c["doc_id"], str) or not isinstance(c["cita_textual"], str):
+                return f"{cual}: doc_id y cita_textual deben ser texto."
+            if isinstance(c["pagina"], bool) or not isinstance(c["pagina"], int) or c["pagina"] < 1:
+                return f"{cual}: pagina debe ser un entero desde 1."
+        return None
+
     def _hallazgo_registrar(self, e: dict) -> str:
+        if (motivo := self._entrada_hallazgo_invalida(e)) is not None:
+            self._rechazar(e, "previo:entrada", motivo)
         h = {**e, "modulo": e["modulo"].upper(), "tipo": e["tipo"].lower(),
              "severidad": e["severidad"].lower()}
         if h["tipo"] not in TIPOS_HALLAZGO:
@@ -255,11 +294,14 @@ class Herramientas:
         citas = [{"doc_id": h["doc_id"], "pagina": h["pagina"],
                   "cita_textual": h["cita_textual"]}, *({**c} for c in adicionales)]
         for i, c in enumerate(citas):
+            cual = 'Cita principal' if i == 0 else f'Cita adicional {i}'
             try:
                 c["_n"] = self._doc_valido(c["doc_id"])
             except ErrorHerramienta as err:
-                self._rechazar(e, "previo:documento",
-                               f"{'Cita principal' if i == 0 else f'Cita adicional {i}'}: {err}")
+                self._rechazar(e, "previo:documento", f"{cual}: {err}")
+            if c["pagina"] > c["_n"]:
+                self._rechazar(e, "previo:pagina", f"{cual}: {c['doc_id']} tiene {c['_n']} páginas; "
+                               f"no existe la página {c['pagina']}.")
         if len({(c["doc_id"], _norm(c["cita_textual"])) for c in citas}) < len(citas):
             self._rechazar(e, "previo:citas", "Hay citas repetidas: cada cita adicional debe "
                            "aportar otro texto.")
@@ -314,13 +356,15 @@ class Herramientas:
         return _json(salida)
 
     def _candidato_descartar(self, e: dict) -> str:
+        if not isinstance(e["candidato_id"], str):
+            raise ErrorHerramienta("candidato_id debe ser texto.")
         c = self.registro.candidato(self.caso_id, e["candidato_id"])
         if c is None:
             raise ErrorHerramienta(f"No existe el candidato {e['candidato_id']}.")
         if c["estado"] != "abierto":
             raise ErrorHerramienta(f"El candidato {e['candidato_id']} ya está cerrado "
                                    f"({c['estado']}).")
-        if len(e["motivo"].strip()) < 10:
+        if not isinstance(e["motivo"], str) or len(e["motivo"].strip()) < 10:
             raise ErrorHerramienta("Explica el motivo del descarte en una o dos oraciones.")
         self.registro.cerrar_candidato(self.caso_id, e["candidato_id"], "descartado", e["motivo"])
         return _json({"candidato_id": e["candidato_id"], "estado": "descartado"})

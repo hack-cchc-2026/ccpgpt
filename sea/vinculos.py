@@ -11,7 +11,7 @@ from sea import almacen
 from sea.red import ErrorSeia
 
 PROBABLE, POSIBLE = 0.85, 0.6
-_BIP_RE = re.compile(r"(\d{8})(?:-[\dkK])?")
+_BIP_RE = re.compile(r"(\d{6,8})(?:-[\dkK])?")    # el BIP tiene códigos de 6, 7 y 8 dígitos
 _log = logging.getLogger(__name__)
 
 
@@ -43,7 +43,7 @@ def _leer(dir_) -> dict:
 def vincular(codigo_bip: str, ide: str, dir_: Path | None = None):
     codigo = _normalizar_bip(codigo_bip)
     if not codigo:
-        raise ErrorSeia(f"«{codigo_bip}» no es un código BIP (8 dígitos).")
+        raise ErrorSeia(f"«{codigo_bip}» no es un código BIP (6 a 8 dígitos, con o sin dígito verificador).")
     v = _leer(dir_)
     existentes = v.get(codigo, [])
     if not isinstance(existentes, list):

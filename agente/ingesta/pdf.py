@@ -1,7 +1,8 @@
 """PDF a texto por página con PyMuPDF. Las páginas escaneadas pasan por OCR local si hay motor.
 
 Cada página dice cómo se leyó: lectura="texto" (capa de texto del PDF), "ocr" (reconocida
-de la imagen) o "sin_texto" (escaneada y sin motor de OCR: requiere_ocr=True).
+de la imagen), "en_blanco" (sin texto ni imágenes) o "sin_texto" (escaneada y sin motor de
+OCR: requiere_ocr=True).
 """
 import hashlib
 from pathlib import Path
@@ -29,7 +30,9 @@ def paginas_pdf(ruta: Path, ocr=None, cache: CacheOCR | None = None) -> list[dic
         for i, pag in enumerate(doc, start=1):
             texto = pag.get_text("text")
             lectura = "texto"
-            if necesita_ocr(pag, texto) or not texto.strip():
+            if not texto.strip() and not pag.get_images():
+                lectura = "en_blanco"            # página sin texto ni imágenes: nada que leer
+            elif necesita_ocr(pag, texto) or not texto.strip():
                 if reconocer:
                     if i not in previos:
                         try:

@@ -231,3 +231,17 @@ def test_codex_no_duplica_bloque_con_comentario_y_rechaza_toml_invalido(tmp_path
     with pytest.raises(ValueError):
         instalar("codex", home=tmp_path, plataforma="darwin", raiz=Path("/tmp/r"), python_bin=Path("/tmp/p"))
     assert p.read_text() == "[roto\n"
+
+
+def test_configuracion_danada_no_pisa_el_respaldo(tmp_path):
+    """A10-07: si el archivo no se puede leer, el .bak bueno queda intacto."""
+    cfg = tmp_path / ".claude.json"
+    cfg.write_text('{"mcpServers": {}}', encoding="utf-8")
+    instalar("claude_code", home=tmp_path, plataforma="darwin", raiz=Path("/tmp/r"), python_bin=Path("/tmp/p"))
+    instalar("claude_code", home=tmp_path, plataforma="darwin", raiz=Path("/tmp/r"), python_bin=Path("/tmp/p"))
+    bak = tmp_path / ".claude.json.bak"
+    bueno = bak.read_text(encoding="utf-8")
+    cfg.write_text("{roto", encoding="utf-8")
+    with pytest.raises(ValueError):
+        instalar("claude_code", home=tmp_path, plataforma="darwin", raiz=Path("/tmp/r"), python_bin=Path("/tmp/p"))
+    assert bak.read_text(encoding="utf-8") == bueno

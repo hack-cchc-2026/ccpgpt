@@ -113,7 +113,11 @@ _PALABRAS_VACIAS_CONSULTA = {
     "hola", "ayuda", "ayudame", "revisa", "revisar", "revisame", "analiza", "analizar",
     "ver", "dime", "quiero", "saber", "sobre", "una", "un", "el", "la", "los", "las",
     "de", "del", "en", "con", "por", "para", "esto", "eso", "proyecto", "obra", "licitacion",
+    "ofertar", "postular", "participar", "estudiar", "cotizar", "conviene", "puedo", "podemos",
 }
+# Solo nombrar al mandante («una obra del MOP») no identifica una obra: se pide aclaración.
+_SOLO_ORGANISMO = {"mop", "serviu", "minvu", "junji", "gore", "municipalidad", "municipio",
+                   "municipal", "vialidad", "dop", "doh", "dap", "secplan", "gobierno", "regional"}
 
 _SYSTEM_ROUTER = """Eres el enrutador de entrada de ccpgpt, copiloto para constructoras privadas
 que evalúan y preparan ofertas a licitaciones de obras públicas en Chile.
@@ -160,7 +164,7 @@ def _detectar_institucion(texto_norm: str) -> str | None:
         return "SERVIU"
     if re.search(r"\bminvu\b", texto_norm):
         return "MINVU Subsecretaría"
-    if re.search(r"\b(municipalidad|municipio|gore|gobierno regional|junji|secplan)\b", texto_norm):
+    if re.search(r"\b(municipalidad|municipio|municipal(?:es)?|gore|gobierno regional|junji|secplan)\b", texto_norm):
         return "Otra"
     return None
 
@@ -210,6 +214,8 @@ def _extraer_consulta_limpia(texto: str, codigo_mp: str | None, codigo_bip: str 
         limpio = re.sub(re.escape(codigo_bip), "", limpio, flags=re.IGNORECASE)
     palabras = [w for w in re.findall(r"[A-Za-zÁÉÍÓÚáéíóúÑñ0-9]+", limpio)
                 if _norm(w) not in _PALABRAS_VACIAS_CONSULTA and len(w) >= 3]
+    if all(_norm(w) in _SOLO_ORGANISMO for w in palabras):
+        return None
     return " ".join(palabras) if palabras else None
 
 
@@ -231,15 +237,19 @@ def _detectar_busqueda(texto_norm: str, institucion_txt: str) -> tuple[str | Non
 
 def clasificar_rapido(prompt: str, aclaraciones: list[str] | None = None) -> DecisionRuta:
     """Clasificador determinista sin LLM (0 ms): extrae códigos, modo, condición y fuentes."""
-    partes = [prompt.strip(), *(a.strip() for a in (aclaraciones or []) if a and a.strip())]
+    if isinstance(aclaraciones, str):        # una sola aclaración como texto, no letra por letra
+        aclaraciones = [aclaraciones]
+    aclaraciones = [a for a in (aclaraciones or []) if isinstance(a, str)]
+    partes = [(prompt if isinstance(prompt, str) else "").strip(),
+              *(a.strip() for a in aclaraciones if a and a.strip())]
     # RUT, correos y teléfonos se tapan antes de extraer nada: no llegan a argumentos de
     # herramientas (antes un RUT salía como código BIP y consulta de proyecto_historial).
     combinado = tapar_contactos(" | ".join(p for p in partes if p))
     norm = _norm(combinado)
     n_aclaraciones = len([a for a in (aclaraciones or []) if a and a.strip()])
 
-    m_mp = _RE_CODIGO_MP.search(combinado)
-    codigo_mp = m_mp.group(1).upper() if m_mp else None
+    codigos_mp = list(dict.fromkeys(c.upper() for c in _RE_CODIGO_MP.findall(combinado)))
+    codigo_mp = codigos_mp[0] if codigos_mp else None
 
     m_bip = _RE_CODIGO_BIP_EXPLICITO.search(combinado)
     if not m_bip and not codigo_mp:
@@ -347,6 +357,7 @@ def clasificar_rapido(prompt: str, aclaraciones: list[str] | None = None) -> Dec
         zona=zona,
         modo=modo,
         codigo_mp=codigo_mp,
+        codigos_mp=codigos_mp if len(codigos_mp) > 1 else None,
         codigo_bip=codigo_bip,
         consulta_proyecto=consulta,
         dato_solicitado=dato_esp if condicion == "condicion_2_dato_especifico" else None,
@@ -479,7 +490,7 @@ def puertos_condicion_1_pendientes() -> dict[str, ModuloDesconectado]:
         ),
         "matriz_riesgo": ModuloDesconectado(
             estado="pendiente_integracion",
-            nota="Matriz de riesgo (riesgo_ponderar) desconectada (en desarrollo paralelo).",
+            nota="Matriz de riesgo (riesgo_hibrido_evaluar) desconectada (en desarrollo paralelo).",
         ),
     }
 
@@ -541,10 +552,15 @@ NOTA_CIFRAS_CONDICION_1 = (
 )
 
 
-def _paso(herramienta: str, motivo: str, argumentos: dict | None = None, si: str | None = None) -> dict:
+def _paso(herramienta: str, motivo: str, argumentos: dict | None = None, si: str | None = None,
+          completar: dict | None = None) -> dict:
+    """Un paso del plan. Lo que aún no se conoce va en null y se explica en «completar»: los
+    argumentos nunca llevan textos de relleno («<monto en pesos>») que rompan el esquema."""
     paso = {"herramienta": herramienta, "argumentos": argumentos or {}, "motivo": motivo}
     if si:
         paso["si"] = si
+    if completar:
+        paso["completar"] = completar
     return paso
 
 
@@ -555,22 +571,30 @@ def _paso_admisibilidad() -> dict:
                  {"oferta": None})
 
 
-def _pasos_caso(ruta: DecisionRuta, codigo: str) -> list[dict]:
-    """Revisión integral para constructora: F0/F2, calidad de datos, historia, riesgo y Output 1."""
+_COMPLETAR_CODIGO = {"codigo": "código de la licitación elegida en licitaciones_buscar"}
+
+
+def _pasos_caso(ruta: DecisionRuta, codigo: str | None) -> list[dict]:
+    """Revisión integral para constructora: F0/F2, calidad de datos, historia, riesgo y Output 1.
+    Con ``codigo=None`` (aún no elegida) los pasos lo piden en «completar»."""
+    completar = None if codigo else _COMPLETAR_CODIGO
     return [
         _paso("licitacion_descargar", "Congelar la ficha pública y OCDS de la licitación.",
-              {"codigo": codigo}),
+              {"codigo": codigo}, completar=completar),
         _paso("caso_abrir", "Indexar documentos (F0), correr reglas (F2) y abrir la revisión como ofertante.",
-              {"codigo": codigo, "modo": MODO_DEFECTO}),
+              {"codigo": codigo, "modo": MODO_DEFECTO}, completar=completar),
         _paso("dato_validar", "Auditar montos, IVA, fechas y discrepancias antes de calcular.",
               {"campo": "todo"}),
         _paso("proyecto_historial",
               "Reconstruir la historia del proyecto (BIP, otros llamados en MP y SEIA).",
-              {"consulta": ruta.codigo_bip or "<codigo_bip de la ficha o nombre de la licitación>"},
-              si="el BIP está instalado (si responde que falta, sigue sin historia y dilo)"),
+              {"consulta": ruta.codigo_bip},
+              si="el BIP está instalado (si responde que falta, sigue sin historia y dilo)",
+              completar=None if ruta.codigo_bip else {
+                  "consulta": "null usa el código BIP o el nombre de la licitación abierta"}),
         _paso("seia_expediente", "Hitos de la evaluación ambiental.",
-              {"expediente": "<número del expediente>"},
-              si="proyecto_historial trae un expediente SEIA guardado"),
+              {"expediente": None},
+              si="proyecto_historial trae un expediente SEIA guardado",
+              completar={"expediente": "número de expediente que trae proyecto_historial"}),
         _paso("presupuesto_actualizar",
               "Traer el presupuesto al presente con INE IPMIC (por partida si hay itemizado).", {}),
         _paso("riesgo_hibrido_evaluar",
@@ -586,9 +610,17 @@ def _pasos_caso(ruta: DecisionRuta, codigo: str) -> list[dict]:
     ]
 
 
+def _palabras_busqueda(consulta: str | None) -> list[str]:
+    return [w for w in (consulta or "").split() if len(w) >= 3][:6]
+
+
 def plan_ejecucion(ruta: DecisionRuta) -> dict:
     """Traduce la `DecisionRuta` en pasos concretos (con argumentos) para el conector MCP."""
     base = {"ruta": ruta.model_dump(mode="json")}
+    if ruta.codigos_mp and len(ruta.codigos_mp) > 1:
+        base["aviso"] = (f"El pedido nombra {len(ruta.codigos_mp)} licitaciones "
+                         f"({', '.join(ruta.codigos_mp)}); el plan revisa {ruta.codigo_mp}. Repite los "
+                         "pasos con cada código para compararlas.")
     if ruta.necesita_aclaracion:
         return {
             **base,
@@ -617,6 +649,19 @@ def plan_ejecucion(ruta: DecisionRuta) -> dict:
         elif ruta.codigo_bip or ruta.consulta_proyecto:
             pasos = [_paso("proyecto_historial", "Consultar dato puntual del proyecto en BIP/MP.",
                            {"consulta": ruta.codigo_bip or ruta.consulta_proyecto})]
+        if not pasos:
+            # Sin identificador y sin más aclaraciones: se muestran los casos ya descargados
+            # en vez de un plan vacío.
+            return {
+                **base,
+                "accion": "sin_identificador",
+                "pasos": [_paso("casos_listar", "Mostrar las licitaciones ya descargadas para que "
+                                "el usuario elija una.")],
+                "modulos_conectados": [],
+                "modulos_desconectados": [],
+                "nota": ("No se identificó licitación, código BIP ni obra tras las aclaraciones: "
+                         "muestra los casos disponibles o pide el código directamente."),
+            }
         return {
             **base,
             "accion": "output_2_fast_path",
@@ -632,12 +677,22 @@ def plan_ejecucion(ruta: DecisionRuta) -> dict:
     if not ruta.codigo_mp and not ruta.buscar_licitacion and (
             ruta.motivo.startswith(MOTIVO_SIMULACION_DIRECTA)
             or (ruta.monto_clp is not None and not ruta.consulta_proyecto and not ruta.codigo_bip)):
-        if ruta.monto_clp is not None:
-            monto = ruta.monto_clp
-        elif ruta.monto_uf is not None:
-            monto = f"<{ruta.monto_uf:g} UF × valor UF del día (mercado_consultar), en pesos>"
-        else:
-            monto = "<monto en pesos>"
+        if ruta.monto_clp is None and ruta.monto_uf is None:
+            # Sin monto no hay simulación: se pide, en vez de mandar un texto donde va un número.
+            return {
+                **base,
+                "accion": "preguntar_usuario",
+                "pregunta": ("¿Cuál es el presupuesto estimado de la obra (en pesos o UF)? Con eso "
+                             "simulo presupuesto al presente, margen y riesgo."),
+                "pasos": [],
+                "modulos_conectados": [],
+                "modulos_desconectados": [],
+            }
+        monto = ruta.monto_clp
+        completar_monto = None
+        if monto is None:
+            completar_monto = {"monto_clp": f"{ruta.monto_uf:g} UF × valor de la UF del día que trae "
+                                            "mercado_consultar (macro), en pesos"}
         pasos = []
         if ruta.codigo_bip:
             pasos.append(_paso("proyecto_historial", "Antecedentes del proyecto en el BIP.",
@@ -647,16 +702,20 @@ def plan_ejecucion(ruta: DecisionRuta) -> dict:
                   "Traer el presupuesto al presente con INE IPMIC, sensibilidad por rezago y estrés.",
                   {"monto_clp": monto, "fecha_base": None, "division": None},
                   si=("pon en fecha_base el mes de los precios si el usuario lo dio (AAAA-MM); con "
-                      "null se supone un rezago de 12 meses y la respuesta lo marca como supuesto")),
+                      "null se supone un rezago de 12 meses y la respuesta lo marca como supuesto"),
+                  completar=completar_monto),
             _paso("riesgo_hibrido_evaluar",
                   "Semáforo de desierta, Monte Carlo de margen, valor esperado y matriz de riesgo.",
                   {"monto_clp": monto, "fecha_base": None,
-                   "institucion": ruta.institucion, "division": None}),
-            _paso("mercado_consultar", "Comparar con obras parecidas adjudicadas hace poco (usa red).",
-                  {"comprador": ruta.comprador, "region": ruta.region},
-                  si=("el monto viene en UF (trae la UF del día para convertirlo) o "
-                      if ruta.monto_uf is not None else "") + "la constructora quiere comparar con el mercado"),
+                   "institucion": ruta.institucion, "division": None},
+                  completar=completar_monto),
         ]
+        mercado = _paso("mercado_consultar", "Comparar con obras parecidas adjudicadas hace poco (usa red).",
+                        {"comprador": ruta.comprador, "region": ruta.region},
+                        si=None if ruta.monto_uf is not None and monto is None
+                        else "la constructora quiere comparar con el mercado")
+        # Con monto en UF, mercado_consultar va primero: trae la UF del día para convertirlo.
+        pasos = [mercado, *pasos] if monto is None else [*pasos, mercado]
         return {
             **base,
             "accion": "output_1_simulacion_ofertante",
@@ -664,8 +723,9 @@ def plan_ejecucion(ruta: DecisionRuta) -> dict:
             "pasos": pasos,
             "modulos_conectados": MODULOS_CONDICION_1,
             "modulos_desconectados": [],
-            "nota": ("Simulación directa para constructora: sin licitación abierta (los cálculos "
-                     "con monto directo no dejan calculo_id). " + NOTA_CIFRAS_CONDICION_1),
+            "nota": ("Simulación directa para constructora: los cálculos con monto directo dejan "
+                     "calculo_id solo si hay una licitación abierta; si no, cita las cifras tal "
+                     "como las devuelve la herramienta. " + NOTA_CIFRAS_CONDICION_1),
         }
 
     # Condición 1 con licitación: primero la licitación, después la historia y el riesgo
@@ -680,20 +740,18 @@ def plan_ejecucion(ruta: DecisionRuta) -> dict:
                        "marca sin el término en el nombre si no son lo pedido; muestra la lista y "
                        "elige con el usuario (o la primera pertinente si pidió cualquiera).",
                        {k: v for k, v in busqueda.items() if v is not None})]
-        caso = _pasos_caso(ruta, "<código de la licitación elegida>")
-        for p in caso:
-            if p["herramienta"] == "proyecto_historial" and not ruta.codigo_bip:
-                p["argumentos"] = {"consulta": "<codigo_bip o nombre de la licitación elegida>"}
-        pasos += caso
+        pasos += _pasos_caso(ruta, None)
     else:
         pasos = [
             _paso("proyecto_historial", "Reconstruir línea de tiempo BIP + licitaciones MP + SEIA.",
                   {"consulta": ruta.codigo_bip or ruta.consulta_proyecto}),
             _paso("licitaciones_buscar", "Encontrar la licitación vigente o la última del proyecto.",
-                  {"palabras": ["<nombre de la obra y sinónimos>"], "estado": "todas"},
-                  si="proyecto_historial no trae el código de la licitación que interesa"),
+                  {"palabras": _palabras_busqueda(ruta.consulta_proyecto), "estado": "todas"},
+                  si="proyecto_historial no trae el código de la licitación que interesa",
+                  completar={"palabras": "nombre de la obra y sinónimos (ajusta con lo que trae "
+                                         "proyecto_historial)"}),
         ]
-        pasos += [p for p in _pasos_caso(ruta, "<código de la licitación elegida>")
+        pasos += [p for p in _pasos_caso(ruta, None)
                   if p["herramienta"] != "proyecto_historial"]
 
     return {

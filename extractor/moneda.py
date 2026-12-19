@@ -5,6 +5,7 @@ Nunca importa librerías de red directamente: toda consulta pasa por `obtener`
 permite pruebas 100% deterministas sin conexión.
 """
 import json
+import math
 import re
 
 from extractor.red import ErrorRed, get
@@ -29,13 +30,16 @@ def _parsear_serie_uf(cuerpo: bytes) -> dict | None:
         return None
     if not isinstance(datos, dict):
         return None
-    serie = datos.get("serie") or []
-    if not serie or not isinstance(serie, list):
+    serie = datos.get("serie")
+    if not isinstance(serie, list) or not serie:
         return None
-    primero = serie[0] or {}
+    primero = serie[0]
+    if not isinstance(primero, dict):
+        return None
     valor = primero.get("valor")
     fecha = primero.get("fecha")
-    if not isinstance(valor, (int, float)) or valor <= 0:
+    if (isinstance(valor, bool) or not isinstance(valor, (int, float))
+            or not math.isfinite(valor) or valor <= 0):
         return None
     fecha_iso = str(fecha)[:10] if fecha else None
     return {

@@ -135,7 +135,45 @@ def test_adjuntar_registra_con_hash_y_no_duplica(fotos):
     with pytest.raises(ValueError, match=".csv"):
         adjuntar("6-36-LP26", txt, "itemizado", fotos)
     # Volver a extraer no borra lo que registró una persona.
-    assert _extraer("6-36-LP26", fotos)["documentos"] == [doc]
+    reextraida = _extraer("6-36-LP26", fotos)
+    assert reextraida["documentos"] == [doc]
+    # A08-03: con documentos registrados ya no se dice que «no están en la foto».
+    assert reextraida["adjuntos"]["motivo"] is None
+    lic = json.loads((fotos / "6-36-LP26" / "licitacion.json").read_text())
+    assert lic["adjuntos"]["motivo"] is None and lic["adjuntos"]["registrados"] == 1
+
+
+def test_cli_extraer_json_deja_solo_json_en_stdout(fotos, monkeypatch, capsys):
+    """A08-14."""
+    from extractor import __main__ as cli
+    from extractor import foto as foto_mod
+    real = foto_mod.extraer
+    monkeypatch.setattr(cli, "extraer", lambda c, d: real(c, d, obtener=falso_get, hoy=HOY))
+    assert cli.main(["extraer", "6-36-LP26", "--dir", str(fotos), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["con_foto"] == 1
+
+
+def test_cli_adjuntar_archivo_inexistente_sale_limpio(fotos, capsys):
+    """A08-14: un archivo que no existe da código 1 y un mensaje, no un traceback."""
+    from extractor import __main__ as cli
+    assert cli.main(["adjuntar", "6-36-LP26", str(fotos / "no_existe.pdf"), "--tipo", "otro", "--dir", str(fotos)]) == 1
+    assert "No se pudo adjuntar" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("valor,codigo", [("U.F.", "CLF"), ("U.T.M.", "UTM"), ("€", "EUR"),
+                                          ("Unidad de Fomento", "CLF"), ("$", "CLP")])
+def test_codigo_moneda_con_siglas_y_simbolos(valor, codigo):
+    """A08-09."""
+    from extractor.normalizar import codigo_moneda
+    assert codigo_moneda(valor) == codigo
+
+
+@pytest.mark.parametrize("cuerpo", [b'{"serie": [null]}', b'{"serie": [{"valor": true, "fecha": "2026-12-19"}]}',
+                                    b'{"serie": [{"valor": NaN, "fecha": "2026-12-19"}]}', b'{"serie": "x"}'])
+def test_serie_uf_malformada_se_rechaza(cuerpo):
+    """A08-08."""
+    from extractor.moneda import _parsear_serie_uf
+    assert _parsear_serie_uf(cuerpo) is None
 
 
 def test_de_codigo_a_lo_que_lee_el_llm(fotos):

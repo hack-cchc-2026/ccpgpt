@@ -91,6 +91,7 @@ class Pesos:
 
 _COD = r"\d{8}|\d{2}\.\d{3}\.\d{3}"
 _CON_CONTEXTO = re.compile(r"\b(?:B\.?I\.?P|IDI|C[OÓ]D(?:IGO)?S?)\b[^0-9\n]{0,30}(%s)(?!\d)" % _COD, re.I)
+_CORTO_CON_CONTEXTO = re.compile(r"\b(?:B\.?I\.?P|IDI)\b[^0-9\n]{0,15}(\d{6,7})(?:\s?-\s?[\dkK])?(?![\d-])", re.I)
 _SUELTO = re.compile(r"(?<![\d.\-])(%s)\s?-\s?\d(?![\d\-])" % _COD)
 
 
@@ -426,7 +427,7 @@ class Bip:
         self.vocabulario = set(self.inverso) | set(self.contexto)
         self.sonidos = {}
         for t in self.vocabulario:
-            if len(t) > 3 and not t.isdigit():
+            if len(t) > 3 and not t.isdigit() and len(_fonetica(t)) >= 3:
                 self.sonidos.setdefault(_fonetica(t), []).append(t)
         self.codigos = set(n["EBI_CODIGO"].to_list())
 
@@ -438,6 +439,10 @@ class Bip:
         pedido = limpiar_codigo(texto)  # códigos antiguos de 6 o 7 dígitos: solo si vienen solos
         if pedido and pedido not in vistos:
             vistos.append(pedido)
+        # O con contexto («bip 900062», «código IDI 1000087-K»), si existen en la base.
+        for c in _CORTO_CON_CONTEXTO.findall(texto):
+            if c in self.codigos and c not in vistos:
+                vistos.append(c)
         vistos = list(dict.fromkeys(vistos))
         r = {"codigos": [c for c in vistos if c in self.codigos], "codigos_inexistentes": [c for c in vistos if c not in self.codigos],
              "region": None, "anios": [], "palabras": [], "ignoradas": [], "correcciones": {}, "no_reconocidas": []}
@@ -484,7 +489,11 @@ class Bip:
     @functools.lru_cache(maxsize=4096)
     def _parecidas(self, t, minimo=0.8):
         """Palabras del BIP que se escriben o suenan como `t`: ((palabra, parecido), ...)."""
-        v = {x: 0.95 for x in self.sonidos.get(_fonetica(t), ())} if len(t) > 3 else {}
+        clave = _fonetica(t)
+        # Una clave fonética muy corta («AAAA…» → «A») o una palabra de largo muy distinto no es
+        # la misma palabra mal escrita.
+        v = ({x: 0.95 for x in self.sonidos.get(clave, ()) if abs(len(x) - len(t)) <= max(3, len(t) // 3)}
+             if len(t) > 3 and len(clave) >= 3 else {})
         if len(t) > 3:
             m = difflib.SequenceMatcher(b=t, autojunk=False)
             letras = set(t)

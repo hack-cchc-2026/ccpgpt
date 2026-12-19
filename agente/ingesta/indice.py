@@ -57,6 +57,14 @@ class Indice:
 
     # --- Ingesta ---------------------------------------------------------------
     def ingerir_foto(self, caso_id: str, dir_foto: Path) -> dict:
+        """Ingesta atómica: si algo falla a medio camino, la base queda como estaba."""
+        try:
+            return self._ingerir_foto(caso_id, dir_foto)
+        except BaseException:
+            self.db.rollback()
+            raise
+
+    def _ingerir_foto(self, caso_id: str, dir_foto: Path) -> dict:
         dir_foto = Path(dir_foto)
         licitacion = json.loads((dir_foto / "licitacion.json").read_text(encoding="utf-8"))
         # El mapa PII del caso continúa desde lo ya guardado: los documentos que salen de caché
@@ -67,13 +75,17 @@ class Indice:
         reprocesados = False
         tiene_ocr = bool(self.ocr and self.ocr[0])
         documentos = licitacion.get("documentos") or []
+        # Hashes primero: un archivo cambiado se detecta antes de tocar la base.
+        hashes = {}
+        for d in documentos:
+            with (dir_foto / d["archivo"]).open("rb") as f:
+                hashes[d["doc_id"]] = hashlib.file_digest(f, "sha256").hexdigest()
+            if hashes[d["doc_id"]] != d["sha256"]:
+                raise ValueError(f"{d['archivo']} no calza con el hash de la foto")
         self._quitar_documentos_ausentes(caso_id, {d["doc_id"] for d in documentos})
         for d in documentos:
             ruta = dir_foto / d["archivo"]
-            with ruta.open("rb") as f:
-                sha = hashlib.file_digest(f, "sha256").hexdigest()
-            if sha != d["sha256"]:
-                raise ValueError(f"{d['archivo']} no calza con el hash de la foto")
+            sha = hashes[d["doc_id"]]
             previo = self.db.execute(
                 "SELECT tipo, archivo, sha256, n_paginas FROM documentos "
                 "WHERE caso_id=? AND doc_id=?",

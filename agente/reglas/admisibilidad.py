@@ -17,9 +17,13 @@ Si se entregan los datos de la oferta, se contrastan con lo exigido. Todo númer
 """
 from __future__ import annotations
 
+import math
 import re
 import unicodedata
 from datetime import date, datetime, timedelta
+
+from agente.reglas.validacion import _fecha_dt
+from agente.verificacion.citas import LARGO_MINIMO as LARGO_MINIMO_CITA
 
 POR_QUE_IMPORTA = {
     "actas_desiertas_obras_2020_2025": {
@@ -132,19 +136,18 @@ def _fecha(valor) -> date | None:
         return None
     if isinstance(valor, date):
         return valor if not isinstance(valor, datetime) else valor.date()
-    try:
-        return datetime.fromisoformat(str(valor).strip()[:19]).date()
-    except ValueError:
-        return None
+    dt = _fecha_dt(str(valor))              # ISO con o sin zona, y DD-MM-AAAA o DD/MM/AAAA
+    return dt.date() if dt else None
 
 
 def _num(valor) -> float | None:
-    if valor is None or valor == "":
+    if valor is None or valor == "" or isinstance(valor, bool):
         return None
     if isinstance(valor, (int, float)):
-        return float(valor)
-    s = str(valor).strip().replace("$", "").replace(" ", "")
-    if re.fullmatch(r"\d{1,3}(\.\d{3})+(,\d+)?", s):        # 2.817.000 o 2.817.000,5
+        return float(valor) if math.isfinite(valor) else None
+    s = re.sub(r"(?i)\s*clp\b", "", str(valor)).strip().replace("$", "").replace(" ", "")
+    s = re.sub(r"\.-$", "", s)                                   # «2.817.000.-»
+    if re.fullmatch(r"[+-]?\d{1,3}(\.\d{3})+(,\d+)?", s):  # 2.817.000 o -2.817.000,5
         s = s.replace(".", "").replace(",", ".")
     else:
         s = s.replace(",", ".")
@@ -155,18 +158,30 @@ def _num(valor) -> float | None:
 
 
 def _frase(texto: str, inicio: int, fin: int) -> str:
-    """Frase textual (substring exacto de la página) alrededor de una coincidencia."""
+    """Frase textual (substring exacto de la página) alrededor de una coincidencia.
+
+    Si la frase queda más corta que lo que F4 acepta como cita («Anexo 1.»), se suma la frase
+    siguiente (o la anterior) hasta alcanzar el mínimo o agotar la página."""
     ini = max(texto.rfind(".", 0, inicio), texto.rfind("\n", 0, inicio)) + 1
     cands = [p for p in (texto.find(".", fin), texto.find("\n", fin)) if p != -1]
     fin_frase = min(cands) + 1 if cands else len(texto)
+    while len(texto[ini:fin_frase].strip()) < LARGO_MINIMO_CITA:
+        if fin_frase < len(texto):
+            cands = [p for p in (texto.find(".", fin_frase + 1), texto.find("\n", fin_frase + 1)) if p != -1]
+            fin_frase = min(cands) + 1 if cands else len(texto)
+        elif ini > 0:
+            ini = max(texto.rfind(".", 0, ini - 1), texto.rfind("\n", 0, ini - 1)) + 1
+        else:
+            break
     if fin_frase - ini > _MAX_CITA:
         ini = max(ini, inicio - _MAX_CITA // 2)
         fin_frase = min(len(texto), ini + _MAX_CITA)
     return texto[ini:fin_frase].strip()
 
 
-def _citas_bases(indice, caso_id: str) -> tuple[dict[str, list[dict]], list[str]]:
-    docs = [d for d in indice.documentos(caso_id) if d["tipo"] == "bases_administrativas"]
+def _citas_bases(indice, caso_id: str, docs: list[dict] | None = None) -> tuple[dict[str, list[dict]], list[str]]:
+    if docs is None:
+        docs = [d for d in indice.documentos(caso_id) if d["tipo"] == "bases_administrativas"]
     citas: dict[str, list[dict]] = {k: [] for k in ANCLAS_BASES}
     for d in docs:
         for n in range(1, (indice.n_paginas(caso_id, d["doc_id"]) or 0) + 1):
@@ -177,6 +192,19 @@ def _citas_bases(indice, caso_id: str) -> tuple[dict[str, list[dict]], list[str]
                     if frase and all(c["cita"] != frase for c in citas[clave]) and len(citas[clave]) < 6:
                         citas[clave].append({"doc_id": d["doc_id"], "pagina": n, "cita": frase})
     return citas, [d["doc_id"] for d in docs]
+
+
+def _textos_ficha(lic: dict) -> list[str]:
+    """Cláusulas y criterios de evaluación de la ficha como textos sueltos."""
+    textos = []
+    for campo in ("clausulas", "criterios_evaluacion"):
+        for c in lic.get(campo) or []:
+            if isinstance(c, dict):
+                textos.append(" ".join(str(c.get(k) or "") for k in
+                                       ("titulo", "nombre", "descripcion", "observaciones")).strip())
+            elif isinstance(c, str):
+                textos.append(c)
+    return [t for t in textos if t]
 
 
 def _garantias_ficha(lic: dict) -> dict[str, dict]:
@@ -240,6 +268,25 @@ def revisar_admisibilidad(indice, caso_id: str, oferta: dict | None = None,
     oferta = oferta or {}
     presupuesto = _num(lic.get("monto_estimado_clp")) if lic.get("monto_publicado", True) else None
     citas, docs_ba = _citas_bases(indice, caso_id)
+    # Sin documento marcado como bases, las bases suelen venir dentro de la resolución que las
+    # aprueba (tipo «otro» en Mercado Público): se buscan ahí y se dice de dónde salieron.
+    docs_otros: list[str] = []
+    if not docs_ba:
+        otros = [d for d in indice.documentos(caso_id) if d["tipo"] == "otro"]
+        citas_o, docs_o = _citas_bases(indice, caso_id, otros)
+        if any(citas_o.values()):
+            citas, docs_otros = citas_o, docs_o
+    # La ficha también trae cláusulas y criterios: sus anclas cuentan como fuente (con doc_id
+    # «ficha»), sobre todo cuando no hay bases adjuntas.
+    for i, texto in enumerate(_textos_ficha(lic)):
+        for clave, patron in ANCLAS_BASES.items():
+            for m in re.finditer(patron, texto, re.I):
+                frase = _frase(texto, m.start(), m.end())
+                if frase and all(c["cita"] != frase for c in citas[clave]) and len(citas[clave]) < 6:
+                    citas[clave].append({"doc_id": "ficha", "pagina": None, "cita": frase,
+                                         "campo_ficha": "clausulas/criterios_evaluacion"})
+    entregas_garantia = [o for o in lic.get("fechas_otras") or []
+                         if isinstance(o, dict) and "garant" in _norm(o.get("nombre"))]
     gar_ficha = _garantias_ficha(lic)
     anexos = _anexos_ficha(lic)
     cierre = _fecha((lic.get("fechas") or {}).get("cierre_ofertas"))
@@ -250,6 +297,8 @@ def revisar_admisibilidad(indice, caso_id: str, oferta: dict | None = None,
         r = {"id": clave, "requisito": nombre, "citas_bases": citas.get(clave, [])}
         if clave in gar_ficha:
             r["ficha"] = _requisito_garantia(gar_ficha[clave], presupuesto)
+        if clave == "garantia_seriedad" and entregas_garantia:
+            r["entrega_fisica"] = entregas_garantia
         if clave == "garantia_seriedad":
             vig = [int(m.group(1)) for c in citas[clave] for m in [_VIGENCIA_DIAS.search(c["cita"])] if m]
             pct = [float(m.group(1).replace(",", ".")) for c in citas[clave]
@@ -272,10 +321,19 @@ def revisar_admisibilidad(indice, caso_id: str, oferta: dict | None = None,
 
     chequeos = (_contrastar(requisitos, oferta, presupuesto, cierre, hoy or date.today(),
                             publicacion=publicacion) if oferta else [])
+    if oferta and oferta.get("garantia_seriedad") and entregas_garantia:
+        e = entregas_garantia[0]
+        _chequeo(chequeos, "garantia_seriedad_entrega", "no_verificable",
+                 f"La ficha fija «{e.get('nombre')}» hasta {e.get('fecha')}, antes del cierre de "
+                 "ofertas: confirma que la garantía física llega a tiempo.", plazo=e.get("fecha"))
     n = {e: sum(1 for c in chequeos if c["estado"] == e) for e in ("falla", "ok", "no_verificable")}
     sin_fuente = [r["id"] for r in requisitos if not r["encontrado"]]
     advertencias = []
-    if not docs_ba:
+    if not docs_ba and docs_otros:
+        advertencias.append(
+            "Ningún documento viene marcado como bases administrativas; los requisitos se buscaron en "
+            + ", ".join(docs_otros) + " (resoluciones u otros adjuntos). Confirma que contienen las bases.")
+    elif not docs_ba:
         advertencias.append(
             "Sin bases administrativas en la foto: la revisión usa solo la ficha de Mercado Público. "
             "Adjunta las bases (python -m extractor adjuntos) para ver causales de rechazo y vigencias.")
@@ -293,13 +351,14 @@ def revisar_admisibilidad(indice, caso_id: str, oferta: dict | None = None,
         motivos.append(f"{n['falla']} chequeo(s) con falla")
     if n["no_verificable"]:
         motivos.append(f"{n['no_verificable']} chequeo(s) sin verificar")
-    if not docs_ba:
+    if not docs_ba and not docs_otros:
         motivos.append("sin bases administrativas")
     if sin_fuente:
         motivos.append("requisitos sin fuente: " + ", ".join(sin_fuente))
     return {
         "caso": caso_id,
-        "fuentes": {"ficha": bool(lic), "bases_administrativas": docs_ba},
+        "fuentes": {"ficha": bool(lic), "bases_administrativas": docs_ba,
+                    "bases_en_otros_documentos": docs_otros},
         "presupuesto_oficial_clp": round(presupuesto) if presupuesto else None,
         "cierre_ofertas": cierre.isoformat() if cierre else None,
         "requisitos": requisitos,
@@ -341,7 +400,9 @@ def _contrastar(requisitos: list[dict], oferta: dict, presupuesto: float | None,
                         if min_ficha is not None and min_bases is not None and round(min_ficha) != round(min_bases)
                         else None)
         monto = _num(gs.get("monto_clp"))
-        if minimo is None or monto is None:
+        if monto is not None and monto <= 0:
+            _chequeo(ch, "garantia_seriedad_monto", "falla", "La garantía declarada es de $0 o negativa.")
+        elif minimo is None or monto is None:
             _chequeo(ch, "garantia_seriedad_monto", "no_verificable",
                      "Falta el monto exigido (ficha/bases) o el monto de la garantía de la oferta.")
         else:
@@ -356,7 +417,12 @@ def _contrastar(requisitos: list[dict], oferta: dict, presupuesto: float | None,
         dias_bases = rs.get("vigencia_minima_dias_bases")
         venc_bases = cierre + timedelta(days=dias_bases) if (dias_bases and cierre) else None
         exigidos = [v for v in (venc_ficha, venc_bases) if v]
-        if exigidos and venc_of:
+        if venc_of and ((cierre and venc_of < cierre) or venc_of < hoy):
+            # Vencida o vence antes del cierre: no cubre la oferta, exija lo que exija la ficha.
+            _chequeo(ch, "garantia_seriedad_vencimiento", "falla",
+                     f"Vence {venc_of.isoformat()}, antes del cierre de ofertas"
+                     + (f" ({cierre.isoformat()})" if cierre else "") + " o ya vencida.")
+        elif exigidos and venc_of:
             venc_exig = max(exigidos)
             contra_venc = (f"la ficha pide vencimiento {venc_ficha.isoformat()} y las bases {dias_bases} días "
                            f"desde el cierre ({venc_bases.isoformat()})."
@@ -467,7 +533,10 @@ def _contrastar(requisitos: list[dict], oferta: dict, presupuesto: float | None,
         _chequeo(ch, "itemizado_cuadra_con_oferta", "ok" if abs(dif) <= 1 else "falla",
                  "El itemizado suma lo mismo que la oferta." if abs(dif) <= 1
                  else f"El itemizado difiere de la oferta en {dif} CLP.", diferencia_clp=dif)
-    if total is not None and presupuesto:
+    if total is not None and total <= 0:
+        _chequeo(ch, "oferta_sobre_presupuesto", "falla",
+                 "El monto total de la oferta es cero o negativo: revisa la oferta económica.")
+    elif total is not None and presupuesto:
         razon = total / presupuesto
         _chequeo(ch, "oferta_sobre_presupuesto", "ok" if razon <= 1.0 else "falla",
                  f"Oferta = {razon:.4f} veces el presupuesto oficial de la ficha"

@@ -9,7 +9,7 @@ Detecta:
 """
 import math
 import re
-from datetime import datetime
+from datetime import datetime, timezone
 
 CAMPOS_VALIDOS = ("monto_estimado", "iva", "tipo_mandante", "fechas", "todo")
 
@@ -19,16 +19,32 @@ def _cifras_significativas(n: int) -> int:
     return len(s)
 
 
+def _hora_chile(dt: datetime) -> datetime:
+    """Una fecha con zona se pasa a hora de Chile sin zona: así se compara con las de la ficha,
+    que vienen sin zona en hora local. Sin esto, 23:00Z y 21:00-03:00 quedaban al revés."""
+    if dt.tzinfo is None:
+        return dt
+    try:
+        from zoneinfo import ZoneInfo
+        return dt.astimezone(ZoneInfo("America/Santiago")).replace(tzinfo=None)
+    except Exception:                      # sin base de zonas: al menos todo en UTC
+        return dt.astimezone(timezone.utc).replace(tzinfo=None)
+
+
+_FORMATOS_CL = ("%d-%m-%Y %H:%M:%S", "%d/%m/%Y %H:%M:%S", "%d-%m-%Y %H:%M", "%d/%m/%Y %H:%M",
+                "%d-%m-%Y", "%d/%m/%Y", "%Y-%m-%d")
+
+
 def _fecha_dt(valor: str | None) -> datetime | None:
     if not valor or not isinstance(valor, str):
         return None
     limpio = valor.replace("Z", "+00:00").strip()
     try:
-        return datetime.fromisoformat(limpio).replace(tzinfo=None)
+        return _hora_chile(datetime.fromisoformat(limpio))
     except ValueError:
-        for fmt in ("%Y-%m-%d", "%d-%m-%Y"):
+        for fmt in _FORMATOS_CL:
             try:
-                return datetime.strptime(limpio[:10], fmt)
+                return datetime.strptime(limpio, fmt)
             except ValueError:
                 continue
     return None

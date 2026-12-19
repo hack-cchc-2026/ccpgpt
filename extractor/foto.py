@@ -200,7 +200,8 @@ def extraer(codigo: str, dir_fotos: Path, obtener=get, hoy: date | None = None) 
         "fuentes": [f1, f2, f3],
         "tiempo_extraccion_ms": int((time.monotonic() - t0) * 1000),
         "adjuntos": {"estado": "pendiente_humano" if not documentos else "registrados",
-                     "registrados": len(documentos), "motivo": ADJUNTOS_MOTIVO,
+                     "registrados": len(documentos),
+                     "motivo": ADJUNTOS_MOTIVO if not documentos else None,
                      "url_ficha": url_ficha},
         "documentos": documentos,
     }
@@ -255,6 +256,6 @@ def adjuntar(codigo: str, ruta: Path, tipo: str, dir_fotos: Path,
            "registrado": date.today().isoformat(), "origen": origen}
     shutil.copyfile(ruta, dir_foto / doc["archivo"])
     foto["documentos"].append(doc)
-    foto["adjuntos"].update(estado="registrados", registrados=len(foto["documentos"]))
+    foto["adjuntos"].update(estado="registrados", registrados=len(foto["documentos"]), motivo=None)
     archivo_foto.write_text(json.dumps(foto, ensure_ascii=False, indent=1), encoding="utf-8")
     return doc

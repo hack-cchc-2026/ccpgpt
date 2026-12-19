@@ -14,6 +14,7 @@ Motor determinista y sin red:
 """
 from __future__ import annotations
 
+import datetime
 import json
 import math
 import re
@@ -22,6 +23,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from functools import lru_cache
 from pathlib import Path
 
+from agente.datos.clasificacion_mop import clasificar_direccion, clasificar_tipo_obra
 from agente.reglas.validacion import validar_datos
 
 DIR_DATOS = Path(__file__).resolve().parent.parent / "datos"
@@ -91,12 +93,12 @@ _CTX_PRESUPUESTO = re.compile(
 
 _MES_NOMBRES_RE = "|".join(sorted(MESES_ES, key=len, reverse=True))
 _RE_MES_ANIO = re.compile(
-    rf"\b(?P<mes>{_MES_NOMBRES_RE})\.?\s*(?:de\s+|del\s+|[-/]\s*)?(?P<anio>20(?:1[7-9]|2[0-6]))\b",
+    rf"\b(?P<mes>{_MES_NOMBRES_RE})\.?\s*(?:de\s+|del\s+|[-/]\s*)?(?P<anio>20(?:1\d|2\d|3\d))\b",
     re.IGNORECASE,
 )
 _RE_NUM_FECHA = re.compile(
-    r"\b(?:(?P<dia>[0-3]?\d)[-/])?(?P<mes>0?[1-9]|1[0-2])[-/](?P<anio>20(?:1[7-9]|2[0-6]))\b"
-    r"|\b(?P<anio2>20(?:1[7-9]|2[0-6]))[-/](?P<mes2>0?[1-9]|1[0-2])(?:[-/](?P<dia2>[0-3]?\d))?\b"
+    r"\b(?:(?P<dia>[0-3]?\d)[-/])?(?P<mes>0?[1-9]|1[0-2])[-/](?P<anio>20(?:1\d|2\d|3\d))\b"
+    r"|\b(?P<anio2>20(?:1\d|2\d|3\d))[-/](?P<mes2>0?[1-9]|1[0-2])(?:[-/](?P<dia2>[0-3]?\d))?\b"
 )
 
 
@@ -156,6 +158,16 @@ def meses_entre(ym_desde: str, ym_hasta: str) -> int:
     return (a2 - a1) * 12 + (m2 - m1)
 
 
+def _validar_dia(fecha: str, a: int, m: int, dia: str | None) -> None:
+    """Un día imposible («2024-02-30», «32-03-2024») no se acepta en silencio."""
+    if dia is None:
+        return
+    try:
+        datetime.date(a, m, int(dia))
+    except ValueError:
+        raise ValueError(f"Fecha inválida: «{fecha}» (el día {int(dia)} no existe en {a}-{m:02d}).")
+
+
 def normalizar_anio_mes(fecha: str) -> tuple[str, list[str]]:
     if not fecha or not isinstance(fecha, str):
         raise ValueError("La fecha no puede estar vacía.")
@@ -163,22 +175,24 @@ def normalizar_anio_mes(fecha: str) -> tuple[str, list[str]]:
     avisos: list[str] = []
 
     m_iso = re.fullmatch(
-        r"(\d{4})-(\d{1,2})(?:-\d{1,2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?)?",
+        r"(\d{4})-(\d{1,2})(?:-(\d{1,2})(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?)?",
         limpio,
     )
     if m_iso:
         a, m = int(m_iso.group(1)), int(m_iso.group(2))
         if 1 <= m <= 12:
+            _validar_dia(fecha, a, m, m_iso.group(3))
             return f"{a:04d}-{m:02d}", avisos
 
     m_lat = re.fullmatch(r"(?:(\d{1,2})[-/])?(\d{1,2})[-/](\d{4})", limpio)
     if m_lat:
         a, m = int(m_lat.group(3)), int(m_lat.group(2))
         if 1 <= m <= 12:
+            _validar_dia(fecha, a, m, m_lat.group(1))
             return f"{a:04d}-{m:02d}", avisos
 
     m_es = re.fullmatch(
-        rf"(?:de\s+)?(?P<mes>{_MES_NOMBRES_RE})\.?\s*(?:de\s+|del\s+|[-/]\s*)?(?P<anio>20(?:1[7-9]|2[0-6]))",
+        rf"(?:de\s+)?(?P<mes>{_MES_NOMBRES_RE})\.?\s*(?:de\s+|del\s+|[-/]\s*)?(?P<anio>20(?:1\d|2\d|3\d))",
         _norm(limpio),
     )
     if m_es:
@@ -238,17 +252,18 @@ def clasificar_partida_ipmic(descripcion: str, division_defecto: str = "42",
                              ipmic: dict | None = None) -> dict:
     datos = ipmic or cargar_ipmic()
     texto = _norm(descripcion)
-    for grupo, palabras in REGLAS_GRUPOS_IPMIC:
-        for kw in palabras:
-            if kw in texto:
-                info = datos["grupos"].get(grupo)
-                if info:
-                    return {
-                        "nivel": "grupo",
-                        "codigo_serie": grupo,
-                        "glosa": info["glosa"],
-                        "palabra_clave": kw,
-                    }
+    # Gana la palabra clave más larga: «bloque de hormigon» (97) antes que «hormigon» (95).
+    coincidencias = [(len(kw), -i, grupo, kw)
+                     for i, (grupo, palabras) in enumerate(REGLAS_GRUPOS_IPMIC)
+                     for kw in palabras if kw in texto and grupo in datos["grupos"]]
+    if coincidencias:
+        _, _, grupo, kw = max(coincidencias)
+        return {
+            "nivel": "grupo",
+            "codigo_serie": grupo,
+            "glosa": datos["grupos"][grupo]["glosa"],
+            "palabra_clave": kw,
+        }
     div_info = datos["divisiones"].get(division_defecto)
     if div_info:
         return {
@@ -289,14 +304,19 @@ def obtener_valor_indice(ym: str, division: str | None = None, grupo: str | None
 
     if ym < meses[0] and nivel != "general":
         serie_gen = datos["general"]["serie"]
-        if ym in serie_gen:
+        primero_gen = min(serie_gen)
+        if ym in serie_gen or ym < primero_gen:
+            # Antes del desglose se usa el general empalmado; antes del empalme, su primer mes
+            # (no el primer mes del desglose, que trataría un presupuesto de 2015 como de 2019).
+            ym_gen = ym if ym in serie_gen else primero_gen
             avisos.append(
-                f"El desglose IPMIC por {nivel} parte en {meses[0]}; para {ym} se usó el índice general empalmado."
+                f"El desglose IPMIC por {nivel} parte en {meses[0]}; para {ym} se usó el índice general empalmado"
+                + (f", acotado a su primer mes ({primero_gen})." if ym_gen != ym else ".")
             )
             return {
                 "anio_mes_solicitado": ym,
-                "anio_mes_usado": ym,
-                "valor": Decimal(str(serie_gen[ym])),
+                "anio_mes_usado": ym_gen,
+                "valor": Decimal(str(serie_gen[ym_gen])),
                 "nivel": "general",
                 "codigo_serie": "general",
                 "glosa": datos["general"]["glosa"],
@@ -404,35 +424,11 @@ def _buscar_referencia_mop(lic: dict) -> dict | None:
     unidad = lic.get("unidad_compra") or ""
     nombre = lic.get("nombre") or ""
 
-    texto_dir = f"{mandante} {unidad}".upper()
-    if "VIALIDAD" in texto_dir:
-        direccion = "Vialidad"
-    elif "HIDRAULIC" in texto_dir or "HIDRÁULIC" in texto_dir:
-        direccion = "Obras Hidráulicas"
-    elif "ARQUITECTURA" in texto_dir:
-        direccion = "Arquitectura"
-    elif "PORTUARI" in texto_dir:
-        direccion = "Obras Portuarias"
-    elif "AEROPUERTO" in texto_dir:
-        direccion = "Aeropuertos"
-    else:
-        direccion = "Otra MOP" if tipo_m == "MOP" else None
-
-    n_up = nombre.upper()
-    if any(k in n_up for k in ("PUENTE", "VIADUCTO", "PASARELA")):
-        tipo_obra = "puente"
-    elif any(k in n_up for k in ("CAMINO", "RUTA", "PAVIMENT", "CALZADA", "VIAL", "ASFALT")):
-        tipo_obra = "vialidad"
-    elif any(k in n_up for k in ("APR", "AGUA POTABLE", "ALCANTARILL", "EMBALSE", "CANAL", "RIEGO", "HIDRAUL", "HIDRÁUL")):
-        tipo_obra = "hidraulica"
-    elif any(k in n_up for k in ("MUELLE", "CALETA", "BORDE COSTERO", "RAMPA", "PORTUARI")):
-        tipo_obra = "portuaria"
-    elif any(k in n_up for k in ("AEROPUERTO", "AERODROMO", "AERÓDROMO")):
-        tipo_obra = "aeroportuaria"
-    elif any(k in n_up for k in ("ESCUELA", "LICEO", "HOSPITAL", "CESFAM", "EDIFICIO")):
-        tipo_obra = "edificacion"
-    else:
-        tipo_obra = "otra"
+    # La misma clasificación con que se construyó presupuestos_mop_ref.json.
+    direccion = clasificar_direccion(mandante, unidad)
+    if direccion == "Otra MOP" and tipo_m != "MOP":
+        direccion = None
+    tipo_obra = clasificar_tipo_obra(nombre)
 
     razon_bloque = ref["razon_adjudicado_sobre_presupuesto"]
     clave_dt = f"{direccion}|{tipo_obra}" if direccion else None
@@ -676,6 +672,7 @@ def actualizar_itemizado(
     detalle: list[dict] = []
     n_por_grupo = 0
     n_por_division = 0
+    n_por_general = 0
 
     for p in partidas:
         cant = _validar_numero_finito("cantidad", p["cantidad"])
@@ -704,12 +701,14 @@ def actualizar_itemizado(
         total_orig += tot_orig
         total_act += tot_act
 
-        clave_peso = f"grupo:{res['serie']['codigo']}" if res["serie"]["nivel"] == "grupo" else f"division:{res['serie']['codigo']}"
+        clave_peso = f"{res['serie']['nivel']}:{res['serie']['codigo']}"
         pesos_grupos[clave_peso] = pesos_grupos.get(clave_peso, Decimal(0)) + tot_orig
         if res["serie"]["nivel"] == "grupo":
             n_por_grupo += 1
-        else:
+        elif res["serie"]["nivel"] == "division":
             n_por_division += 1
+        else:
+            n_por_general += 1
 
         cap = str(p.get("capitulo") or str(p["codigo"]).split(".")[0])
         c_obj = por_capitulo.setdefault(cap, {
@@ -790,6 +789,7 @@ def actualizar_itemizado(
             "n_partidas_totales": len(detalle),
             "n_por_grupo_material": n_por_grupo,
             "n_por_division": n_por_division,
+            "n_por_general": n_por_general,
             "pesos_canasta": pesos_norm,
         },
         "por_capitulo": capitulos_salida,
@@ -818,10 +818,19 @@ def prueba_estres_costos(
     ipmic: dict | None = None,
 ) -> dict:
     datos = ipmic or cargar_ipmic()
-    monto_d = Decimal(str(monto_actualizado_clp))
+    monto_d = _validar_numero_finito("monto_actualizado_clp", monto_actualizado_clp)
     if monto_d <= 0:
         raise ValueError("El monto actualizado debe ser mayor a cero.")
-    plazo = max(1, int(plazo_meses))
+    plazo = max(1, int(_validar_numero_finito("plazo_meses", plazo_meses)))
+    if pesos_canasta:
+        # Pesos que no suman 1 (0,6 + 0,6) escalaban el shock: se normalizan.
+        pesos = {k: float(_validar_numero_finito(f"peso {k}", v)) for k, v in pesos_canasta.items()}
+        if any(v < 0 for v in pesos.values()):
+            raise ValueError("Los pesos de la canasta no pueden ser negativos.")
+        total = sum(pesos.values())
+        if total <= 0:
+            raise ValueError("La suma de los pesos de la canasta debe ser mayor a cero.")
+        pesos_canasta = {k: v / total for k, v in pesos.items() if v > 0}
 
     if pesos_canasta:
         shock_12m_pct = Decimal(0)
@@ -1144,7 +1153,7 @@ def actualizar_presupuesto_caso(
 
 def _cli():
     import argparse
-    from conector.sesion import Sesion
+    from agente.ingesta.fotos import indice_de_caso
 
     p = argparse.ArgumentParser(
         description="Extrae y trae al presente el presupuesto de una licitación usando INE IPMIC."
@@ -1160,15 +1169,9 @@ def _cli():
     args = p.parse_args()
 
     if args.caso:
-        sesion = Sesion(":memory:", ocr=(None, None))
-        fotos = sesion.fotos()
-        if args.caso not in fotos:
-            raise SystemExit(
-                f"Caso {args.caso} no encontrado. Disponibles: {', '.join(sorted(fotos))}"
-            )
-        sesion.indice.ingerir_foto(args.caso, fotos[args.caso])
-        res = actualizar_presupuesto_caso(
-            sesion.indice,
+        indice = indice_de_caso(args.caso)
+        res = res = actualizar_presupuesto_caso(
+            indice,
             args.caso,
             fecha_base=args.fecha_base,
             fecha_destino=args.fecha_destino,

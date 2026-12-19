@@ -75,6 +75,22 @@ def _validar_finito(nombre: str, valor: int | float) -> float:
     return f
 
 
+def _dato_mercado(valor, minimo: float, maximo: float) -> float | None:
+    """Un número que llega de datos externos: finito y en rango, o None (se usa el defecto)."""
+    if isinstance(valor, bool) or not isinstance(valor, (int, float)):
+        return None
+    f = float(valor)
+    return f if math.isfinite(f) and minimo <= f <= maximo else None
+
+
+def _validar_positivo(nombre: str, valor: int | float) -> float:
+    """Finito y > 0: un NaN o un cero no pueden volverse una probabilidad válida."""
+    f = _validar_finito(nombre, valor)
+    if f <= 0:
+        raise ValueError(f"{nombre} debe ser mayor que cero.")
+    return f
+
+
 def _percentil(ordenados: list[float], p: float) -> float:
     if not ordenados:
         return 0.0
@@ -210,8 +226,8 @@ def evaluar_desierta_brecha_o1(
 
     un = unidad_de(codigo)
     n_u, d_u = hist.get(un, [0, 0])
-    brecha = max(0.25, min(3.0, float(brecha_sobre_oficial)))
-    monto = max(1_000_000.0, float(monto_oficial_clp))
+    brecha = max(0.25, min(3.0, _validar_positivo("brecha_sobre_oficial", brecha_sobre_oficial)))
+    monto = max(1_000_000.0, _validar_positivo("monto_oficial_clp", monto_oficial_clp))
     feats = {
         "hist_tasa_unidad": (d_u + A * P0) / (n_u + A),
         "log_hist_n": math.log(n_u + 1),
@@ -286,7 +302,9 @@ def evaluar_desierta_mercado_o1(
     propia, la oferta mínima es mín(propia, mercado). Así P(desierta) no depende de una oferta
     propia que nadie más ve, pero sí baja si yo oferto bajo un mercado caro.
     """
-    base = max(0.25, min(3.0, float(brecha_mercado_esperada)))
+    base = max(0.25, min(3.0, _validar_positivo("brecha_mercado_esperada", brecha_mercado_esperada)))
+    if razon_oferta_propia is not None:
+        razon_oferta_propia = _validar_positivo("razon_oferta_propia", razon_oferta_propia)
     puntos = []
     ultimo = None
     for z in _Z_CUADRATURA:
@@ -352,8 +370,10 @@ def estimar_prob_ganar(
     publicar (no la real, que solo se conoce tras la apertura). Si se pasa `modelo_ganar={}` o
     falta el JSON, cae a la curva logística provisional anclada a 1/n_competidores en 1,00.
     """
-    n_comp = max(1.0, float(n_competidores))
-    razon = max(0.05, float(razon_oferta_presupuesto))
+    n_comp = max(1.0, _validar_positivo("n_competidores", n_competidores))
+    razon = max(0.05, _validar_positivo("razon_oferta_presupuesto", razon_oferta_presupuesto))
+    if monto_clp is not None:
+        monto_clp = _validar_positivo("monto_clp", monto_clp)
     modelo = modelo_ganar if modelo_ganar is not None else _cargar_modelo_ganar()
 
     if modelo and "coeficientes" in modelo:
@@ -457,6 +477,10 @@ def _construir_ventanas_ine(
 
 def _inv_triangular(u: float, lo: float, mode: float, hi: float) -> float:
     """Inversa exacta de la distribución triangular en u ∈ [0, 1]."""
+    if not lo <= mode <= hi:
+        raise ValueError(f"Triangular inválida: se requiere mínimo ≤ moda ≤ máximo ({lo}, {mode}, {hi}).")
+    if hi == lo:
+        return lo
     u = max(0.0, min(1.0, u))
     fc = (mode - lo) / (hi - lo)
     if u < fc:
@@ -1284,7 +1308,7 @@ def evaluar_riesgo_hibrido(
         raise ValueError("costo_estimado_clp debe ser mayor a cero.")
     if costo_ofertar_clp is not None and costo_ofertar_clp < 0:
         raise ValueError("costo_ofertar_clp no puede ser negativo.")
-    if n_competidores is not None and (isinstance(n_competidores, bool) or int(n_competidores) < 1):
+    if n_competidores is not None and _validar_finito("n_competidores", n_competidores) < 1:
         raise ValueError("n_competidores debe ser al menos 1.")
 
     datos_ipmic = ipmic or cargar_ipmic()
@@ -1297,22 +1321,34 @@ def evaluar_riesgo_hibrido(
     canasta = {k: round(float(v) / suma_pesos, 6) for k, v in canasta_raw.items() if float(v) > 0}
 
     # Si llegan datos de mercado en vivo, aprovechar competencia mediana real y TPM real
+    avisos_mercado: list[str] = []
     if n_competidores is not None:
-        n_comp_efectivo, origen_competencia = float(int(n_competidores)), "parametro_usuario"
+        n_comp_user = _validar_finito("n_competidores", n_competidores)
+        if n_comp_user < 1:
+            raise ValueError("n_competidores debe ser al menos 1.")
+        n_comp_efectivo, origen_competencia = float(int(n_comp_user)), "parametro_usuario"
     else:
         n_comp_efectivo, origen_competencia = competencia_esperada_unidad(codigo)
     tasa_fin_anual = None
     if datos_mercado:
         comp_res = (datos_mercado.get("comparables_recientes") or {}).get("resumen") or {}
-        if n_competidores is None and comp_res.get("competencia_mediana_oferentes"):
-            n_comp_efectivo = float(comp_res["competencia_mediana_oferentes"])
-            origen_competencia = "comparables_mercado_publico"
+        if n_competidores is None and comp_res.get("competencia_mediana_oferentes") is not None:
+            comp = _dato_mercado(comp_res["competencia_mediana_oferentes"], 1.0, 200.0)
+            if comp is None:
+                avisos_mercado.append("La competencia mediana de los comparables no es válida "
+                                      "(debe ser ≥ 1); se usó la estimación por unidad compradora.")
+            else:
+                n_comp_efectivo = comp
+                origen_competencia = "comparables_mercado_publico"
         fin_ref = (datos_mercado.get("macro") or {}).get("costo_financiero_referencia") or {}
         tasa = fin_ref.get("tasa_anual_estimada_pct")
-        # Solo una tasa finita y no negativa; con NaN, max(0.5, ...) fijaba factor_costo=0.5.
-        if (isinstance(tasa, (int, float)) and not isinstance(tasa, bool)
-                and math.isfinite(tasa) and tasa >= 0):
-            tasa_fin_anual = float(tasa)
+        # Solo una tasa finita entre 0 y 100; con NaN, max(0.5, ...) fijaba factor_costo=0.5 y una
+        # negativa hacía que el atraso abaratara la obra.
+        if tasa is not None:
+            tasa_fin_anual = _dato_mercado(tasa, 0.0, 100.0)
+            if tasa_fin_anual is None:
+                avisos_mercado.append("La tasa financiera de referencia no es válida (0 a 100 %); "
+                                      "se usó la tasa por defecto.")
 
     costo_base = (
         float(costo_estimado_clp)
@@ -1342,8 +1378,12 @@ def evaluar_riesgo_hibrido(
     if datos_mercado:
         comp_res_b = (datos_mercado.get("comparables_recientes") or {}).get("resumen") or {}
         if comp_res_b.get("brecha_mediana_adjudicado_sobre_presupuesto") and (comp_res_b.get("n_con_brecha") or 0) >= 3:
-            brecha_mercado = float(comp_res_b["brecha_mediana_adjudicado_sobre_presupuesto"])
-            origen_brecha = "comparables_mercado_publico"
+            b = _dato_mercado(comp_res_b["brecha_mediana_adjudicado_sobre_presupuesto"], 0.05, 10.0)
+            if b is None:
+                avisos_mercado.append("La brecha mediana de los comparables no es válida; se usó "
+                                      "el desfase IPMIC del presupuesto.")
+            else:
+                brecha_mercado, origen_brecha = b, "comparables_mercado_publico"
 
     # 1. Semáforo de desierta:
     #    - M7 recibe el monto OFICIAL (nunca el inflado por IPMIC, evitando inversión de signo).
@@ -1409,7 +1449,11 @@ def evaluar_riesgo_hibrido(
     # 4. Curva de Valor Esperado sobre la grilla de precios candidatos
     #    P(ganar | no desierta) baja con el precio; P(desierta) sube solo si mi oferta pasa a ser
     #    la mínima (mín(propia, mercado)), no por el mero hecho de ofertar caro.
-    grilla_extra = (1.20, 1.25) if (costo_base / presupuesto_actualizado_clp) > 0.98 else ()
+    # Con costo alto la grilla se extiende hasta cubrir el costo con margen (no se queda en 1,25×).
+    ratio_costo = costo_base / presupuesto_actualizado_clp
+    grilla_extra = (1.20, 1.25) if ratio_costo > 0.98 else ()
+    if ratio_costo > 1.10:
+        grilla_extra = (*grilla_extra, *(round(min(ratio_costo * f, 3.0), 4) for f in (1.05, 1.12, 1.20)))
     razones = sorted({*GRILLA_RAZONES_DEFECTO, *grilla_extra, round(razon_obj, 4)})
     curva: list[dict] = []
     for r in razones:
@@ -1528,7 +1572,12 @@ def evaluar_riesgo_hibrido(
     else:
         nivel_global, motivos_semaforo = "favorable", ["ningún umbral de riesgo superado"]
 
-    advertencias = [desierta_m7["advertencia_monto"]]
+    advertencias = [desierta_m7["advertencia_monto"], *avisos_mercado]
+    if costo_estimado_clp is None:
+        advertencias.append(
+            f"El costo base es un supuesto: {costo_sobre_presupuesto_ratio:.0%} del presupuesto "
+            "actualizado. Ingresa tu costo estimado (costo_estimado_clp) para que el margen y el "
+            "valor esperado reflejen tu obra.")
     if desierta_brecha.get("advertencia"):
         advertencias.append(desierta_brecha["advertencia"])
     if ganar_obj["advertencia"]:
@@ -1564,6 +1613,9 @@ def evaluar_riesgo_hibrido(
             "razon_oferta_sobre_actualizado": round(razon_obj, 4),
             "razon_oferta_sobre_oficial": round(brecha_obj, 4),
             "costo_esperado_base_clp": round(costo_base),
+            "costo_base_es_supuesto": costo_estimado_clp is None,
+            "origen_costo_base": ("supuesto_ratio_presupuesto" if costo_estimado_clp is None
+                                  else "parametro_usuario"),
             "costo_ofertar_clp": round(costo_estudiar),
             "plazo_meses": plazo_meses,
             "tipo_contrato": tipo_contrato,
@@ -1798,7 +1850,7 @@ def puertos_hibridos_para_caso(
 
 def _cli(argv: list[str] | None = None):
     import argparse
-    from conector.sesion import Sesion
+    from agente.ingesta.fotos import indice_de_caso
 
     p = argparse.ArgumentParser(
         description="Motor híbrido de riesgo y rentabilidad (Presupuesto al Presente + M7 + Monte Carlo)."
@@ -1820,13 +1872,9 @@ def _cli(argv: list[str] | None = None):
     args = p.parse_args(argv)
 
     if args.caso:
-        sesion = Sesion(":memory:", ocr=(None, None))
-        fotos = sesion.fotos()
-        if args.caso not in fotos:
-            raise SystemExit(f"Caso {args.caso} no encontrado. Disponibles: {', '.join(sorted(fotos))}")
-        sesion.indice.ingerir_foto(args.caso, fotos[args.caso])
-        res = evaluar_riesgo_hibrido_caso(
-            sesion.indice,
+        indice = indice_de_caso(args.caso)
+        res = res = evaluar_riesgo_hibrido_caso(
+            indice,
             args.caso,
             fecha_base=args.fecha_base,
             fecha_destino=args.fecha_destino,

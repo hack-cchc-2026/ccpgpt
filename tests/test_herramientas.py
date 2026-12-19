@@ -243,3 +243,51 @@ def test_dato_validar_calcula_y_guarda_calculo_id(h):
     assert r["calculo_id"] in h.registro.calculos("C01", [r["calculo_id"]])
     with pytest.raises(ErrorHerramienta, match="no válido"):
         h("dato_validar", {"campo": "otro"})
+
+
+# --- Regresiones de hallazgos medios (auditoría 10×10) -------------------------------------
+@pytest.mark.parametrize("cambio,mensaje", [
+    ({"modulo": "Z"}, "modulo"),
+    ({"severidad": "extrema"}, "severidad"),
+    ({"explicacion": "   "}, "explicación"),
+    ({"pagina": 0}, "pagina"),
+    ({"pagina": 99}, "no existe la página"),
+    ({"modulo": None}, "modulo"),
+    ({"calculo_ids": "it-1"}, "calculo_ids"),
+    ({"citas_adicionales": [{"doc_id": "BA-01"}]}, "Cita adicional 1"),
+])
+def test_hallazgo_con_entrada_invalida_se_rechaza(h, cambio, mensaje):
+    """A01-09 / A06-09: enums, tipos y páginas se validan con un error accionable."""
+    with pytest.raises(ErrorHerramienta, match=mensaje):
+        h("hallazgo_registrar", hallazgo(**cambio))
+    assert h.registro.hallazgos("C01") == []
+
+
+def test_descartar_y_buscar_con_tipos_invalidos(h):
+    """A06-09 / A07-11: motivo o consulta que no son texto no revientan con AttributeError."""
+    cid = h.registro.db.execute("SELECT candidato_id FROM candidatos LIMIT 1").fetchone()[0]
+    with pytest.raises(ErrorHerramienta, match="motivo"):
+        h("candidato_descartar", {"candidato_id": cid, "motivo": None})
+    for consulta in (None, 5, ["a"], " "):
+        with pytest.raises(ErrorHerramienta, match="consulta"):
+            h("docs_buscar", {"consulta": consulta, "doc_id": None, "max_resultados": 5})
+
+
+def test_hallazgos_devuelve_calculo_ids_como_lista(h):
+    """A01-05 / A05-15 / A06-13."""
+    cid = json.loads(h("itemizado_ver", {"codigo": "4.2.1", "capitulo": None}))["calculo_id"]
+    h("hallazgo_registrar", hallazgo(calculo_ids=[cid]))
+    assert h.registro.hallazgos("C01")[0]["calculo_ids"] == [cid]
+
+
+def test_calculo_id_de_otro_caso_no_se_reutiliza():
+    """A06-11: si el id ya existe en otro caso, se genera otro y queda en este caso."""
+    reg = Registro(sqlite3.connect(":memory:"))
+    a = reg.guardar_calculo("C_OTRO", "x", {"k": 1}, {"v": 1}, "it")
+    # Simula la colisión: el id que tocaría a C_NUEVO ya está ocupado por C_OTRO.
+    import hashlib
+    base = json.dumps(["C_NUEVO", "x", {"k": 1}], sort_keys=True, ensure_ascii=False)
+    choque = f"it-{hashlib.sha256(base.encode()).hexdigest()[:6]}"
+    reg.db.execute("UPDATE calculos SET calculo_id=? WHERE calculo_id=?", (choque, a))
+    b = reg.guardar_calculo("C_NUEVO", "x", {"k": 1}, {"v": 1}, "it")
+    assert b != choque and reg.calculos("C_NUEVO", [b]) == {b: '{"v": 1}'}

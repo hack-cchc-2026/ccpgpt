@@ -178,3 +178,45 @@ def test_expediente_corrupto_no_tumba_listados(tmp_path):
     assert vinculos._leer(tmp_path) == {}
     with pytest.raises(ErrorSeia):
         almacen.leer("8888", tmp_path)
+
+
+# --- Regresiones de hallazgos medios (auditoría 10×10) -------------------------------------
+def test_ficha_y_documentos_en_un_solo_html(tmp_path):
+    """A09-06: un HTML con ficha y documentos guarda los dos."""
+    from pathlib import Path as _P
+
+    from sea import almacen as _alm
+    fx = _P(__file__).parent / "fixtures" / "seia"
+    combinado = tmp_path / "combinado.html"
+    combinado.write_bytes((fx / "5157_ficha.html").read_bytes() + (fx / "5157_documentos.html").read_bytes())
+    r = _alm.importar("5157", [combinado], dir_=tmp_path / "d")
+    assert r["nombre"] and r["hitos"]
+
+
+def test_parser_seia_tablas_anidadas_fechas_cortas_y_entidades():
+    """A09-09."""
+    from sea.expediente import leer_documentos, leer_ficha
+    d = leer_documentos('<table id="documentos_publicados"><tr><td>Ingreso</td><td><table><tr><td>sub</td></tr>'
+                        '</table></td><td>01/02/2024</td><td>Res 1</td></tr><tr><td>Calificacion</td>'
+                        '<td>Aprobado</td><td>02/03/2024</td><td>RCA 2</td></tr></table>')
+    assert [h["fecha"] for h in d["hitos"]] == ["2024-02-01", "2024-03-02"]
+    d = leer_documentos('<table id="documentos_publicados"><tr><td>Ingreso</td><td>DIA</td><td>23/5/2002</td>'
+                        '<td>Res 1</td></tr></table>')
+    assert d["hitos"][0]["fecha"] == "2002-05-23"
+    assert leer_ficha("<h2>Forma de Presentaci&oacute;n: Declaraci&oacute;n de Impacto Ambiental</h2>")["forma"] \
+        == "Declaración de Impacto Ambiental"
+
+
+@pytest.mark.parametrize("codigo", ["1000087", "900062", "20090165-0", "20.090.165-0"])
+def test_vincular_acepta_bip_de_6_a_8_digitos_y_busca_con_dv(tmp_path, codigo):
+    """A09-07."""
+    from pathlib import Path as _P
+
+    from sea import almacen as _alm
+    from sea import vinculos
+    fx = _P(__file__).parent / "fixtures" / "seia"
+    _alm.importar("5157", [fx / "5157_ficha.html", fx / "5157_documentos.html"], dir_=tmp_path)
+    vinculos.vincular(codigo, "5157", dir_=tmp_path)
+    r = vinculos.buscar_expedientes(codigo, lambda n, t: 0.0, dir_=tmp_path)
+    assert [e["id_expediente"] for e in r["expedientes"]] == ["5157"]
+    assert r["expedientes"][0]["confianza"] == "confirmada"

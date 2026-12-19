@@ -95,6 +95,14 @@ def esperar_descargas(carpeta: Path, antes: dict[Path, int], timeout_s: int = 60
 
 
 def _desde_zip(zip_ruta: Path, destino: Path) -> tuple[list[Path], list[dict]]:
+    try:
+        return _extraer_zip(zip_ruta, destino)
+    except (zipfile.BadZipFile, zipfile.LargeZipFile, RuntimeError, OSError, EOFError) as e:
+        # Un zip dañado (o con clave) no aborta la importación de los demás archivos.
+        return [], [{"archivo": zip_ruta.name, "motivo": f"zip ilegible ({type(e).__name__})"}]
+
+
+def _extraer_zip(zip_ruta: Path, destino: Path) -> tuple[list[Path], list[dict]]:
     sacados, omitidos = [], []
     with zipfile.ZipFile(zip_ruta) as z:
         if sum(i.file_size for i in z.infolist()) > MAX_BYTES_ZIP:

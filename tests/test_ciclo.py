@@ -226,7 +226,7 @@ def test_fase_cortada_no_queda_como_completa_al_retomar(stop):
 
 
 def test_resultado_con_pii_no_se_guarda_en_trazas():
-    """Regresión A06-07: el estado con RUT y correo quedaba en trazas antes de bloquear."""
+    """Regresión A06-07 / A10-03: el estado con RUT y correo quedaba en trazas antes de bloquear."""
     t = Trazas()
 
     def con_pii(nombre, entrada):
@@ -261,3 +261,12 @@ def test_registro_no_guarda_pii_en_claro():
     volcado = " ".join(" ".join(map(str, f)) for tabla in ("calculos", "candidatos", "intentos")
                        for f in r.db.execute(f"SELECT * FROM {tabla}"))
     assert "12.345.678-5" not in volcado and "maria@empresa.cl" not in volcado and "8765 4321" not in volcado
+
+
+def test_tope_de_costo_se_revisa_antes_de_la_primera_llamada_de_otra_fase():
+    """A10-02: si la fase A ya pasó el tope, la fase B del mismo caso no llama a la API."""
+    t = Trazas()
+    caro = {"input_tokens": 1_000_000, "output_tokens": 0}       # 4 USD > tope de 3
+    correr([paso([h("t1", "docs_leer_pagina", {})], "tool_use", usage=caro)], trazas=t, tope_costo_usd=3.0)
+    r, c, _ = correr([paso([tx("ok")], "end_turn")], trazas=t, ctx=Ctx("C01", "F3", "B"), tope_costo_usd=3.0)
+    assert r.estado == "incompleta" and "tope de costo" in r.motivo and c.pedidos == []

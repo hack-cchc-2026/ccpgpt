@@ -5,6 +5,7 @@ herramientas y F4. Todo queda en una base SQLite local (fuera del repositorio).
 """
 import hashlib
 import json
+import math
 import os
 import re
 import sqlite3
@@ -45,6 +46,64 @@ def _carpetas_fotos() -> list[Path]:
 
 class ErrorConector(Exception):
     """Error esperado: el mensaje dice qué hacer."""
+
+
+# --- Argumentos MCP: un valor mal tipado es un error de la llamada, no un «error interno» --------
+def _entero(args: dict, clave: str, defecto: int | None, minimo: int | None = None,
+            maximo: int | None = None) -> int | None:
+    v = args.get(clave)
+    if v is None:
+        return defecto
+    if isinstance(v, bool) or not isinstance(v, (int, float, str)):
+        raise ErrorConector(f"«{clave}» debe ser un número entero.")
+    try:
+        f = float(v)
+    except ValueError:
+        raise ErrorConector(f"«{clave}» debe ser un número entero, no «{v}».") from None
+    if not math.isfinite(f) or f != int(f):
+        raise ErrorConector(f"«{clave}» debe ser un número entero, no «{v}».")
+    n = int(f)
+    if (minimo is not None and n < minimo) or (maximo is not None and n > maximo):
+        rango = (f"entre {minimo} y {maximo}" if minimo is not None and maximo is not None
+                 else f"al menos {minimo}" if minimo is not None else f"a lo más {maximo}")
+        raise ErrorConector(f"«{clave}» debe estar {rango}.")
+    return n
+
+
+def _numero(args: dict, clave: str, defecto: float | None, minimo: float | None = None,
+            positivo: bool = False) -> float | None:
+    v = args.get(clave)
+    if v is None:
+        return defecto
+    if isinstance(v, bool) or not isinstance(v, (int, float, str)):
+        raise ErrorConector(f"«{clave}» debe ser un número.")
+    try:
+        f = float(v)
+    except ValueError:
+        raise ErrorConector(f"«{clave}» debe ser un número, no «{v}».") from None
+    if not math.isfinite(f):
+        raise ErrorConector(f"«{clave}» debe ser un número finito.")
+    if positivo and f <= 0:
+        raise ErrorConector(f"«{clave}» debe ser mayor que cero.")
+    if minimo is not None and f < minimo:
+        raise ErrorConector(f"«{clave}» debe ser al menos {minimo:g}.")
+    return f
+
+
+def _division(args: dict) -> str:
+    d = args.get("division")
+    if d is None or d == "":
+        return "42"
+    if str(d) not in ("41", "42", "43"):
+        raise ErrorConector("«division» debe ser 41 (edificación), 42 (obras civiles) o 43 (especialidades).")
+    return str(d)
+
+
+def _texto_opcional(args: dict, clave: str) -> str | None:
+    v = args.get(clave)
+    if v is not None and not isinstance(v, str):
+        raise ErrorConector(f"«{clave}» debe ser texto.")
+    return v
 
 
 def _dir_descargas_por_defecto() -> Path:
@@ -165,6 +224,10 @@ class Sesion:
         return f[0] if f else None
 
     def abrir(self, codigo: str, modo: str | None = None) -> dict:
+        if not isinstance(codigo, str):
+            raise ErrorConector("«codigo» debe ser el código de la licitación, como texto.")
+        if modo is not None and not isinstance(modo, str):
+            raise ErrorConector("«modo» debe ser texto: ofertante.")
         modo = (modo or "ofertante").strip()
         if modo not in MODOS:
             raise ErrorConector(f"modo debe ser ofertante (o mandante por compatibilidad), no {modo}.")
@@ -248,7 +311,23 @@ class Sesion:
                     f"«python -m extractor adjuntos {codigo}» con la extensión ccpgpt de Chrome.")}
 
     # --- Proyectos de inversión: BIP + Mercado Público + SEIA ---------------------------
-    def proyecto(self, consulta: str) -> dict:
+    def _consulta_de_licitacion_abierta(self) -> str:
+        codigo = self._leer("caso")
+        lic = (self.indice.licitacion(codigo) or {}) if codigo else {}
+        # La ficha no trae un campo BIP: se busca «BIP 40077951-0» en nombre y descripción.
+        texto = f"{lic.get('nombre') or ''} {lic.get('descripcion') or ''}"
+        m = re.search(r"\bbip\D{0,15}(\d{7,8}(?:-[\dkK])?)", texto, re.I)
+        consulta = (m.group(1) if m else None) or lic.get("nombre")
+        if not consulta:
+            raise ErrorConector("Indica en «consulta» el código BIP o el nombre de la obra (no hay "
+                                "una licitación abierta de donde tomarlo).")
+        return str(consulta)
+
+    def proyecto(self, consulta: str | None) -> dict:
+        if consulta is not None and not isinstance(consulta, str):
+            raise ErrorConector("«consulta» debe ser texto (o null para usar la licitación abierta).")
+        if not (consulta or "").strip():
+            consulta = self._consulta_de_licitacion_abierta()
         try:
             from bip import bip_tool
         except ImportError as e:
@@ -355,6 +434,13 @@ class Sesion:
                 "nota": "Todos los hallazgos están pendientes: una persona los aprueba o descarta."}
 
     def enrutar(self, consulta: str, aclaraciones: list[str] | None = None) -> dict:
+        if not isinstance(consulta, str):
+            raise ErrorConector("«consulta» debe ser el texto del pedido del usuario.")
+        if isinstance(aclaraciones, str):
+            aclaraciones = [aclaraciones]
+        if aclaraciones is not None and (not isinstance(aclaraciones, list)
+                                         or not all(isinstance(a, str) for a in aclaraciones)):
+            raise ErrorConector("«aclaraciones» debe ser una lista de textos.")
         if not (consulta or "").strip():
             raise ErrorConector("Indica el pedido del usuario en «consulta».")
         ruta = enrutar_pedido(consulta, cliente=None, aclaraciones=aclaraciones)
@@ -362,12 +448,12 @@ class Sesion:
 
     def actualizar_presupuesto(self, args: dict) -> dict:
         """Trae al presente el presupuesto del caso abierto o de un monto entregado."""
-        monto_clp = args.get("monto_clp")
-        fecha_base = args.get("fecha_base")
-        fecha_destino = args.get("fecha_destino")
-        plazo_meses = 12 if args.get("plazo_meses") is None else int(args["plazo_meses"])
-        rezago_meses = 12 if args.get("rezago_meses") is None else int(args["rezago_meses"])
-        division = args.get("division") or "42"
+        monto_clp = _numero(args, "monto_clp", None, positivo=True)
+        fecha_base = _texto_opcional(args, "fecha_base")
+        fecha_destino = _texto_opcional(args, "fecha_destino")
+        plazo_meses = _entero(args, "plazo_meses", 12, 1, 120)
+        rezago_meses = _entero(args, "rezago_meses", 12, 0, 120)
+        division = _division(args)
 
         if monto_clp is not None:
             supuesto = None
@@ -386,13 +472,14 @@ class Sesion:
                 )
             except ValueError as e:
                 raise ErrorConector(str(e)) from e
-            return {
+            salida = {
                 "modo_consulta": "monto_directo",
                 "supuesto_fecha_base": supuesto,
                 "resumen": act,
                 "sensibilidad_rezago": sens,
                 "prueba_estres": estres,
             }
+            return self._con_calculo_id("presupuesto_actualizar", args, salida, "pres")
 
         codigo, _ = self.caso()
         try:
@@ -419,35 +506,48 @@ class Sesion:
             ),
         }
 
+    def _con_calculo_id(self, herramienta: str, args: dict, salida: dict, prefijo: str) -> dict:
+        """Con una licitación abierta, el cálculo con monto directo también queda citable (F4)."""
+        codigo = self._leer("caso")
+        if not codigo:
+            return salida
+        cid = self.registro.guardar_calculo(codigo, herramienta, args, salida, prefijo)
+        return {"calculo_id": cid, **salida}
+
     def revisar_admisibilidad(self, args: dict) -> dict:
         """Checklist de admisibilidad (ficha + bases) y contraste con la oferta, si viene."""
         codigo, _ = self.caso()
         oferta = args.get("oferta")
         if oferta is not None and not isinstance(oferta, dict):
             raise ErrorConector("«oferta» debe ser un objeto (ver el esquema de la herramienta).")
+        if oferta:
+            if oferta.get("garantia_seriedad") is not None and not isinstance(oferta["garantia_seriedad"], dict):
+                raise ErrorConector("«oferta.garantia_seriedad» debe ser un objeto con monto_clp, vencimiento, etc.")
+            if oferta.get("anexos_incluidos") is not None and not isinstance(oferta["anexos_incluidos"], list):
+                raise ErrorConector("«oferta.anexos_incluidos» debe ser una lista.")
         resultado = revisar_admisibilidad(self.indice, codigo, oferta)
         cid = self.registro.guardar_calculo(codigo, "oferta_revisar_admisibilidad", args, resultado, "adm")
         return {"calculo_id": cid, **resultado}
 
     def evaluar_riesgo_hibrido(self, args: dict) -> dict:
         """Ejecuta Presupuesto al Presente + M7 (desierta) + Monte Carlo correlacionado + VE."""
-        monto_clp = args.get("monto_clp")
-        fecha_base = args.get("fecha_base")
-        fecha_destino = args.get("fecha_destino")
-        rezago_meses = 12 if args.get("rezago_meses") is None else int(args["rezago_meses"])
-        plazo_meses = 12 if args.get("plazo_meses") is None else int(args["plazo_meses"])
-        oferta_clp = args.get("oferta_clp")
-        costo_estimado_clp = args.get("costo_estimado_clp")
-        costo_ofertar_clp = args.get("costo_ofertar_clp")
-        tipo_contrato = args.get("tipo_contrato") or "suma_alzada"
+        monto_clp = _numero(args, "monto_clp", None, positivo=True)
+        fecha_base = _texto_opcional(args, "fecha_base")
+        fecha_destino = _texto_opcional(args, "fecha_destino")
+        rezago_meses = _entero(args, "rezago_meses", 12, 0, 120)
+        plazo_meses = _entero(args, "plazo_meses", 12, 1, 120)
+        oferta_clp = _numero(args, "oferta_clp", None, positivo=True)
+        costo_estimado_clp = _numero(args, "costo_estimado_clp", None, positivo=True)
+        costo_ofertar_clp = _numero(args, "costo_ofertar_clp", None, minimo=0)
+        tipo_contrato = _texto_opcional(args, "tipo_contrato") or "suma_alzada"
         reajuste = bool(args.get("reajuste_polinomico", False))
-        n_comp = int(args["n_competidores"]) if args.get("n_competidores") is not None else None
-        margen_meta = 8.0 if args.get("margen_meta_pct") is None else float(args["margen_meta_pct"])
-        division = args.get("division") or "42"
-        n_iter = 3000 if args.get("n_iteraciones") is None else int(args["n_iteraciones"])
+        n_comp = _entero(args, "n_competidores", None, 1, 200)
+        margen_meta = _numero(args, "margen_meta_pct", 8.0)
+        division = _division(args)
+        n_iter = _entero(args, "n_iteraciones", 3000, 100, 20_000)
         usar_mercado_vivo = bool(args.get("usar_mercado_vivo", False))
         refrescar_ine = bool(args.get("refrescar_ine", False))
-        max_comp = 5 if args.get("max_comparables") is None else int(args["max_comparables"])
+        max_comp = _entero(args, "max_comparables", 5, 1, 50)
 
         if monto_clp is not None:
             datos_mercado = None
@@ -492,8 +592,9 @@ class Sesion:
                 raise ErrorConector(str(e)) from e
             if supuesto:
                 res.setdefault("advertencias", []).insert(0, supuesto)
-            return {"modo_consulta": "monto_directo", "supuesto_fecha_base": supuesto,
-                    "presupuesto_al_presente": act, **res}
+            salida = {"modo_consulta": "monto_directo", "supuesto_fecha_base": supuesto,
+                      "presupuesto_al_presente": act, **res}
+            return self._con_calculo_id("riesgo_hibrido_evaluar", args, salida, "hib")
 
         codigo, _ = self.caso()
         datos_mercado = None
@@ -593,18 +694,18 @@ class Sesion:
         from agente.reglas.riesgo_hibrido import evaluar_riesgo_hibrido_caso, puertos_hibridos_para_caso
 
         codigo, _ = self.caso()
-        fecha_base = args.get("fecha_base")
-        fecha_destino = args.get("fecha_destino")
-        rezago_meses = 12 if args.get("rezago_meses") is None else int(args["rezago_meses"])
-        plazo_meses = 12 if args.get("plazo_meses") is None else int(args["plazo_meses"])
-        oferta_clp = args.get("oferta_clp")
-        costo_estimado_clp = args.get("costo_estimado_clp")
-        costo_ofertar_clp = args.get("costo_ofertar_clp")
-        tipo_contrato = args.get("tipo_contrato") or "suma_alzada"
+        fecha_base = _texto_opcional(args, "fecha_base")
+        fecha_destino = _texto_opcional(args, "fecha_destino")
+        rezago_meses = _entero(args, "rezago_meses", 12, 0, 120)
+        plazo_meses = _entero(args, "plazo_meses", 12, 1, 120)
+        oferta_clp = _numero(args, "oferta_clp", None, positivo=True)
+        costo_estimado_clp = _numero(args, "costo_estimado_clp", None, positivo=True)
+        costo_ofertar_clp = _numero(args, "costo_ofertar_clp", None, minimo=0)
+        tipo_contrato = _texto_opcional(args, "tipo_contrato") or "suma_alzada"
         reajuste = bool(args.get("reajuste_polinomico", False))
-        n_comp = int(args["n_competidores"]) if args.get("n_competidores") is not None else None
-        margen_meta = 8.0 if args.get("margen_meta_pct") is None else float(args["margen_meta_pct"])
-        n_iter = 3000 if args.get("n_iteraciones") is None else int(args["n_iteraciones"])
+        n_comp = _entero(args, "n_competidores", None, 1, 200)
+        margen_meta = _numero(args, "margen_meta_pct", 8.0)
+        n_iter = _entero(args, "n_iteraciones", 3000, 100, 20_000)
         oferta_adm = args.get("oferta")
         if oferta_adm is not None and not isinstance(oferta_adm, dict):
             raise ErrorConector("«oferta» debe ser un objeto (ver el esquema de la herramienta).")
@@ -655,6 +756,10 @@ class Sesion:
                                        "admisibilidad con falla")
         hallazgos = self.registro.hallazgos(codigo)
         ruta = clasificar_rapido(f"Diagnóstico integral y decisión de ofertar para {codigo}")
+        if ruta.codigo_mp is None:
+            # Un caso local (C01) no es un código MP: se toma el de la ficha descargada (A02-11).
+            codigo_ficha = (self.indice.licitacion(codigo) or {}).get("codigo")
+            ruta = ruta.model_copy(update={"codigo_mp": codigo_ficha or codigo})
         # El híbrido ya corrió: se registra con la entrada de la herramienta y los puertos lo
         # reutilizan (antes se recalculaba el Monte Carlo con otro calculo_id).
         entrada_hib = {k: v for k, v in args.items() if k != "oferta"}
@@ -716,6 +821,7 @@ class Sesion:
             "motivos_semaforo": motivos_semaforo,
             "supuestos_activos": supuestos_activos,
             "sensibilidad_rezago": pres["sensibilidad_rezago"],
+            "definiciones_desierta": hib.get("definiciones_desierta"),
             "cuadratura_ficha_itemizado": cuad or None,
             "recomendaciones_precio": hib["recomendaciones_precio"],
             "matriz_riesgo_resumen": hib["matriz_riesgo"]["resumen"],

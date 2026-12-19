@@ -150,12 +150,20 @@ def _detectar_encabezado(filas: list[tuple]) -> tuple[int, dict[str, int]] | Non
     return (mejor[1], mejor[2]) if mejor else None
 
 
+_HOJA_NO_ITEMIZADO = re.compile(r"\b(?:apu|analisis|resumen|consolidado)\b")
+
+
 def _leer_xlsx(ruta: Path) -> list[dict]:
     import openpyxl
 
     wb = openpyxl.load_workbook(ruta, data_only=True, read_only=True)
+    # Un itemizado puede venir partido en hojas (por capítulo): se leen todas. Las hojas de
+    # análisis de precios o de resumen repiten partidas y se saltan.
+    partidas: list[dict] = []
     try:
         for nombre_hoja in wb.sheetnames:
+            if _HOJA_NO_ITEMIZADO.search(_norm_col(nombre_hoja)):
+                continue
             ws = wb[nombre_hoja]
             celdas = [list(f) for f in ws.iter_rows()]
             filas = [tuple(getattr(c, "value", None) for c in f) for f in celdas]
@@ -174,7 +182,6 @@ def _leer_xlsx(ruta: Path) -> list[dict]:
                         fila = list(filas[n])
                         fila[i_cod] = f"{c.value:.{len(formato.group(1))}f}"
                         filas[n] = tuple(fila)
-            partidas: list[dict] = []
             for fila in filas[fila_enc + 1:]:
                 def val(campo):
                     i = mapa.get(campo)
@@ -203,10 +210,10 @@ def _leer_xlsx(ruta: Path) -> list[dict]:
                     "precio_unitario": pu,
                     "es_titulo": es_titulo,
                 })
-            if partidas:
-                return partidas
     finally:
         wb.close()
+    if partidas:
+        return partidas
     raise ValueError(f"No se encontró una tabla de itemizado con encabezados reconocibles en {ruta.name}.")
 
 

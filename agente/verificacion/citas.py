@@ -10,9 +10,15 @@ UMBRAL = 92
 LARGO_MINIMO = 15
 
 
+_EQUIVALENTES = str.maketrans({"“": '"', "”": '"', "„": '"', "‘": "'", "’": "'",
+                               "—": "-", "–": "-", "‒": "-", "−": "-"})
+
+
 def _norm(s: str) -> str:
     s = unicodedata.normalize("NFKC", s).lower()
-    s = re.sub(r"-\n", "", s)                 # guiones de corte de línea
+    s = s.replace("\u00ad", "")                # guion blando invisible
+    s = re.sub(r"-[ \t]*\r?\n", "", s)          # guiones de corte de línea (también \r\n)
+    s = s.translate(_EQUIVALENTES)            # comillas tipográficas y rayas
     s = s.replace("«", "").replace("»", "")   # marcas del fragmento de docs_buscar
     return re.sub(r"\s+", " ", s).strip()
 

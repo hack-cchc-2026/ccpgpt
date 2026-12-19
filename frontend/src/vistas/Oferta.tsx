@@ -10,7 +10,7 @@ const ESTADO = {
 
 /** Lo que el ofertante necesita para decidir y preparar su oferta. Usa un perfil de empresa de ejemplo. */
 export function Oferta() {
-  const { caso, hallazgos, decisiones: { de } } = useCaso()
+  const { caso, esReal, hallazgos, decisiones: { de } } = useCaso()
   const [listos, setListos] = useState<Set<number>>(() => new Set())
   const [copiada, setCopiada] = useState<number | null>(null)
 
@@ -35,7 +35,15 @@ export function Oferta() {
     <div className="ficha-grid">
       <div className="columna">
         <section className="tarjeta vidrio">
-          <h2 className="tarjeta__t">¿Puedes postular?</h2>
+          <h2 className="tarjeta__t">¿Puedes postular? {!esReal && <span className="tenue">ejemplo</span>}</h2>
+          {esReal ? (
+            // Una licitación real no tiene este checklist de ejemplo (MOP vial, BA-01): mostrarlo como
+            // veredicto inventaría un incumplimiento (A10-18).
+            <p className="aviso">
+              La admisibilidad de esta licitación se revisa con tu IA (herramienta oferta_revisar_admisibilidad),
+              que cita la ficha y las bases. Aquí no se muestra un veredicto sin esa revisión.
+            </p>
+          ) : (<>
           <p className={noCumple ? 'veredicto veredicto--no' : 'veredicto'}>
             {noCumple ? `Tu empresa no cumple ${noCumple} ${noCumple === 1 ? 'requisito' : 'requisitos'} de admisibilidad.` : 'Tu empresa cumple los requisitos de admisibilidad.'}
           </p>
@@ -50,7 +58,8 @@ export function Oferta() {
               </li>
             ))}
           </ul>
-          <p className="nota">Con el perfil de empresa de ejemplo · citas en BA-01</p>
+          <p className="nota">Ilustrativo: perfil de empresa de ejemplo · citas en BA-01</p>
+          </>)}
         </section>
 
         <section className="tarjeta vidrio">

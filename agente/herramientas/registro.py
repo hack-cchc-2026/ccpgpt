@@ -51,17 +51,22 @@ class Registro:
         res_json = _limpio(json.dumps(resultado, sort_keys=True, ensure_ascii=False))
         entrada = json.loads(_limpio(json.dumps(entrada, ensure_ascii=False)))
         base = json.dumps([caso_id, herramienta, entrada], sort_keys=True, ensure_ascii=False)
-        calculo_id = f"{prefijo}-{hashlib.sha256(base.encode()).hexdigest()[:6]}"
-        previo = self.db.execute(
-            "SELECT resultado_json FROM calculos WHERE calculo_id=?", (calculo_id,)
-        ).fetchone()
-        if previo is not None:
-            if previo[0] == res_json:
+        semilla, largo = base, 6
+        while True:
+            calculo_id = f"{prefijo}-{hashlib.sha256(semilla.encode()).hexdigest()[:largo]}"
+            previo = self.db.execute(
+                "SELECT caso_id, resultado_json FROM calculos WHERE calculo_id=?", (calculo_id,)
+            ).fetchone()
+            if previo is None:
+                break
+            if previo == (caso_id, res_json):
                 return calculo_id
-            base_res = json.dumps([caso_id, herramienta, entrada, res_json],
-                                  sort_keys=True, ensure_ascii=False)
-            calculo_id = f"{prefijo}-{hashlib.sha256(base_res.encode()).hexdigest()[:8]}"
-        self.db.execute("INSERT OR IGNORE INTO calculos VALUES (?,?,?,?,?)",
+            # El id ya existe con otro resultado o en otro caso (el id es global): se alarga el
+            # hash hasta dar con uno libre, en vez de devolver un id que no es de este caso.
+            semilla = json.dumps([caso_id, herramienta, entrada, res_json],
+                                 sort_keys=True, ensure_ascii=False)
+            largo += 2
+        self.db.execute("INSERT INTO calculos VALUES (?,?,?,?,?)",
                         (calculo_id, caso_id, herramienta,
                          json.dumps(entrada, ensure_ascii=False),
                          res_json))
@@ -153,6 +158,7 @@ class Registro:
         salida = [dict(zip(cols, f)) for f in filas]
         for h in salida:
             h["citas_adicionales"] = json.loads(h["citas_adicionales"] or "[]")
+            h["calculo_ids"] = json.loads(h["calculo_ids"] or "[]")
         return salida
 
     # --- Intentos (para medir citas válidas antes del filtro) ------------------------
