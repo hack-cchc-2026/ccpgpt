@@ -26,8 +26,10 @@ from extractor.red import ErrorRed, Respuesta, get
 FUENTE = "Mercado Público: ficha pública + API OCDS de ChileCompra"
 TIPOS_DOC = {"bases_administrativas": "BA", "eett": "ET", "itemizado": "IT",
              "laminas": "LA", "otro": "OT"}
-EXTENSIONES = {"itemizado": {".csv"}}                   # lo que hoy lee agente/ingesta
-EXTENSION_POR_DEFECTO = {".pdf"}
+# Lo que hoy lee agente/ingesta: PDF (con OCR si es escaneado), Word .docx e itemizado en CSV.
+# Excel (.xlsx/.xls), .doc antiguo, planos .dwg e imágenes todavía no: quedan omitidos.
+EXTENSIONES = {"itemizado": {".csv"}}
+EXTENSION_POR_DEFECTO = {".pdf", ".docx"}
 TELEFONO = re.compile(r"\+56[\s-]?9?[\s-]?\d{4}[\s-]?\d{4}\b")
 ADJUNTOS_MOTIVO = ("Los adjuntos (bases, EETT, itemizado) no están en la foto. Para traerlos, pide "
                    "al usuario que corra «python -m extractor adjuntos CODIGO»: se le abre el "

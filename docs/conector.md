@@ -87,7 +87,7 @@ RUTA/.venv/bin/python -m conector      con PYTHONPATH=RUTA
 ## Variables
 
 - `CCPGPT_DB`: base local (por defecto `estado/conector.sqlite`, ignorada por git).
-- `CCPGPT_FOTOS`: carpetas extra con fotos, separadas por `:`. Siempre mira `fotos/` y `evals/casos/`.
+- `CCPGPT_FOTOS`: carpetas con fotos, separadas por `:`. La primera es donde bajan `licitacion_descargar` y `python -m extractor` (si no está, `fotos/` del repo), así los adjuntos que la persona registra en la terminal caen donde abre el conector. Si un código está en varias carpetas, gana la de `CCPGPT_FOTOS`. Siempre mira además `fotos/` y `evals/casos/`.
 - `CCPGPT_OCR`: motor de OCR (`auto`, `vision`, `tesseract`, `0`).
 
 ## Pruebas
