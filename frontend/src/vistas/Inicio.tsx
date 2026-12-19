@@ -28,7 +28,7 @@ export function Inicio() {
   }
   const irAConectar = () => {
     sessionStorage.setItem(CLAVE_INICIO, '1')
-    navegar('/perfil')
+    navegar('/conectar')
   }
 
   return (

@@ -7,6 +7,7 @@ import type { Ctx } from './ui/contexto.ts'
 import { Icono, type NombreIcono } from './ui/iconos.tsx'
 import { BandejaGlass } from './vistas/Bandeja.tsx'
 import { CasoLayout } from './vistas/Caso.tsx'
+import { ConectarIA } from './vistas/ConectarIA.tsx'
 import { HallazgosGlass } from './vistas/Hallazgos.tsx'
 import { CLAVE_INICIO, Inicio } from './vistas/Inicio.tsx'
 import { Informe } from './vistas/Informe.tsx'
@@ -59,6 +60,7 @@ function Shell() {
           </div>
           <nav className="lateral__nav" aria-label="Secciones">
             {item('/', 'bandeja', 'Oportunidades', pathname === '/' || pathname.startsWith('/caso') || pathname.startsWith('/licitacion'))}
+            {item('/conectar', 'ia', 'Conecta tu IA', pathname === '/conectar', 'conectar-ia')}
             {item('/perfil', 'perfil', 'Mi empresa', pathname === '/perfil', 'empresa')}
           </nav>
           <button className="lateral__recorrido" onClick={() => setRecorrido(true)}>Ver el recorrido guiado</button>
@@ -94,6 +96,7 @@ createRoot(document.getElementById('root')!).render(
         <Route element={<Shell />}>
           <Route index element={<BandejaGlass />} />
           <Route path="perfil" element={<PerfilVista />} />
+          <Route path="conectar" element={<ConectarIA />} />
           <Route path="licitacion/:codigo" element={<FichaLicitacion />} />
           <Route path="caso/:caso" element={<CasoLayout />}>
             <Route index element={<HallazgosGlass />} />
