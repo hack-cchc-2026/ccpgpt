@@ -8,6 +8,7 @@ import re
 import sqlite3
 from pathlib import Path
 
+from agente.ingesta.ocr import CACHE_POR_DEFECTO, CacheOCR, motor
 from agente.ingesta.pdf import paginas_pdf
 from agente.ingesta.pii import TablaPII, borrar_pii
 from agente.ingesta.planillas import leer_itemizado, paginas_itemizado
@@ -18,6 +19,7 @@ CREATE TABLE IF NOT EXISTS documentos (
     PRIMARY KEY (caso_id, doc_id));
 CREATE TABLE IF NOT EXISTS paginas (
     caso_id TEXT, doc_id TEXT, pagina INTEGER, texto TEXT, sha256 TEXT, requiere_ocr INTEGER,
+    lectura TEXT DEFAULT 'texto',
     PRIMARY KEY (caso_id, doc_id, pagina));
 CREATE VIRTUAL TABLE IF NOT EXISTS paginas_fts USING fts5(
     texto, caso_id UNINDEXED, doc_id UNINDEXED, pagina UNINDEXED,
@@ -32,9 +34,15 @@ CREATE TABLE IF NOT EXISTS pii_mapa (caso_id TEXT, marcador TEXT, original TEXT)
 
 
 class Indice:
-    def __init__(self, db: sqlite3.Connection):
+    def __init__(self, db: sqlite3.Connection, ocr=None, cache_ocr: Path | None = CACHE_POR_DEFECTO):
+        """ocr: (nombre, función) de agente.ingesta.ocr.motor(); None usa CCPGPT_OCR."""
         self.db = db
         self.db.executescript(ESQUEMA)
+        columnas = {f[1] for f in self.db.execute("PRAGMA table_info(paginas)")}
+        if "lectura" not in columnas:                  # bases creadas antes del OCR
+            self.db.execute("ALTER TABLE paginas ADD COLUMN lectura TEXT DEFAULT 'texto'")
+        self.ocr = ocr if ocr is not None else motor()
+        self.cache_ocr = CacheOCR(cache_ocr)
 
     # --- Ingesta ---------------------------------------------------------------
     def ingerir_foto(self, caso_id: str, dir_foto: Path) -> dict:
@@ -52,11 +60,12 @@ class Indice:
                 self._guardar_partidas(caso_id, d["doc_id"], partidas, tabla)
                 paginas = paginas_itemizado(partidas, d["doc_id"])
             else:
-                paginas = paginas_pdf(ruta)
+                paginas = paginas_pdf(ruta, self.ocr, self.cache_ocr)
             for p in paginas:
                 p["texto"] = borrar_pii(p["texto"], tabla)
             self._guardar_paginas(caso_id, d, sha, paginas)
             resumen[d["doc_id"]] = {"paginas": len(paginas),
+                                    "leidas_con_ocr": sum(p.get("lectura") == "ocr" for p in paginas),
                                     "requieren_ocr": sum(p["requiere_ocr"] for p in paginas)}
         datos = json.loads(borrar_pii(json.dumps(licitacion, ensure_ascii=False), tabla))
         self.db.execute("INSERT OR REPLACE INTO licitaciones VALUES (?,?)",
@@ -76,9 +85,9 @@ class Indice:
                         (caso_id, d["doc_id"], d["tipo"], d["archivo"], sha, len(paginas)))
         for p in paginas:
             h = hashlib.sha256(p["texto"].encode()).hexdigest()
-            self.db.execute("INSERT INTO paginas VALUES (?,?,?,?,?,?)",
+            self.db.execute("INSERT INTO paginas VALUES (?,?,?,?,?,?,?)",
                             (caso_id, d["doc_id"], p["pagina"], p["texto"], h,
-                             int(p["requiere_ocr"])))
+                             int(p["requiere_ocr"]), p.get("lectura", "texto")))
             self.db.execute("INSERT INTO paginas_fts VALUES (?,?,?,?)",
                             (p["texto"], caso_id, d["doc_id"], p["pagina"]))
 
@@ -100,6 +109,11 @@ class Indice:
 
     def pagina(self, caso_id: str, doc_id: str, pagina: int) -> str | None:
         f = self.db.execute("SELECT texto FROM paginas WHERE caso_id=? AND doc_id=? AND pagina=?",
+                            (caso_id, doc_id, pagina)).fetchone()
+        return f[0] if f else None
+
+    def lectura(self, caso_id: str, doc_id: str, pagina: int) -> str | None:
+        f = self.db.execute("SELECT lectura FROM paginas WHERE caso_id=? AND doc_id=? AND pagina=?",
                             (caso_id, doc_id, pagina)).fetchone()
         return f[0] if f else None
 

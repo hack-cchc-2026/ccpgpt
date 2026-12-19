@@ -1,0 +1,2169 @@
+{
+ "uri": "https://api.mercadopublico.cl/APISOCDS/OCDS/tender/5061-55-L125",
+ "version": "1.1",
+ "publishedDate": "2025-07-23T10:42:30Z",
+ "releases": [
+  {
+   "ocid": "ocds-70d2nz-5061-55-L125",
+   "id": "06e35153-5061-55-L125",
+   "date": "2025-06-18T12:33:53Z",
+   "tag": [
+    "tender"
+   ],
+   "initiationType": "tender",
+   "parties": [
+    {
+     "name": "I MUNICIPALIDAD DE TEMUCO | Municipalidad de Temuco-Salud",
+     "id": "CL-MP-5974",
+     "identifier": {
+      "id": "691907007",
+      "legalName": "I MUNICIPALIDAD DE TEMUCO",
+      "scheme": "CL-RUT"
+     },
+     "address": {
+      "streetAddress": "PARA COORDINAR COMUNICARSE CON PERSONA SINTÉTICA. FONO 000000000",
+      "region": "Región de la Araucanía ",
+      "countryName": "Chile"
+     },
+     "contactPoint": {
+      "name": "Proveedor Sintético 1"
+     },
+     "roles": [
+      "procuringEntity",
+      "buyer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "5974",
+       "legalName": "I MUNICIPALIDAD DE TEMUCO",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Comprador/Unidad/5974"
+      }
+     ]
+    }
+   ],
+   "tender": {
+    "id": "5061-55-L125",
+    "title": "SCHC N°141 Habilitación espacio clínico y administrativo para Cesfam El Carmen",
+    "description": "Habilitación espacio clínico y administrativo para box padi y some Cesfam El Carmen, según especificaciones técnicas. ",
+    "status": "active",
+    "value": {
+     "amount": 6750000.0,
+     "currency": "CLP"
+    },
+    "procuringEntity": {
+     "name": "I MUNICIPALIDAD DE TEMUCO | Municipalidad de Temuco-Salud",
+     "id": "CL-MP-5974"
+    },
+    "items": [
+     {
+      "id": "42877643",
+      "description": "Servicios de construcción y mantenimiento / Construcción de edificios en general / Construcción de obras civiles y infraestructuras / Construcción de obras civiles",
+      "quantity": 1.0,
+      "unit": {
+       "name": "Global"
+      },
+      "classification": {
+       "id": "72131702",
+       "scheme": "UNSPSC",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Productos/Categoria/72131702"
+      }
+     }
+    ],
+    "procurementMethod": "open",
+    "procurementMethodDetails": "Licitación Pública Menor a 100 UTM (L1)",
+    "tenderPeriod": {
+     "startDate": "2025-06-18T12:33:45Z",
+     "endDate": "2025-07-03T15:30:00Z",
+     "durationInDays": 15
+    },
+    "awardPeriod": {
+     "startDate": "2025-07-03T15:31:00Z",
+     "endDate": "2025-08-18T18:00:00Z",
+     "durationInDays": 2
+    },
+    "hasEnquiries": false,
+    "enquiryPeriod": {
+     "startDate": "2025-06-18T12:33:45Z",
+     "endDate": "2025-06-26T15:30:00Z",
+     "durationInDays": 8
+    }
+   },
+   "language": "es"
+  },
+  {
+   "ocid": "ocds-70d2nz-5061-55-L125",
+   "id": "45c5d8f8-5061-55-L125",
+   "date": "2025-06-18T12:33:45Z",
+   "tag": [
+    "tender",
+    "tenderUpdate"
+   ],
+   "initiationType": "tender",
+   "parties": [
+    {
+     "name": "I MUNICIPALIDAD DE TEMUCO | Municipalidad de Temuco-Salud",
+     "id": "CL-MP-5974",
+     "identifier": {
+      "id": "691907007",
+      "legalName": "I MUNICIPALIDAD DE TEMUCO",
+      "scheme": "CL-RUT"
+     },
+     "address": {
+      "streetAddress": "PARA COORDINAR COMUNICARSE CON PERSONA SINTÉTICA. FONO 000000000",
+      "region": "Región de la Araucanía ",
+      "countryName": "Chile"
+     },
+     "contactPoint": {
+      "name": "Proveedor Sintético 1"
+     },
+     "roles": [
+      "procuringEntity",
+      "buyer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "5974",
+       "legalName": "I MUNICIPALIDAD DE TEMUCO",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Comprador/Unidad/5974"
+      }
+     ]
+    }
+   ],
+   "tender": {
+    "id": "5061-55-L125",
+    "title": "SCHC N°141 Habilitación espacio clínico y administrativo para Cesfam El Carmen",
+    "description": "Habilitación espacio clínico y administrativo para box padi y some Cesfam El Carmen, según especificaciones técnicas. ",
+    "status": "active",
+    "statusDetails": "6-Cerrada",
+    "value": {
+     "amount": 6750000.0,
+     "currency": "CLP"
+    },
+    "procuringEntity": {
+     "name": "I MUNICIPALIDAD DE TEMUCO | Municipalidad de Temuco-Salud",
+     "id": "CL-MP-5974"
+    },
+    "items": [
+     {
+      "id": "42877643",
+      "description": "Servicios de construcción y mantenimiento / Construcción de edificios en general / Construcción de obras civiles y infraestructuras / Construcción de obras civiles",
+      "quantity": 1.0,
+      "unit": {
+       "name": "Global"
+      },
+      "classification": {
+       "id": "72131702",
+       "scheme": "UNSPSC",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Productos/Categoria/72131702"
+      }
+     }
+    ],
+    "procurementMethod": "open",
+    "procurementMethodDetails": "Licitación Pública Menor a 100 UTM (L1)",
+    "tenderPeriod": {
+     "startDate": "2025-06-18T12:33:45Z",
+     "endDate": "2025-07-03T15:30:00Z",
+     "durationInDays": 15
+    },
+    "awardPeriod": {
+     "startDate": "2025-07-03T15:31:00Z",
+     "endDate": "2025-08-18T18:00:00Z",
+     "durationInDays": 2
+    },
+    "hasEnquiries": true,
+    "enquiryPeriod": {
+     "startDate": "2025-06-18T12:33:45Z",
+     "endDate": "2025-06-26T15:30:00Z",
+     "durationInDays": 8
+    },
+    "enquiries": [
+     {
+      "id": "6583089",
+      "date": "2025-06-18T19:32:54Z",
+      "description": "Se considera visita a terreno?",
+      "answer": "No se contempla visita a terreno obligatoria",
+      "dateAnswered": "2025-06-27T08:05:55Z"
+     },
+     {
+      "id": "6586976",
+      "date": "2025-06-20T10:51:58Z",
+      "description": "INDICAR VISITA A TERRENO",
+      "answer": "No se contempla visita a terreno obligatoria",
+      "dateAnswered": "2025-06-27T08:06:14Z"
+     },
+     {
+      "id": "6589243",
+      "date": "2025-06-23T11:46:09Z",
+      "description": "indicar visita a terreno",
+      "answer": "No se contempla visita a terreno obligatoria",
+      "dateAnswered": "2025-06-27T08:06:22Z"
+     }
+    ]
+   },
+   "language": "es"
+  },
+  {
+   "ocid": "ocds-70d2nz-5061-55-L125",
+   "id": "9690f5e4-5061-55-L125",
+   "date": "2025-06-18T12:33:45Z",
+   "tag": [
+    "tender",
+    "tenderUpdate"
+   ],
+   "initiationType": "tender",
+   "parties": [
+    {
+     "name": "I MUNICIPALIDAD DE TEMUCO | Municipalidad de Temuco-Salud",
+     "id": "CL-MP-5974",
+     "identifier": {
+      "id": "691907007",
+      "legalName": "I MUNICIPALIDAD DE TEMUCO",
+      "scheme": "CL-RUT"
+     },
+     "address": {
+      "streetAddress": "PARA COORDINAR COMUNICARSE CON PERSONA SINTÉTICA. FONO 000000000",
+      "region": "Región de la Araucanía ",
+      "countryName": "Chile"
+     },
+     "contactPoint": {
+      "name": "Proveedor Sintético 1"
+     },
+     "roles": [
+      "procuringEntity",
+      "buyer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "5974",
+       "legalName": "I MUNICIPALIDAD DE TEMUCO",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Comprador/Unidad/5974"
+      }
+     ]
+    }
+   ],
+   "tender": {
+    "id": "5061-55-L125",
+    "title": "SCHC N°141 Habilitación espacio clínico y administrativo para Cesfam El Carmen",
+    "description": "Habilitación espacio clínico y administrativo para box padi y some Cesfam El Carmen, según especificaciones técnicas. ",
+    "status": "active",
+    "statusDetails": "6-Cerrada",
+    "value": {
+     "amount": 6750000.0,
+     "currency": "CLP"
+    },
+    "procuringEntity": {
+     "name": "I MUNICIPALIDAD DE TEMUCO | Municipalidad de Temuco-Salud",
+     "id": "CL-MP-5974"
+    },
+    "items": [
+     {
+      "id": "42877643",
+      "description": "Servicios de construcción y mantenimiento / Construcción de edificios en general / Construcción de obras civiles y infraestructuras / Construcción de obras civiles",
+      "quantity": 1.0,
+      "unit": {
+       "name": "Global"
+      },
+      "classification": {
+       "id": "72131702",
+       "scheme": "UNSPSC",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Productos/Categoria/72131702"
+      }
+     }
+    ],
+    "procurementMethod": "open",
+    "procurementMethodDetails": "Licitación Pública Menor a 100 UTM (L1)",
+    "tenderPeriod": {
+     "startDate": "2025-06-18T12:33:45Z",
+     "endDate": "2025-07-03T15:30:00Z",
+     "durationInDays": 15
+    },
+    "awardPeriod": {
+     "startDate": "2025-07-03T15:31:00Z",
+     "endDate": "2025-08-18T18:00:00Z",
+     "durationInDays": 2
+    },
+    "hasEnquiries": true,
+    "enquiryPeriod": {
+     "startDate": "2025-06-18T12:33:45Z",
+     "endDate": "2025-06-26T15:30:00Z",
+     "durationInDays": 8
+    },
+    "enquiries": [
+     {
+      "id": "6583089",
+      "date": "2025-06-18T19:32:54Z",
+      "description": "Se considera visita a terreno?",
+      "answer": "No se contempla visita a terreno obligatoria",
+      "dateAnswered": "2025-06-27T08:05:55Z"
+     },
+     {
+      "id": "6586976",
+      "date": "2025-06-20T10:51:58Z",
+      "description": "INDICAR VISITA A TERRENO",
+      "answer": "No se contempla visita a terreno obligatoria",
+      "dateAnswered": "2025-06-27T08:06:14Z"
+     },
+     {
+      "id": "6589243",
+      "date": "2025-06-23T11:46:09Z",
+      "description": "indicar visita a terreno",
+      "answer": "No se contempla visita a terreno obligatoria",
+      "dateAnswered": "2025-06-27T08:06:22Z"
+     }
+    ]
+   },
+   "language": "es"
+  },
+  {
+   "ocid": "ocds-70d2nz-5061-55-L125",
+   "id": "ebd45e5d-5061-55-L125",
+   "date": "2025-06-18T12:33:45Z",
+   "tag": [
+    "tender",
+    "tenderUpdate"
+   ],
+   "initiationType": "tender",
+   "parties": [
+    {
+     "name": "I MUNICIPALIDAD DE TEMUCO | Municipalidad de Temuco-Salud",
+     "id": "CL-MP-5974",
+     "identifier": {
+      "id": "691907007",
+      "legalName": "I MUNICIPALIDAD DE TEMUCO",
+      "scheme": "CL-RUT"
+     },
+     "address": {
+      "streetAddress": "PARA COORDINAR COMUNICARSE CON PERSONA SINTÉTICA. FONO 000000000",
+      "region": "Región de la Araucanía ",
+      "countryName": "Chile"
+     },
+     "contactPoint": {
+      "name": "Proveedor Sintético 1"
+     },
+     "roles": [
+      "procuringEntity",
+      "buyer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "5974",
+       "legalName": "I MUNICIPALIDAD DE TEMUCO",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Comprador/Unidad/5974"
+      }
+     ]
+    },
+    {
+     "name": "Proveedor Sintético 2",
+     "id": "CL-MP-900001",
+     "roles": [
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "1453379",
+       "legalName": "Proveedor Sintético 3",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/1453379"
+      }
+     ]
+    },
+    {
+     "name": "Proveedor Sintético 4",
+     "id": "CL-MP-900002",
+     "roles": [
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "1001335",
+       "legalName": "Proveedor Sintético 5",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/1001335"
+      }
+     ]
+    },
+    {
+     "name": "Proveedor Sintético 6",
+     "id": "CL-MP-900003",
+     "roles": [
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "970130",
+       "legalName": "Proveedor Sintético 7",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/970130"
+      }
+     ]
+    },
+    {
+     "name": "Proveedor Sintético 8",
+     "id": "CL-MP-900004",
+     "roles": [
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "852981",
+       "legalName": "Proveedor Sintético 9",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/852981"
+      }
+     ]
+    },
+    {
+     "name": "Proveedor Sintético 10",
+     "id": "CL-MP-900005",
+     "roles": [
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "1340848",
+       "legalName": "Proveedor Sintético 11",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/1340848"
+      }
+     ]
+    }
+   ],
+   "tender": {
+    "id": "5061-55-L125",
+    "title": "SCHC N°141 Habilitación espacio clínico y administrativo para Cesfam El Carmen",
+    "description": "Habilitación espacio clínico y administrativo para box padi y some Cesfam El Carmen, según especificaciones técnicas. ",
+    "status": "active",
+    "statusDetails": "6-Cerrada",
+    "value": {
+     "amount": 6750000.0,
+     "currency": "CLP"
+    },
+    "procuringEntity": {
+     "name": "I MUNICIPALIDAD DE TEMUCO | Municipalidad de Temuco-Salud",
+     "id": "CL-MP-5974"
+    },
+    "items": [
+     {
+      "id": "42877643",
+      "description": "Servicios de construcción y mantenimiento / Construcción de edificios en general / Construcción de obras civiles y infraestructuras / Construcción de obras civiles",
+      "quantity": 1.0,
+      "unit": {
+       "name": "Global"
+      },
+      "classification": {
+       "id": "72131702",
+       "scheme": "UNSPSC",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Productos/Categoria/72131702"
+      }
+     }
+    ],
+    "procurementMethod": "open",
+    "procurementMethodDetails": "Licitación Pública Menor a 100 UTM (L1)",
+    "tenderPeriod": {
+     "startDate": "2025-06-18T12:33:45Z",
+     "endDate": "2025-07-03T15:30:00Z",
+     "durationInDays": 15
+    },
+    "awardPeriod": {
+     "startDate": "2025-07-03T15:31:00Z",
+     "endDate": "2025-08-18T18:00:00Z",
+     "durationInDays": 2
+    },
+    "hasEnquiries": true,
+    "enquiryPeriod": {
+     "startDate": "2025-06-18T12:33:45Z",
+     "endDate": "2025-06-26T15:30:00Z",
+     "durationInDays": 8
+    },
+    "tenderers": [
+     {
+      "name": "Proveedor Sintético 5",
+      "id": "CL-MP-1001335"
+     },
+     {
+      "name": "Proveedor Sintético 11",
+      "id": "CL-MP-1340848"
+     },
+     {
+      "name": "Proveedor Sintético 3",
+      "id": "CL-MP-1453379"
+     },
+     {
+      "name": "Proveedor Sintético 9",
+      "id": "CL-MP-852981"
+     },
+     {
+      "name": "Proveedor Sintético 7",
+      "id": "CL-MP-970130"
+     }
+    ],
+    "enquiries": [
+     {
+      "id": "6583089",
+      "date": "2025-06-18T19:32:54Z",
+      "description": "Se considera visita a terreno?",
+      "answer": "No se contempla visita a terreno obligatoria",
+      "dateAnswered": "2025-06-27T08:05:55Z"
+     },
+     {
+      "id": "6586976",
+      "date": "2025-06-20T10:51:58Z",
+      "description": "INDICAR VISITA A TERRENO",
+      "answer": "No se contempla visita a terreno obligatoria",
+      "dateAnswered": "2025-06-27T08:06:14Z"
+     },
+     {
+      "id": "6589243",
+      "date": "2025-06-23T11:46:09Z",
+      "description": "indicar visita a terreno",
+      "answer": "No se contempla visita a terreno obligatoria",
+      "dateAnswered": "2025-06-27T08:06:22Z"
+     }
+    ]
+   },
+   "language": "es"
+  },
+  {
+   "ocid": "ocds-70d2nz-5061-55-L125",
+   "id": "71e1339f-5061-55-L125",
+   "date": "2025-06-18T12:33:45Z",
+   "tag": [
+    "tender",
+    "tenderUpdate"
+   ],
+   "initiationType": "tender",
+   "parties": [
+    {
+     "name": "I MUNICIPALIDAD DE TEMUCO | Municipalidad de Temuco-Salud",
+     "id": "CL-MP-5974",
+     "identifier": {
+      "id": "691907007",
+      "legalName": "I MUNICIPALIDAD DE TEMUCO",
+      "scheme": "CL-RUT"
+     },
+     "address": {
+      "streetAddress": "PARA COORDINAR COMUNICARSE CON PERSONA SINTÉTICA. FONO 000000000",
+      "region": "Región de la Araucanía ",
+      "countryName": "Chile"
+     },
+     "contactPoint": {
+      "name": "Proveedor Sintético 1"
+     },
+     "roles": [
+      "procuringEntity",
+      "buyer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "5974",
+       "legalName": "I MUNICIPALIDAD DE TEMUCO",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Comprador/Unidad/5974"
+      }
+     ]
+    },
+    {
+     "name": "Proveedor Sintético 2",
+     "id": "CL-MP-900001",
+     "roles": [
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "1453379",
+       "legalName": "Proveedor Sintético 3",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/1453379"
+      }
+     ]
+    },
+    {
+     "name": "Proveedor Sintético 4",
+     "id": "CL-MP-900002",
+     "roles": [
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "1001335",
+       "legalName": "Proveedor Sintético 5",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/1001335"
+      }
+     ]
+    },
+    {
+     "name": "Proveedor Sintético 6",
+     "id": "CL-MP-900003",
+     "roles": [
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "970130",
+       "legalName": "Proveedor Sintético 7",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/970130"
+      }
+     ]
+    },
+    {
+     "name": "Proveedor Sintético 8",
+     "id": "CL-MP-900004",
+     "roles": [
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "852981",
+       "legalName": "Proveedor Sintético 9",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/852981"
+      }
+     ]
+    },
+    {
+     "name": "Proveedor Sintético 10",
+     "id": "CL-MP-900005",
+     "roles": [
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "1340848",
+       "legalName": "Proveedor Sintético 11",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/1340848"
+      }
+     ]
+    }
+   ],
+   "tender": {
+    "id": "5061-55-L125",
+    "title": "SCHC N°141 Habilitación espacio clínico y administrativo para Cesfam El Carmen",
+    "description": "Habilitación espacio clínico y administrativo para box padi y some Cesfam El Carmen, según especificaciones técnicas. ",
+    "status": "active",
+    "statusDetails": "6-Cerrada",
+    "value": {
+     "amount": 6750000.0,
+     "currency": "CLP"
+    },
+    "procuringEntity": {
+     "name": "I MUNICIPALIDAD DE TEMUCO | Municipalidad de Temuco-Salud",
+     "id": "CL-MP-5974"
+    },
+    "items": [
+     {
+      "id": "42877643",
+      "description": "Servicios de construcción y mantenimiento / Construcción de edificios en general / Construcción de obras civiles y infraestructuras / Construcción de obras civiles",
+      "quantity": 1.0,
+      "unit": {
+       "name": "Global"
+      },
+      "classification": {
+       "id": "72131702",
+       "scheme": "UNSPSC",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Productos/Categoria/72131702"
+      }
+     }
+    ],
+    "procurementMethod": "open",
+    "procurementMethodDetails": "Licitación Pública Menor a 100 UTM (L1)",
+    "tenderPeriod": {
+     "startDate": "2025-06-18T12:33:45Z",
+     "endDate": "2025-07-03T15:30:00Z",
+     "durationInDays": 15
+    },
+    "awardPeriod": {
+     "startDate": "2025-07-03T15:31:00Z",
+     "endDate": "2025-08-18T18:00:00Z",
+     "durationInDays": 2
+    },
+    "hasEnquiries": true,
+    "enquiryPeriod": {
+     "startDate": "2025-06-18T12:33:45Z",
+     "endDate": "2025-06-26T15:30:00Z",
+     "durationInDays": 8
+    },
+    "tenderers": [
+     {
+      "name": "Proveedor Sintético 5",
+      "id": "CL-MP-1001335"
+     },
+     {
+      "name": "Proveedor Sintético 11",
+      "id": "CL-MP-1340848"
+     },
+     {
+      "name": "Proveedor Sintético 3",
+      "id": "CL-MP-1453379"
+     },
+     {
+      "name": "Proveedor Sintético 9",
+      "id": "CL-MP-852981"
+     },
+     {
+      "name": "Proveedor Sintético 7",
+      "id": "CL-MP-970130"
+     }
+    ],
+    "enquiries": [
+     {
+      "id": "6583089",
+      "date": "2025-06-18T19:32:54Z",
+      "description": "Se considera visita a terreno?",
+      "answer": "No se contempla visita a terreno obligatoria",
+      "dateAnswered": "2025-06-27T08:05:55Z"
+     },
+     {
+      "id": "6586976",
+      "date": "2025-06-20T10:51:58Z",
+      "description": "INDICAR VISITA A TERRENO",
+      "answer": "No se contempla visita a terreno obligatoria",
+      "dateAnswered": "2025-06-27T08:06:14Z"
+     },
+     {
+      "id": "6589243",
+      "date": "2025-06-23T11:46:09Z",
+      "description": "indicar visita a terreno",
+      "answer": "No se contempla visita a terreno obligatoria",
+      "dateAnswered": "2025-06-27T08:06:22Z"
+     }
+    ]
+   },
+   "language": "es"
+  },
+  {
+   "ocid": "ocds-70d2nz-5061-55-L125",
+   "id": "eeb81b7b-5061-55-L125",
+   "date": "2025-06-18T12:33:45Z",
+   "tag": [
+    "tender",
+    "tenderUpdate"
+   ],
+   "initiationType": "tender",
+   "parties": [
+    {
+     "name": "I MUNICIPALIDAD DE TEMUCO | Municipalidad de Temuco-Salud",
+     "id": "CL-MP-5974",
+     "identifier": {
+      "id": "691907007",
+      "legalName": "I MUNICIPALIDAD DE TEMUCO",
+      "scheme": "CL-RUT"
+     },
+     "address": {
+      "streetAddress": "PARA COORDINAR COMUNICARSE CON PERSONA SINTÉTICA. FONO 000000000",
+      "region": "Región de la Araucanía ",
+      "countryName": "Chile"
+     },
+     "contactPoint": {
+      "name": "Proveedor Sintético 1"
+     },
+     "roles": [
+      "procuringEntity",
+      "buyer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "5974",
+       "legalName": "I MUNICIPALIDAD DE TEMUCO",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Comprador/Unidad/5974"
+      }
+     ]
+    },
+    {
+     "name": "Proveedor Sintético 2",
+     "id": "CL-MP-900001",
+     "roles": [
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "1453379",
+       "legalName": "Proveedor Sintético 3",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/1453379"
+      }
+     ]
+    },
+    {
+     "name": "Proveedor Sintético 4",
+     "id": "CL-MP-900002",
+     "roles": [
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "1001335",
+       "legalName": "Proveedor Sintético 5",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/1001335"
+      }
+     ]
+    },
+    {
+     "name": "Proveedor Sintético 6",
+     "id": "CL-MP-900003",
+     "roles": [
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "970130",
+       "legalName": "Proveedor Sintético 7",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/970130"
+      }
+     ]
+    },
+    {
+     "name": "Proveedor Sintético 8",
+     "id": "CL-MP-900004",
+     "roles": [
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "852981",
+       "legalName": "Proveedor Sintético 9",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/852981"
+      }
+     ]
+    },
+    {
+     "name": "Proveedor Sintético 10",
+     "id": "CL-MP-900005",
+     "roles": [
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "1340848",
+       "legalName": "Proveedor Sintético 11",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/1340848"
+      }
+     ]
+    }
+   ],
+   "tender": {
+    "id": "5061-55-L125",
+    "title": "SCHC N°141 Habilitación espacio clínico y administrativo para Cesfam El Carmen",
+    "description": "Habilitación espacio clínico y administrativo para box padi y some Cesfam El Carmen, según especificaciones técnicas. ",
+    "status": "active",
+    "statusDetails": "6-Cerrada",
+    "value": {
+     "amount": 6750000.0,
+     "currency": "CLP"
+    },
+    "procuringEntity": {
+     "name": "I MUNICIPALIDAD DE TEMUCO | Municipalidad de Temuco-Salud",
+     "id": "CL-MP-5974"
+    },
+    "items": [
+     {
+      "id": "42877643",
+      "description": "Servicios de construcción y mantenimiento / Construcción de edificios en general / Construcción de obras civiles y infraestructuras / Construcción de obras civiles",
+      "quantity": 1.0,
+      "unit": {
+       "name": "Global"
+      },
+      "classification": {
+       "id": "72131702",
+       "scheme": "UNSPSC",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Productos/Categoria/72131702"
+      }
+     }
+    ],
+    "procurementMethod": "open",
+    "procurementMethodDetails": "Licitación Pública Menor a 100 UTM (L1)",
+    "tenderPeriod": {
+     "startDate": "2025-06-18T12:33:45Z",
+     "endDate": "2025-07-03T15:30:00Z",
+     "durationInDays": 15
+    },
+    "awardPeriod": {
+     "startDate": "2025-07-03T15:31:00Z",
+     "endDate": "2025-08-18T18:00:00Z",
+     "durationInDays": 2
+    },
+    "hasEnquiries": true,
+    "enquiryPeriod": {
+     "startDate": "2025-06-18T12:33:45Z",
+     "endDate": "2025-06-26T15:30:00Z",
+     "durationInDays": 8
+    },
+    "tenderers": [
+     {
+      "name": "Proveedor Sintético 5",
+      "id": "CL-MP-1001335"
+     },
+     {
+      "name": "Proveedor Sintético 11",
+      "id": "CL-MP-1340848"
+     },
+     {
+      "name": "Proveedor Sintético 3",
+      "id": "CL-MP-1453379"
+     },
+     {
+      "name": "Proveedor Sintético 9",
+      "id": "CL-MP-852981"
+     },
+     {
+      "name": "Proveedor Sintético 7",
+      "id": "CL-MP-970130"
+     }
+    ],
+    "enquiries": [
+     {
+      "id": "6583089",
+      "date": "2025-06-18T19:32:54Z",
+      "description": "Se considera visita a terreno?",
+      "answer": "No se contempla visita a terreno obligatoria",
+      "dateAnswered": "2025-06-27T08:05:55Z"
+     },
+     {
+      "id": "6586976",
+      "date": "2025-06-20T10:51:58Z",
+      "description": "INDICAR VISITA A TERRENO",
+      "answer": "No se contempla visita a terreno obligatoria",
+      "dateAnswered": "2025-06-27T08:06:14Z"
+     },
+     {
+      "id": "6589243",
+      "date": "2025-06-23T11:46:09Z",
+      "description": "indicar visita a terreno",
+      "answer": "No se contempla visita a terreno obligatoria",
+      "dateAnswered": "2025-06-27T08:06:22Z"
+     }
+    ]
+   },
+   "language": "es"
+  },
+  {
+   "ocid": "ocds-70d2nz-5061-55-L125",
+   "id": "8ff26ebe-5061-55-L125",
+   "date": "2025-06-18T12:33:45Z",
+   "tag": [
+    "tender",
+    "tenderUpdate"
+   ],
+   "initiationType": "tender",
+   "parties": [
+    {
+     "name": "I MUNICIPALIDAD DE TEMUCO | Municipalidad de Temuco-Salud",
+     "id": "CL-MP-5974",
+     "identifier": {
+      "id": "691907007",
+      "legalName": "I MUNICIPALIDAD DE TEMUCO",
+      "scheme": "CL-RUT"
+     },
+     "address": {
+      "streetAddress": "PARA COORDINAR COMUNICARSE CON PERSONA SINTÉTICA. FONO 000000000",
+      "region": "Región de la Araucanía ",
+      "countryName": "Chile"
+     },
+     "contactPoint": {
+      "name": "Proveedor Sintético 1"
+     },
+     "roles": [
+      "procuringEntity",
+      "buyer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "5974",
+       "legalName": "I MUNICIPALIDAD DE TEMUCO",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Comprador/Unidad/5974"
+      }
+     ]
+    },
+    {
+     "name": "Proveedor Sintético 2",
+     "id": "CL-MP-900001",
+     "roles": [
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "1453379",
+       "legalName": "Proveedor Sintético 3",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/1453379"
+      }
+     ]
+    },
+    {
+     "name": "Proveedor Sintético 4",
+     "id": "CL-MP-900002",
+     "roles": [
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "1001335",
+       "legalName": "Proveedor Sintético 5",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/1001335"
+      }
+     ]
+    },
+    {
+     "name": "Proveedor Sintético 6",
+     "id": "CL-MP-900003",
+     "roles": [
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "970130",
+       "legalName": "Proveedor Sintético 7",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/970130"
+      }
+     ]
+    },
+    {
+     "name": "Proveedor Sintético 8",
+     "id": "CL-MP-900004",
+     "roles": [
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "852981",
+       "legalName": "Proveedor Sintético 9",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/852981"
+      }
+     ]
+    },
+    {
+     "name": "Proveedor Sintético 10",
+     "id": "CL-MP-900005",
+     "roles": [
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "1340848",
+       "legalName": "Proveedor Sintético 11",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/1340848"
+      }
+     ]
+    }
+   ],
+   "tender": {
+    "id": "5061-55-L125",
+    "title": "SCHC N°141 Habilitación espacio clínico y administrativo para Cesfam El Carmen",
+    "description": "Habilitación espacio clínico y administrativo para box padi y some Cesfam El Carmen, según especificaciones técnicas. ",
+    "status": "active",
+    "statusDetails": "6-Cerrada",
+    "value": {
+     "amount": 6750000.0,
+     "currency": "CLP"
+    },
+    "procuringEntity": {
+     "name": "I MUNICIPALIDAD DE TEMUCO | Municipalidad de Temuco-Salud",
+     "id": "CL-MP-5974"
+    },
+    "items": [
+     {
+      "id": "42877643",
+      "description": "Servicios de construcción y mantenimiento / Construcción de edificios en general / Construcción de obras civiles y infraestructuras / Construcción de obras civiles",
+      "quantity": 1.0,
+      "unit": {
+       "name": "Global"
+      },
+      "classification": {
+       "id": "72131702",
+       "scheme": "UNSPSC",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Productos/Categoria/72131702"
+      }
+     }
+    ],
+    "procurementMethod": "open",
+    "procurementMethodDetails": "Licitación Pública Menor a 100 UTM (L1)",
+    "tenderPeriod": {
+     "startDate": "2025-06-18T12:33:45Z",
+     "endDate": "2025-07-03T15:30:00Z",
+     "durationInDays": 15
+    },
+    "awardPeriod": {
+     "startDate": "2025-07-03T15:31:00Z",
+     "endDate": "2025-08-18T18:00:00Z",
+     "durationInDays": 2
+    },
+    "hasEnquiries": true,
+    "enquiryPeriod": {
+     "startDate": "2025-06-18T12:33:45Z",
+     "endDate": "2025-06-26T15:30:00Z",
+     "durationInDays": 8
+    },
+    "tenderers": [
+     {
+      "name": "Proveedor Sintético 5",
+      "id": "CL-MP-1001335"
+     },
+     {
+      "name": "Proveedor Sintético 11",
+      "id": "CL-MP-1340848"
+     },
+     {
+      "name": "Proveedor Sintético 3",
+      "id": "CL-MP-1453379"
+     },
+     {
+      "name": "Proveedor Sintético 9",
+      "id": "CL-MP-852981"
+     },
+     {
+      "name": "Proveedor Sintético 7",
+      "id": "CL-MP-970130"
+     }
+    ],
+    "enquiries": [
+     {
+      "id": "6583089",
+      "date": "2025-06-18T19:32:54Z",
+      "description": "Se considera visita a terreno?",
+      "answer": "No se contempla visita a terreno obligatoria",
+      "dateAnswered": "2025-06-27T08:05:55Z"
+     },
+     {
+      "id": "6586976",
+      "date": "2025-06-20T10:51:58Z",
+      "description": "INDICAR VISITA A TERRENO",
+      "answer": "No se contempla visita a terreno obligatoria",
+      "dateAnswered": "2025-06-27T08:06:14Z"
+     },
+     {
+      "id": "6589243",
+      "date": "2025-06-23T11:46:09Z",
+      "description": "indicar visita a terreno",
+      "answer": "No se contempla visita a terreno obligatoria",
+      "dateAnswered": "2025-06-27T08:06:22Z"
+     }
+    ]
+   },
+   "language": "es"
+  },
+  {
+   "ocid": "ocds-70d2nz-5061-55-L125",
+   "id": "d18271cf-5061-55-L125",
+   "date": "2025-06-18T12:33:45Z",
+   "tag": [
+    "tender",
+    "tenderUpdate"
+   ],
+   "initiationType": "tender",
+   "parties": [
+    {
+     "name": "I MUNICIPALIDAD DE TEMUCO | Municipalidad de Temuco-Salud",
+     "id": "CL-MP-5974",
+     "identifier": {
+      "id": "691907007",
+      "legalName": "I MUNICIPALIDAD DE TEMUCO",
+      "scheme": "CL-RUT"
+     },
+     "address": {
+      "streetAddress": "PARA COORDINAR COMUNICARSE CON PERSONA SINTÉTICA. FONO 000000000",
+      "region": "Región de la Araucanía ",
+      "countryName": "Chile"
+     },
+     "contactPoint": {
+      "name": "Proveedor Sintético 1"
+     },
+     "roles": [
+      "procuringEntity",
+      "buyer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "5974",
+       "legalName": "I MUNICIPALIDAD DE TEMUCO",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Comprador/Unidad/5974"
+      }
+     ]
+    },
+    {
+     "name": "Proveedor Sintético 2",
+     "id": "CL-MP-900001",
+     "roles": [
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "1453379",
+       "legalName": "Proveedor Sintético 3",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/1453379"
+      }
+     ]
+    },
+    {
+     "name": "Proveedor Sintético 4",
+     "id": "CL-MP-900002",
+     "roles": [
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "1001335",
+       "legalName": "Proveedor Sintético 5",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/1001335"
+      }
+     ]
+    },
+    {
+     "name": "Proveedor Sintético 6",
+     "id": "CL-MP-900003",
+     "roles": [
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "970130",
+       "legalName": "Proveedor Sintético 7",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/970130"
+      }
+     ]
+    },
+    {
+     "name": "Proveedor Sintético 8",
+     "id": "CL-MP-900004",
+     "roles": [
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "852981",
+       "legalName": "Proveedor Sintético 9",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/852981"
+      }
+     ]
+    },
+    {
+     "name": "Proveedor Sintético 10",
+     "id": "CL-MP-900005",
+     "roles": [
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "1340848",
+       "legalName": "Proveedor Sintético 11",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/1340848"
+      }
+     ]
+    }
+   ],
+   "tender": {
+    "id": "5061-55-L125",
+    "title": "SCHC N°141 Habilitación espacio clínico y administrativo para Cesfam El Carmen",
+    "description": "Habilitación espacio clínico y administrativo para box padi y some Cesfam El Carmen, según especificaciones técnicas. ",
+    "status": "active",
+    "statusDetails": "6-Cerrada",
+    "value": {
+     "amount": 6750000.0,
+     "currency": "CLP"
+    },
+    "procuringEntity": {
+     "name": "I MUNICIPALIDAD DE TEMUCO | Municipalidad de Temuco-Salud",
+     "id": "CL-MP-5974"
+    },
+    "items": [
+     {
+      "id": "42877643",
+      "description": "Servicios de construcción y mantenimiento / Construcción de edificios en general / Construcción de obras civiles y infraestructuras / Construcción de obras civiles",
+      "quantity": 1.0,
+      "unit": {
+       "name": "Global"
+      },
+      "classification": {
+       "id": "72131702",
+       "scheme": "UNSPSC",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Productos/Categoria/72131702"
+      }
+     }
+    ],
+    "procurementMethod": "open",
+    "procurementMethodDetails": "Licitación Pública Menor a 100 UTM (L1)",
+    "tenderPeriod": {
+     "startDate": "2025-06-18T12:33:45Z",
+     "endDate": "2025-07-03T15:30:00Z",
+     "durationInDays": 15
+    },
+    "awardPeriod": {
+     "startDate": "2025-07-03T15:31:00Z",
+     "endDate": "2025-08-18T18:00:00Z",
+     "durationInDays": 2
+    },
+    "hasEnquiries": true,
+    "enquiryPeriod": {
+     "startDate": "2025-06-18T12:33:45Z",
+     "endDate": "2025-06-26T15:30:00Z",
+     "durationInDays": 8
+    },
+    "tenderers": [
+     {
+      "name": "Proveedor Sintético 5",
+      "id": "CL-MP-1001335"
+     },
+     {
+      "name": "Proveedor Sintético 11",
+      "id": "CL-MP-1340848"
+     },
+     {
+      "name": "Proveedor Sintético 3",
+      "id": "CL-MP-1453379"
+     },
+     {
+      "name": "Proveedor Sintético 9",
+      "id": "CL-MP-852981"
+     },
+     {
+      "name": "Proveedor Sintético 7",
+      "id": "CL-MP-970130"
+     }
+    ],
+    "enquiries": [
+     {
+      "id": "6583089",
+      "date": "2025-06-18T19:32:54Z",
+      "description": "Se considera visita a terreno?",
+      "answer": "No se contempla visita a terreno obligatoria",
+      "dateAnswered": "2025-06-27T08:05:55Z"
+     },
+     {
+      "id": "6586976",
+      "date": "2025-06-20T10:51:58Z",
+      "description": "INDICAR VISITA A TERRENO",
+      "answer": "No se contempla visita a terreno obligatoria",
+      "dateAnswered": "2025-06-27T08:06:14Z"
+     },
+     {
+      "id": "6589243",
+      "date": "2025-06-23T11:46:09Z",
+      "description": "indicar visita a terreno",
+      "answer": "No se contempla visita a terreno obligatoria",
+      "dateAnswered": "2025-06-27T08:06:22Z"
+     }
+    ]
+   },
+   "language": "es"
+  },
+  {
+   "ocid": "ocds-70d2nz-5061-55-L125",
+   "id": "85716ca5-5061-55-L125",
+   "date": "2025-06-18T12:33:45Z",
+   "tag": [
+    "tender",
+    "tenderUpdate"
+   ],
+   "initiationType": "tender",
+   "parties": [
+    {
+     "name": "I MUNICIPALIDAD DE TEMUCO | Municipalidad de Temuco-Salud",
+     "id": "CL-MP-5974",
+     "identifier": {
+      "id": "691907007",
+      "legalName": "I MUNICIPALIDAD DE TEMUCO",
+      "scheme": "CL-RUT"
+     },
+     "address": {
+      "streetAddress": "PARA COORDINAR COMUNICARSE CON PERSONA SINTÉTICA. FONO 000000000",
+      "region": "Región de la Araucanía ",
+      "countryName": "Chile"
+     },
+     "contactPoint": {
+      "name": "Proveedor Sintético 1"
+     },
+     "roles": [
+      "procuringEntity",
+      "buyer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "5974",
+       "legalName": "I MUNICIPALIDAD DE TEMUCO",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Comprador/Unidad/5974"
+      }
+     ]
+    },
+    {
+     "name": "Proveedor Sintético 2",
+     "id": "CL-MP-900001",
+     "roles": [
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "1453379",
+       "legalName": "Proveedor Sintético 3",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/1453379"
+      }
+     ]
+    },
+    {
+     "name": "Proveedor Sintético 4",
+     "id": "CL-MP-900002",
+     "roles": [
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "1001335",
+       "legalName": "Proveedor Sintético 5",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/1001335"
+      }
+     ]
+    },
+    {
+     "name": "Proveedor Sintético 6",
+     "id": "CL-MP-900003",
+     "roles": [
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "970130",
+       "legalName": "Proveedor Sintético 7",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/970130"
+      }
+     ]
+    },
+    {
+     "name": "Proveedor Sintético 8",
+     "id": "CL-MP-900004",
+     "roles": [
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "852981",
+       "legalName": "Proveedor Sintético 9",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/852981"
+      }
+     ]
+    },
+    {
+     "name": "Proveedor Sintético 10",
+     "id": "CL-MP-900005",
+     "roles": [
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "1340848",
+       "legalName": "Proveedor Sintético 11",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/1340848"
+      }
+     ]
+    }
+   ],
+   "tender": {
+    "id": "5061-55-L125",
+    "title": "SCHC N°141 Habilitación espacio clínico y administrativo para Cesfam El Carmen",
+    "description": "Habilitación espacio clínico y administrativo para box padi y some Cesfam El Carmen, según especificaciones técnicas. ",
+    "status": "active",
+    "statusDetails": "12-Cerrada",
+    "value": {
+     "amount": 6750000.0,
+     "currency": "CLP"
+    },
+    "procuringEntity": {
+     "name": "I MUNICIPALIDAD DE TEMUCO | Municipalidad de Temuco-Salud",
+     "id": "CL-MP-5974"
+    },
+    "items": [
+     {
+      "id": "42877643",
+      "description": "Servicios de construcción y mantenimiento / Construcción de edificios en general / Construcción de obras civiles y infraestructuras / Construcción de obras civiles",
+      "quantity": 1.0,
+      "unit": {
+       "name": "Global"
+      },
+      "classification": {
+       "id": "72131702",
+       "scheme": "UNSPSC",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Productos/Categoria/72131702"
+      }
+     }
+    ],
+    "procurementMethod": "open",
+    "procurementMethodDetails": "Licitación Pública Menor a 100 UTM (L1)",
+    "tenderPeriod": {
+     "startDate": "2025-06-18T12:33:45Z",
+     "endDate": "2025-07-03T15:30:00Z",
+     "durationInDays": 15
+    },
+    "awardPeriod": {
+     "startDate": "2025-07-03T15:31:00Z",
+     "endDate": "2025-08-18T18:00:00Z",
+     "durationInDays": 2
+    },
+    "hasEnquiries": true,
+    "enquiryPeriod": {
+     "startDate": "2025-06-18T12:33:45Z",
+     "endDate": "2025-06-26T15:30:00Z",
+     "durationInDays": 8
+    },
+    "tenderers": [
+     {
+      "name": "Proveedor Sintético 5",
+      "id": "CL-MP-1001335"
+     },
+     {
+      "name": "Proveedor Sintético 11",
+      "id": "CL-MP-1340848"
+     },
+     {
+      "name": "Proveedor Sintético 3",
+      "id": "CL-MP-1453379"
+     },
+     {
+      "name": "Proveedor Sintético 9",
+      "id": "CL-MP-852981"
+     },
+     {
+      "name": "Proveedor Sintético 7",
+      "id": "CL-MP-970130"
+     }
+    ],
+    "enquiries": [
+     {
+      "id": "6583089",
+      "date": "2025-06-18T19:32:54Z",
+      "description": "Se considera visita a terreno?",
+      "answer": "No se contempla visita a terreno obligatoria",
+      "dateAnswered": "2025-06-27T08:05:55Z"
+     },
+     {
+      "id": "6586976",
+      "date": "2025-06-20T10:51:58Z",
+      "description": "INDICAR VISITA A TERRENO",
+      "answer": "No se contempla visita a terreno obligatoria",
+      "dateAnswered": "2025-06-27T08:06:14Z"
+     },
+     {
+      "id": "6589243",
+      "date": "2025-06-23T11:46:09Z",
+      "description": "indicar visita a terreno",
+      "answer": "No se contempla visita a terreno obligatoria",
+      "dateAnswered": "2025-06-27T08:06:22Z"
+     }
+    ]
+   },
+   "language": "es"
+  },
+  {
+   "ocid": "ocds-70d2nz-5061-55-L125",
+   "id": "257c7d5f-5061-55-L125",
+   "date": "2025-06-18T12:33:45Z",
+   "tag": [
+    "tender",
+    "tenderUpdate"
+   ],
+   "initiationType": "tender",
+   "parties": [
+    {
+     "name": "I MUNICIPALIDAD DE TEMUCO | Municipalidad de Temuco-Salud",
+     "id": "CL-MP-5974",
+     "identifier": {
+      "id": "691907007",
+      "legalName": "I MUNICIPALIDAD DE TEMUCO",
+      "scheme": "CL-RUT"
+     },
+     "address": {
+      "streetAddress": "PARA COORDINAR COMUNICARSE CON PERSONA SINTÉTICA. FONO 000000000",
+      "region": "Región de la Araucanía ",
+      "countryName": "Chile"
+     },
+     "contactPoint": {
+      "name": "Proveedor Sintético 1"
+     },
+     "roles": [
+      "procuringEntity",
+      "buyer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "5974",
+       "legalName": "I MUNICIPALIDAD DE TEMUCO",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Comprador/Unidad/5974"
+      }
+     ]
+    },
+    {
+     "name": "Proveedor Sintético 2",
+     "id": "CL-MP-900001",
+     "roles": [
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "1453379",
+       "legalName": "Proveedor Sintético 3",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/1453379"
+      }
+     ]
+    },
+    {
+     "name": "Proveedor Sintético 4",
+     "id": "CL-MP-900002",
+     "roles": [
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "1001335",
+       "legalName": "Proveedor Sintético 5",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/1001335"
+      }
+     ]
+    },
+    {
+     "name": "Proveedor Sintético 6",
+     "id": "CL-MP-900003",
+     "roles": [
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "970130",
+       "legalName": "Proveedor Sintético 7",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/970130"
+      }
+     ]
+    },
+    {
+     "name": "Proveedor Sintético 8",
+     "id": "CL-MP-900004",
+     "roles": [
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "852981",
+       "legalName": "Proveedor Sintético 9",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/852981"
+      }
+     ]
+    },
+    {
+     "name": "Proveedor Sintético 10",
+     "id": "CL-MP-900005",
+     "roles": [
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "1340848",
+       "legalName": "Proveedor Sintético 11",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/1340848"
+      }
+     ]
+    }
+   ],
+   "tender": {
+    "id": "5061-55-L125",
+    "title": "SCHC N°141 Habilitación espacio clínico y administrativo para Cesfam El Carmen",
+    "description": "Habilitación espacio clínico y administrativo para box padi y some Cesfam El Carmen, según especificaciones técnicas. ",
+    "status": "active",
+    "statusDetails": "11-Cerrada",
+    "value": {
+     "amount": 6750000.0,
+     "currency": "CLP"
+    },
+    "procuringEntity": {
+     "name": "I MUNICIPALIDAD DE TEMUCO | Municipalidad de Temuco-Salud",
+     "id": "CL-MP-5974"
+    },
+    "items": [
+     {
+      "id": "42877643",
+      "description": "Servicios de construcción y mantenimiento / Construcción de edificios en general / Construcción de obras civiles y infraestructuras / Construcción de obras civiles",
+      "quantity": 1.0,
+      "unit": {
+       "name": "Global"
+      },
+      "classification": {
+       "id": "72131702",
+       "scheme": "UNSPSC",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Productos/Categoria/72131702"
+      }
+     }
+    ],
+    "procurementMethod": "open",
+    "procurementMethodDetails": "Licitación Pública Menor a 100 UTM (L1)",
+    "tenderPeriod": {
+     "startDate": "2025-06-18T12:33:45Z",
+     "endDate": "2025-07-03T15:30:00Z",
+     "durationInDays": 15
+    },
+    "awardPeriod": {
+     "startDate": "2025-07-03T15:31:00Z",
+     "endDate": "2025-08-18T18:00:00Z",
+     "durationInDays": 2
+    },
+    "hasEnquiries": true,
+    "enquiryPeriod": {
+     "startDate": "2025-06-18T12:33:45Z",
+     "endDate": "2025-06-26T15:30:00Z",
+     "durationInDays": 8
+    },
+    "tenderers": [
+     {
+      "name": "Proveedor Sintético 5",
+      "id": "CL-MP-1001335"
+     },
+     {
+      "name": "Proveedor Sintético 11",
+      "id": "CL-MP-1340848"
+     },
+     {
+      "name": "Proveedor Sintético 3",
+      "id": "CL-MP-1453379"
+     },
+     {
+      "name": "Proveedor Sintético 9",
+      "id": "CL-MP-852981"
+     },
+     {
+      "name": "Proveedor Sintético 7",
+      "id": "CL-MP-970130"
+     }
+    ],
+    "enquiries": [
+     {
+      "id": "6583089",
+      "date": "2025-06-18T19:32:54Z",
+      "description": "Se considera visita a terreno?",
+      "answer": "No se contempla visita a terreno obligatoria",
+      "dateAnswered": "2025-06-27T08:05:55Z"
+     },
+     {
+      "id": "6586976",
+      "date": "2025-06-20T10:51:58Z",
+      "description": "INDICAR VISITA A TERRENO",
+      "answer": "No se contempla visita a terreno obligatoria",
+      "dateAnswered": "2025-06-27T08:06:14Z"
+     },
+     {
+      "id": "6589243",
+      "date": "2025-06-23T11:46:09Z",
+      "description": "indicar visita a terreno",
+      "answer": "No se contempla visita a terreno obligatoria",
+      "dateAnswered": "2025-06-27T08:06:22Z"
+     }
+    ]
+   },
+   "language": "es"
+  },
+  {
+   "ocid": "ocds-70d2nz-5061-55-L125",
+   "id": "fa91d11c-5061-55-L125",
+   "date": "2025-06-18T12:33:45Z",
+   "tag": [
+    "tender",
+    "tenderUpdate"
+   ],
+   "initiationType": "tender",
+   "parties": [
+    {
+     "name": "I MUNICIPALIDAD DE TEMUCO | Municipalidad de Temuco-Salud",
+     "id": "CL-MP-5974",
+     "identifier": {
+      "id": "691907007",
+      "legalName": "I MUNICIPALIDAD DE TEMUCO",
+      "scheme": "CL-RUT"
+     },
+     "address": {
+      "streetAddress": "PARA COORDINAR COMUNICARSE CON PERSONA SINTÉTICA. FONO 000000000",
+      "region": "Región de la Araucanía ",
+      "countryName": "Chile"
+     },
+     "contactPoint": {
+      "name": "Proveedor Sintético 1"
+     },
+     "roles": [
+      "procuringEntity",
+      "buyer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "5974",
+       "legalName": "I MUNICIPALIDAD DE TEMUCO",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Comprador/Unidad/5974"
+      }
+     ]
+    },
+    {
+     "name": "Proveedor Sintético 2",
+     "id": "CL-MP-900001",
+     "roles": [
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "1453379",
+       "legalName": "Proveedor Sintético 3",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/1453379"
+      }
+     ]
+    },
+    {
+     "name": "Proveedor Sintético 4",
+     "id": "CL-MP-900002",
+     "roles": [
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "1001335",
+       "legalName": "Proveedor Sintético 5",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/1001335"
+      }
+     ]
+    },
+    {
+     "name": "Proveedor Sintético 6",
+     "id": "CL-MP-900003",
+     "roles": [
+      "supplier",
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "970130",
+       "legalName": "Proveedor Sintético 7",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/970130"
+      }
+     ],
+     "details": {
+      "scale": "micro"
+     }
+    },
+    {
+     "name": "Proveedor Sintético 8",
+     "id": "CL-MP-900004",
+     "roles": [
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "852981",
+       "legalName": "Proveedor Sintético 9",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/852981"
+      }
+     ]
+    },
+    {
+     "name": "Proveedor Sintético 10",
+     "id": "CL-MP-900005",
+     "roles": [
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "1340848",
+       "legalName": "Proveedor Sintético 11",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/1340848"
+      }
+     ]
+    }
+   ],
+   "tender": {
+    "id": "5061-55-L125",
+    "title": "SCHC N°141 Habilitación espacio clínico y administrativo para Cesfam El Carmen",
+    "description": "Habilitación espacio clínico y administrativo para box padi y some Cesfam El Carmen, según especificaciones técnicas. ",
+    "status": "complete",
+    "statusDetails": "8-Adjudicada",
+    "value": {
+     "amount": 6750000.0,
+     "currency": "CLP"
+    },
+    "procuringEntity": {
+     "name": "I MUNICIPALIDAD DE TEMUCO | Municipalidad de Temuco-Salud",
+     "id": "CL-MP-5974"
+    },
+    "items": [
+     {
+      "id": "42877643",
+      "description": "Servicios de construcción y mantenimiento / Construcción de edificios en general / Construcción de obras civiles y infraestructuras / Construcción de obras civiles",
+      "quantity": 1.0,
+      "unit": {
+       "name": "Global"
+      },
+      "classification": {
+       "id": "72131702",
+       "scheme": "UNSPSC",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Productos/Categoria/72131702"
+      }
+     }
+    ],
+    "procurementMethod": "open",
+    "procurementMethodDetails": "Licitación Pública Menor a 100 UTM (L1)",
+    "tenderPeriod": {
+     "startDate": "2025-06-18T12:33:45Z",
+     "endDate": "2025-07-03T15:30:00Z",
+     "durationInDays": 15
+    },
+    "awardPeriod": {
+     "startDate": "2025-07-03T15:31:00Z",
+     "endDate": "2025-08-18T18:00:00Z",
+     "durationInDays": 2
+    },
+    "hasEnquiries": true,
+    "enquiryPeriod": {
+     "startDate": "2025-06-18T12:33:45Z",
+     "endDate": "2025-06-26T15:30:00Z",
+     "durationInDays": 8
+    },
+    "tenderers": [
+     {
+      "name": "Proveedor Sintético 5",
+      "id": "CL-MP-1001335"
+     },
+     {
+      "name": "Proveedor Sintético 11",
+      "id": "CL-MP-1340848"
+     },
+     {
+      "name": "Proveedor Sintético 3",
+      "id": "CL-MP-1453379"
+     },
+     {
+      "name": "Proveedor Sintético 9",
+      "id": "CL-MP-852981"
+     },
+     {
+      "name": "Proveedor Sintético 7",
+      "id": "CL-MP-970130"
+     }
+    ],
+    "enquiries": [
+     {
+      "id": "6583089",
+      "date": "2025-06-18T19:32:54Z",
+      "description": "Se considera visita a terreno?",
+      "answer": "No se contempla visita a terreno obligatoria",
+      "dateAnswered": "2025-06-27T08:05:55Z"
+     },
+     {
+      "id": "6586976",
+      "date": "2025-06-20T10:51:58Z",
+      "description": "INDICAR VISITA A TERRENO",
+      "answer": "No se contempla visita a terreno obligatoria",
+      "dateAnswered": "2025-06-27T08:06:14Z"
+     },
+     {
+      "id": "6589243",
+      "date": "2025-06-23T11:46:09Z",
+      "description": "indicar visita a terreno",
+      "answer": "No se contempla visita a terreno obligatoria",
+      "dateAnswered": "2025-06-27T08:06:22Z"
+     }
+    ]
+   },
+   "bids": {
+    "details": [
+     {
+      "id": "77585821",
+      "submissionType": "bid",
+      "date": "2025-07-01T15:02:56Z",
+      "status": "valid",
+      "items": [
+       {
+        "id": "42877643",
+        "description": "Habilitación espacio clínico y administrativo para box padi y some Cesfam El Carmen, según especificaciones técnicas. ",
+        "quantity": 1.0,
+        "unit": {
+         "name": "Global"
+        },
+        "classification": {
+         "id": "72131702",
+         "scheme": "UNSPSC",
+         "uri": "http://api.mercadopublico.cl/APISOCDS/Productos/Categoria/72131702"
+        }
+       }
+      ],
+      "tenderers": [
+       {
+        "name": "Proveedor Sintético 12",
+        "id": "CL-MP-1453379"
+       }
+      ],
+      "value": {
+       "amount": 4323599.0,
+       "currency": "CLP"
+      }
+     },
+     {
+      "id": "77586348",
+      "submissionType": "bid",
+      "date": "2025-07-01T20:18:04Z",
+      "status": "valid",
+      "items": [
+       {
+        "id": "42877643",
+        "description": "Habilitación espacio clínico y administrativo para box padi y some Cesfam El Carmen, según especificaciones técnicas. ",
+        "quantity": 1.0,
+        "unit": {
+         "name": "Global"
+        },
+        "classification": {
+         "id": "72131702",
+         "scheme": "UNSPSC",
+         "uri": "http://api.mercadopublico.cl/APISOCDS/Productos/Categoria/72131702"
+        }
+       }
+      ],
+      "tenderers": [
+       {
+        "name": "Proveedor Sintético 13",
+        "id": "CL-MP-1001335"
+       }
+      ],
+      "value": {
+       "amount": 5073225.0,
+       "currency": "CLP"
+      }
+     },
+     {
+      "id": "77588070",
+      "submissionType": "bid",
+      "date": "2025-07-02T20:05:49Z",
+      "status": "valid",
+      "items": [
+       {
+        "id": "42877643",
+        "description": "Habilitación espacio clínico y administrativo para box padi y some Cesfam El Carmen, según especificaciones técnicas. ",
+        "quantity": 1.0,
+        "unit": {
+         "name": "Global"
+        },
+        "classification": {
+         "id": "72131702",
+         "scheme": "UNSPSC",
+         "uri": "http://api.mercadopublico.cl/APISOCDS/Productos/Categoria/72131702"
+        }
+       }
+      ],
+      "tenderers": [
+       {
+        "name": "Proveedor Sintético 14",
+        "id": "CL-MP-852981"
+       }
+      ],
+      "value": {
+       "amount": 4300000.0,
+       "currency": "CLP"
+      }
+     },
+     {
+      "id": "77588277",
+      "submissionType": "bid",
+      "date": "2025-07-03T01:30:13Z",
+      "status": "valid",
+      "items": [
+       {
+        "id": "42877643",
+        "description": "Habilitación espacio clínico y administrativo para box padi y some Cesfam El Carmen, según especificaciones técnicas. ",
+        "quantity": 1.0,
+        "unit": {
+         "name": "Global"
+        },
+        "classification": {
+         "id": "72131702",
+         "scheme": "UNSPSC",
+         "uri": "http://api.mercadopublico.cl/APISOCDS/Productos/Categoria/72131702"
+        }
+       }
+      ],
+      "tenderers": [
+       {
+        "name": "Proveedor Sintético 15",
+        "id": "CL-MP-1340848"
+       }
+      ],
+      "value": {
+       "amount": 5047582.0,
+       "currency": "CLP"
+      }
+     },
+     {
+      "id": "77589408",
+      "submissionType": "bid",
+      "date": "2025-07-03T15:25:43Z",
+      "status": "valid",
+      "items": [
+       {
+        "id": "42877643",
+        "description": "Habilitación espacio clínico y administrativo para box padi y some Cesfam El Carmen, según especificaciones técnicas. ",
+        "quantity": 1.0,
+        "unit": {
+         "name": "Global"
+        },
+        "classification": {
+         "id": "72131702",
+         "scheme": "UNSPSC",
+         "uri": "http://api.mercadopublico.cl/APISOCDS/Productos/Categoria/72131702"
+        }
+       }
+      ],
+      "tenderers": [
+       {
+        "name": "Proveedor Sintético 7",
+        "id": "CL-MP-970130"
+       }
+      ],
+      "value": {
+       "amount": 4550000.0,
+       "currency": "CLP"
+      }
+     }
+    ]
+   },
+   "language": "es"
+  }
+ ],
+ "publisher": {
+  "name": "Dirección de Compras y Contratación Pública"
+ },
+ "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+ "publicationPolicy": "http://api.mercadopublico.cl/APISOCDS/Utilidades/Politicas/Actualizacion"
+}

@@ -1,0 +1,1813 @@
+
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head id="Head2">
+    <meta http-equiv="X-UA-Compatible" content="IE=9" /><meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1" /><title>
+	Ficha Licitación
+</title>
+    <link href="../../Includes/styles/FichaLight/style_principal.css" rel="stylesheet" type="text/css" /><link href="../../Includes/styles/FichaLight/textos.css" rel="stylesheet" type="text/css" /><link href="../../Includes/styles/FichaLight/estilo_tabla.css" rel="stylesheet" type="text/css" /><link href="../../Includes/styles/MOP/mop.css" rel="stylesheet" type="text/css" /><link rel="shortcut icon" href="/favicon.ico" />
+    <link href="../../Includes/scripts/fancybox/v2.1.1/jquery.fancybox.css" rel="stylesheet" type="text/css" />
+<link href="../../Includes/styles/ChileCompra.css" type="text/css" rel="stylesheet" /><link href="/Procurement/WebResource.axd?d=8wuCdJcqNkLidmVxrSGRWgzSZ8VFNMcR8EJFt7TMNsVFwoXrfm0_xeq3gWMFW6NdxhG3Erlp2WVy5UEqjzRsK8lk38_osI8h6zuch5fEP6YrRKXe2jwMg-LynzToWmiKC10yag2&amp;t=639325232180000000" type="text/css" rel="stylesheet" class="Telerik_stylesheet" /><link href="/Procurement/WebResource.axd?d=n2vlsog0lB6hwmRZk_Ry5PorXAItvBtM-HVby7rv1WP3A3DhFF0vnTO-IifkkOn6dtG6TuxEpDvAgf8pR62hnMid7IIOuFkM_mYqvIAAQ7nX0w1Awo1uhMm4aaVP8SPnsFLXQbJcQ8Ften6rTLPinafi0Mc1&amp;t=639325232180000000" type="text/css" rel="stylesheet" class="Telerik_stylesheet" /></head>
+<body>
+    <form name="frmABM_Productos" method="post" action="./DetailsAcquisition.aspx?qs=MXsxFCQuye59pc4VP7Tb1Q%3d%3d" id="frmABM_Productos">
+<input type="hidden" name="RadScriptManager1_TSM" id="RadScriptManager1_TSM" value="" />
+<input type="hidden" name="__VIEWSTATE" id="__VIEWSTATE" value="" />
+<input type="hidden" name="__VIEWSTATEGENERATOR" id="__VIEWSTATEGENERATOR" value="13285B56" />
+        <input type="hidden" name="HddienLinkGeoCgrViewer" id="HddienLinkGeoCgrViewer" value="https://www.contraloria.cl/opencgrapp/sisgeobPasarela/chileCompraViewer?" />
+        <input type="hidden" name="hidEsPublico" id="hidEsPublico" value="True" />
+        <input type="hidden" name="hidCryptedConId" id="hidCryptedConId" />
+        <div class="modal-dialog" id="divPrimerMensaje" style="display: none; cursor: default">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h4 class="modal-title"><b id="bTitulo"></b></h4>
+                </div>
+                <div class="modal-body">
+                    <label id="lblTextoCuerpo"></label>
+                    <br />
+                    <br />
+                    <br />
+                </div>
+                <div class="modal-footer">
+                    <button id="btnAceptarPopUp" type="button" class="btn btn-primary" onclick="cerrarpagina();">Aceptar</button>
+                </div>
+            </div>
+        </div>
+        <div id="RadWindowManager1" style="display:none;">
+	<div id="PopupFicha" style="display:none;">
+		<div id="PopupFicha_C">
+		</div><input id="PopupFicha_ClientState" name="PopupFicha_ClientState" type="hidden" />
+	</div><div id="RadWindowManager1_alerttemplate" style="display:none;">
+		<div class="rwDialogPopup radalert">			
+			<div class="rwDialogText">
+			{1}				
+			</div>
+			<div>
+				<a  onclick="$find('{0}').close();"
+				class="rwPopupButton" href="javascript:void(0);">
+					<span class="rwOuterSpan">
+						<span class="rwInnerSpan">##LOC[OK]##</span>
+					</span>
+				</a>				
+			</div>
+		</div>
+		</div><div id="RadWindowManager1_prompttemplate" style="display:none;">
+		 <div class="rwDialogPopup radprompt">			
+			    <div class="rwDialogText">
+			    {1}				
+			    </div>		
+			    <div>
+				    <input title="Eneter Value" onkeydown="return RadWindowprompt_detectenter('{0}', event, this);" type="text"  class="rwDialogInput" value="{2}" />
+			    </div>
+			    <div>
+				    <a onclick="$find('{0}').close(this.parentNode.parentNode.getElementsByTagName('input')[0].value);"				
+					    class="rwPopupButton" href="javascript:void(0);" ><span class="rwOuterSpan"><span class="rwInnerSpan">##LOC[OK]##</span></span></a>
+				    <a onclick="$find('{0}').close(null);" class="rwPopupButton"  href="javascript:void(0);"><span class="rwOuterSpan"><span class="rwInnerSpan">##LOC[Cancel]##</span></span></a>
+			    </div>
+		    </div>				       
+		</div><div id="RadWindowManager1_confirmtemplate" style="display:none;">
+		<div class="rwDialogPopup radconfirm">			
+			<div class="rwDialogText">
+			{1}				
+			</div>						
+			<div>
+				<a onclick="$find('{0}').close(true);"  class="rwPopupButton" href="javascript:void(0);" ><span class="rwOuterSpan"><span class="rwInnerSpan">##LOC[OK]##</span></span></a>
+				<a onclick="$find('{0}').close(false);" class="rwPopupButton"  href="javascript:void(0);"><span class="rwOuterSpan"><span class="rwInnerSpan">##LOC[Cancel]##</span></span></a>
+			</div>
+		</div>		
+		</div><input id="RadWindowManager1_ClientState" name="RadWindowManager1_ClientState" type="hidden" />
+</div>
+        <div style="text-align: center">
+            <div id="divGeneralError" class="contError" style="display: none; width: 631px;">
+                <span id="lblMensajeError" class="cssmensaje"></span>
+            </div>
+            <a id="anchor"></a>
+        </div>
+        <div class="FichaLight">
+            <div id="top1" class="box_a_pie">
+                <img id="top_fondo" alt="" src="../../Includes/images/FichaLight/top_fondo.png" height="37" width="762" border="0" />
+            </div>
+            <div id="box_a2">
+                <div id="box_a_text_00">
+                    <span id="lblLicitacion" class="texto01">Licitación </span><span id="lblID" class="texto03">ID: </span><span id="lblNumLicitacion" class="texto02">6-36-LP26</span>
+                    <div id="box_a_text_00a">
+                        <span id="lblNombreLicitacion" class="texto04">AFTO-CONSERVACIÓN CALZADAS SECTOR SUR IQQ</span>
+                    </div>
+                    <div id="box_a_text_00b">
+                        <span id="lblResponsableTitulo" class="texto03">Responsable de esta licitación: </span>
+                        <a id="lnkResponsable" class="link-style" href="https://comprador.mercadopublico.cl/ficha/61.838.000-9" target="_blank">SERVICIO DE VIVIENDA Y URBANIZACION I REGION</a>
+                    </div>
+                    <div id="box_a_text_00c">
+                        <span id="lblFechaCierreTitulo" class="texto03">Fecha de Cierre: </span><span id="lblCierre" class="texto02">31-12-2026 9:00:00</span>
+                    </div>
+                    <div style="border: 1px solid white;">
+                        <span id="lblFicha2TituloReclamo" class="texto03">Reclamos recibidos por incumplir plazo de pago:</span>
+                        <span id="lblFicha2Reclamo" class="texto02">61</span>
+                        <div id="tabla2_texto" class="alert alerta-info">
+                            <span id="lblFicha2MensajeReclamo" class="texto09">Este número indica los reclamos recibidos por esta institución desde los últimos <strong>12 meses hasta el día de ayer.</strong> Recuerde interpretar esta información considerando la cantidad de licitaciones y órdenes de compra que esta institución genera en el Mercado Público.</span>
+                        </div>
+                    </div>
+                </div>
+                <div id="caja_ofertar">
+                    <div id="caja_descargar00">
+                        <a id="descargar_pdf" class="lnkFicha" href="javascript:__doPostBack(&#39;descargar_pdf&#39;,&#39;&#39;)">Descargar ficha</a>
+                    </div>
+                </div>
+                <div style="border: 1px solid white;">
+                    <table class="tabla_estado_fecha2" border="0">
+	<tr>
+		<td width="40px">
+                                <img id="imgEstado" src="../../Includes/images/FichaLight/iconos_estados/publicadas.png" border="0" /></td>
+		<td style="width: 280px; margin-top: 0px; vertical-align: text-top; padding-top: 0px">
+                                <table id="caja_fecha" class="td_caja_tiempo" cellpadding="0" cellspacing="0">
+			<tr>
+				<td style="vertical-align: middle;">
+                                            <img src="../../Includes/images/FichaLight/reloj.png" style="padding-left: 5px; padding-bottom: 5px;" alt="" /></td>
+				<td style="float: left; vertical-align: middle; width: 320px; height: 18px; margin-left: 4px; padding: 3px;">Faltan
+                                            <span id="lblContadorCierre">13</span>
+                                            días para que cierre esta licitación.</td>
+			</tr>
+		</table>
+                            </td>
+	</tr>
+</table>
+                    <table class="box_redes2">
+                        <tr>
+                            <td>
+                                <table id="redes2">
+                                    <tr class="texto05">
+	<td>
+                                            <table>
+                                                <tr>
+                                                    <td class="img"><a id="lnkSeguimiento">
+                                                        </a></td>
+                                                    <td class="img"><a href="http://www.facebook.com/sharer.php?u=http://www.mercadopublico.cl/Procurement/Modules/RFB/DetailsAcquisition.aspx?qs=MXsxFCQuye59pc4VP7Tb1Q==" id="lnkFace" target="_blank">
+                                                        <img src="../../Includes/images/FichaLight/ic_01.png" width="22" height="22" alt="" /></a></td>
+                                                    <td class="img"><a href="http://twitter.com/share?url=http%3a%2f%2fwww.mercadopublico.cl%2fProcurement%2fModules%2fRFB%2fDetailsAcquisition.aspx%3fqs%3dMXsxFCQuye59pc4VP7Tb1Q%3d%3d&amp;text=AFTO-CONSERVACI%c3%93N+CALZADAS+SECTOR+SUR+IQQ" id="lnkTwitter" target="_blank">
+                                                        <img src="../../Includes/images/FichaLight/ic_02.png" width="22" height="22" alt="" /></a></td>
+                                                    <td class="img">
+                                                        <g:plusone annotation="none"></g:plusone>
+                                                    </td>
+                                                    <td class="img"><a href="mailto:?subject=AFTO-CONSERVACIÓN CALZADAS SECTOR SUR IQQ 6-36-LP26&body=http://www.mercadopublico.cl/Procurement/Modules/RFB/DetailsAcquisition.aspx?qs=MXsxFCQuye59pc4VP7Tb1Q==" id="lnkMail">
+                                                        <img src="../../Includes/images/FichaLight/ic_04.png" width="27" height="23" alt="" /></a></td>
+                                                </tr>
+                                            </table>
+                                        </td>
+</tr>
+                                    <tr>
+                                        <td>
+                                            <table class="links-descargas-archivo">
+                                                <tr>
+                                                    <td class="img-csv popover__wrapper">
+                                                        <input type="image" name="btnCSV" id="btnCSV" class="popover__title" src="../../Includes/images/FichaLight/csv.png" border="0" />
+                                                        <div id="tipCSV" class="push popover__content">
+                                                            <p class="popover__message">
+                                                                Descarga los datos de esta licitación en <strong>formato CSV</strong>.
+                                                    <a href="http://api.mercadopublico.cl/modules/Licitacion.aspx" target="_blank" class="a-link-intool">Más información</a>.
+                                                            </p>
+                                                        </div>
+                                                    </td>
+                                                    <td class="img-api popover__wrapper2">
+                                                        <input type="image" name="btnAPI" id="btnAPI" class="popover__title" src="../../Includes/images/FichaLight/api.png" border="0" />
+                                                        <div id="tipAPI" class="push popover__content2">
+                                                            <p class="popover__message">
+                                                                Descarga los datos de esta licitación en <strong>formato JSON</strong>. Más información en  
+                                                    <a href="http://api.mercadopublico.cl/" target="_blank" class="a-link-intool">API Mercado Público</a>.
+                                                            </p>
+                                                        </div>
+                                                    </td>
+                                                    <td class="img-ocds popover__wrapper3">
+                                                        <input type="image" name="btnOCDS" id="btnOCDS" class="popover__title" src="../../Includes/images/FichaLight/ocds.png" border="0" />
+                                                        <div id="tipOCDS" class="push popover__content3">
+                                                            <p class="popover__message">
+                                                                Descarga los datos de esta licitación en <strong>formato OCDS</strong>. Conoce el estandar en el     
+                                                    <a href="http://standard.open-contracting.org/latest/es/" target="_blank" class="a-link-intool">Sitio Oficial OCDS</a>.
+                                                            </p>
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            </table>
+                                        </td>
+                                    </tr>
+                                </table>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td>
+                                <table class="texto05" id="tabla_nomegusta">
+                                    <tr>
+                                        <td id="td_nomegusta" style="vertical-align: middle !important;">
+                                            <a href="https://ayuda.mercadopublico.cl/reclamosodenuncias/reclamoaOOPP/" target="_blank">
+                                                <img alt="Dejar un reclamo sobre esta licitación" src="../../Includes/images/FichaLight/nomegusta.png" border="0" style="border-width: 0px" onmouseover="this.src='../../Includes/images/FichaLight/nomegusta_sobre.png';" onmouseout="this.src='../../Includes/images/FichaLight/nomegusta.png';" />
+                                            </a>
+                                            </td>
+                                        <td id="td_nomegusta" style="margin-top: 10px; vertical-align: middle !important;">
+                                            <a href="https://ayuda.mercadopublico.cl/reclamosodenuncias/reclamoaOOPP/" target="_blank">
+                                                <img alt="Dejar un reclamo sobre esta licitación" src="../../Includes/images/FichaLight/reclamo.png" border="0" style="border-width: 0px" onmouseover="this.src='../../Includes/images/FichaLight/reclamo.png';" onmouseout="this.src='../../Includes/images/FichaLight/reclamo.png';" />
+                                            </a>
+                                        </td>
+                                    </tr>
+                                </table>
+                            </td>
+                        </tr>
+                    </table>
+                </div>
+            </div>
+            <div class="box_a_pie">
+                <img src="../../Includes/images/FichaLight/pie_fondo.png" width="762" height="37" alt="" />
+            </div>
+            <div class="box_a_pie">
+                <img src="../../Includes/images/FichaLight/top_fondo.png" width="762" height="37" alt="" />
+            </div>
+            <div id="box_b">
+                <div id="caja_iconos_licitacion">
+                    <div class="caja_iconos02">
+                        <div id="alerta"></div>
+                        <div class="iconos00">
+                            <input type="image" name="imgAdjuntos" id="imgAdjuntos" src="../../Includes/images/FichaLight/iconos_licitacion/ic-21.png" onclick="open(&#39;../Attachment/ViewAttachment.aspx?enc=hfNXNo6D8DuX3d9orF08sz9oNpbDaGoBQrslQkNtyhzqkDKQwaIDhlJE%2f6Dn8U3LzAXqDnZvoixTA4%2fU2VrBxs1CJM8CKkr%2fpmiCnIQlh94jFpVWuECpr%2fyIiZTD0HDq3bah0lHEJp4q%2fU7wF%2bs6HT7f%2f%2bW83FV08obaPSHK7l838iaeP7Ehu3VmM%2fExqzqaXQ%2blADyew8KaKlviyV7yK7Sr0%2fGW27VWpwwtawzpAh3slXOR7LHHdz56IGtnmtU7Kn%2ftxjbpbLX0g7bD%2bbvBg3WruyHJsx4e%2bpfmHebQ%2bOp8WgleLSDBdoYjk5T2v%2frc&#39;,&#39;MercadoPublico&#39;, &#39;width=850, height=700, status=yes, scrollbars=yes, left=0, top=0, resizable=yes&#39;);window.event.returnValue=false;" border="0" style="width: 43; height: 60;" />
+                        </div>
+                    </div>
+                    <div class="caja_iconos02">
+                        <div></div>
+                        <div class="iconos00">
+                            <input type="image" name="imgPreguntasLicitacion" id="imgPreguntasLicitacion" disabled="disabled" alt="" class="fancy" href="/Foros/Modules/FNormal/PopUps/PublicView.aspx?qs=3WK8x90LsRIRVuCHaKZeI34esrl0SWhrU/llNvVk9qOBwEihK/WDDvsjxCZpx7P+" cursor="default" src="../../Includes/images/FichaLight/ic_licitacion_bloq/preguntas_b.png" border="0" style="width: 45; height: 56;" />
+                        </div>
+                    </div>
+                    <div id="divHistorial" class="caja_iconos00a">
+                        <div class="iconos00">
+                            <input type="image" name="imgHistorial" id="imgHistorial" alt="" class="fancy" href="/procurement/modules/rfb/showhistory.aspx?rbhcode=9732927&amp;rstType=-1&amp;qs=LPzBCou7vG1+PY6kPaQtXQ==" src="../../Includes/images/FichaLight/iconos_licitacion/ic-24.png" border="0" style="width: 42; height: 56;" />
+                        </div>
+                    </div>
+                    <div class="caja_iconos02">
+                        <div class="iconos00">
+                            <input type="image" name="imgAperturaElectronica" id="imgAperturaElectronica" disabled="disabled" alt="" src="../../Includes/images/FichaLight/ic_licitacion_bloq/apertura_b.png" border="0" />
+                        </div>
+                    </div>
+                    <div id="divAperturaTecnica" class="caja_iconos02" style="display:none;">
+                        <div class="iconos00">
+                            <input type="image" name="imgAperturaTecnica" id="imgAperturaTecnica" alt="" class="fancy" href="/Procurement/Modules/RFB/StepsProcessAward/PreviewTechnicalOpeningResults.aspx?qs=MXsxFCQuye59pc4VP7Tb1Q==" src="../../Includes/images/FichaLight/iconos_licitacion/apertura-46.png" border="0" style="width: 18; height: 57;" />
+                        </div>
+                    </div>
+                    <div class="caja_iconos02">
+                        <div class="iconos00">
+                            <input type="image" name="imgCuadroOferta" id="imgCuadroOferta" disabled="disabled" alt="" src="../../Includes/images/FichaLight/ic_licitacion_bloq/ic-32bloq.png" border="0" style="width: 46; height: 58;" />
+                        </div>
+                    </div>
+                    <div id="divAclaracionOferta" class="caja_iconos00a">
+                        <div class="iconos00">
+                            <input type="image" name="imgAclaracionOferta" id="imgAclaracionOferta" disabled="disabled" alt="" src="../../Includes/images/FichaLight/ic_licitacion_bloq/ic-25bloq.png" border="0" style="width: 46; height: 57;" />
+                        </div>
+                    </div>
+                    <div id="divAdjudicacion" class="caja_iconos02">
+                        <div class="iconos00">
+                            <input type="image" name="imgAdjudicacion" id="imgAdjudicacion" disabled="disabled" alt="" src="../../Includes/images/FichaLight/ic_licitacion_bloq/ic-27bloq.png" border="0" style="width: 41; height: 60;" />
+                        </div>
+                    </div>
+                    <div class="caja_iconos02b" style="padding-left: 4px;">
+                        <div class="iconos00">
+                            <input type="image" name="imgOrdenCompra" id="imgOrdenCompra" disabled="disabled" alt="" src="../../Includes/images/FichaLight/ic_licitacion_bloq/ic-26bloq.png" border="0" style="width: 41; height: 60;" />
+                        </div>
+                    </div>
+                    <div class="caja_iconos02b">
+                        <div class="iconos00">
+                            <input type="image" name="imgRegistro" id="imgRegistro" disabled="disabled" alt="" src="../../Includes/images/FichaLight/ic_licitacion_bloq/cert-31bloq.png" border="0" />
+                        </div>
+                    </div>
+                    <div class="caja_iconos02">
+                        <div class="iconos00">
+                        </div>
+                    </div>
+                    <div class="caja_iconos02">
+                        <div class="iconos00">
+                        </div>
+                    </div>
+                    <div class="caja_iconos02">
+                        <div class="iconos00">
+                            <input type="image" name="imgEmpresasInvitadas" id="imgEmpresasInvitadas" disabled="disabled" alt="" src="../../Includes/images/FichaLight/ic_licitacion_bloq/empresas-invitadasbloq.png" border="0" style="width: 41; height: 60;" />
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="box_a_pie">
+                <img src="../../Includes/images/FichaLight/pie_peq_fondo.png" width="762" height="37" alt="" />
+            </div>
+            <div class="box_a_pie">
+                <img src="../../Includes/images/FichaLight/top_fondo.png" width="762" height="37" alt="" />
+            </div>
+            <div id="box_c">
+                <div>
+                    <span id="lblProductoTitulo" class="texto05">Productos o servicios</span>
+                </div>
+                <div class="caja_ficha00">
+                    <div>
+	<table cellspacing="0" border="0" id="grvProducto" width="100%">
+		<tr>
+			<td width="100%">
+                                    <table width="100%" border="0" cellpadding="0" cellspacing="2">
+                                        <tr>
+                                            <td width="2%" valign="top" align="right">
+                                                <div>
+                                                    <span id="grvProducto_ctl02_lblNumero" class="texto10">1</span>
+                                                </div>
+                                            </td>
+                                            <td>
+                                                <div class="tabla_ficha00">
+                                                    <table width="640" cellpadding="0" cellspacing="0" class="borde_tabla00">
+                                                        <tr>
+                                                            <td width="532" style="padding: 5px 5px 0px 5px;">
+                                                                <span id="grvProducto_ctl02_lblProducto" class="texto05">Profesionales</span></td>
+                                                            <td width="126" rowspan="2">
+                                                                <span id="grvProducto_ctl02_lblCantidad" class="texto09">1</span>
+                                                                <span id="grvProducto_ctl02_lblUnidad" class="texto09">Unidad</span></td>
+                                                        </tr>
+                                                        <tr>
+                                                            <td style="padding: 5px;">
+                                                                <span id="grvProducto_ctl02_lblTituloCategoria" class="texto09">Cod:</span>
+                                                                <span id="grvProducto_ctl02_lblCategoria" class="texto09">80111715</span></td>
+                                                        </tr>
+                                                        <tr>
+                                                            <td class="borde_tabla02">
+                                                                <span id="grvProducto_ctl02_lblDescripcion" class="texto09">LP 29-2026 ASISTENCIA A LA FISCALIZACIÓN TÉCNICA DE OBRAS (A.F.T.O.) – CONSERVACIÓN DE CALZADAS SECTOR SUR DE IQUIQUE</span></td>
+                                                            <td class="borde_tabla02">&nbsp;</td>
+                                                        </tr>
+                                                    </table>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                        <tr>
+                                            <td colspan="2">
+                                                <br />
+                                            </td>
+                                        </tr>
+                                    </table>
+                                </td>
+		</tr>
+	</table>
+</div>
+                    <input type="hidden" name="MostrarEspecialidades" id="MostrarEspecialidades" />
+                </div>
+            </div>
+            <div class="box_a_pie">
+                <img src="../../Includes/images/FichaLight/pie_fondo.png" width="762" height="37">
+            </div>
+            <a name="contenidoentero"></a>
+            <div id="box_ficha_1">
+                <div id="box_ficha_a">
+                    <div id="titulo_ficha00" class="texto08">
+                        <span id="lblTituloFicha" class="texto05">Contenido de las bases</span>
+                    </div>
+                    <table class="caja_contenido">
+                        <tr>
+                            <td>
+                                <ul id="caja_contenido_a" style="width: 357px;">
+                                    <li>
+                                        <span id="lblNumeroFicha1" class="link">1. </span><a><span id="lblTitulo1" class="link_activado" onclick="javascript:mostrarPaso(1);">Características de la licitación</span></a></li>
+                                    <li>
+                                        <span id="lblNumeroFicha2" class="link">2. </span><a><span id="lblTitulo2" class="link" onclick="javascript:mostrarPaso(2);">Organismo demandante</span></a></li>
+                                    <li>
+                                        <span id="lblNumeroFicha3" class="link">3. </span><a><span id="lblTitulo3" class="link" onclick="javascript:mostrarPaso(3);">Etapas y plazos</span></a></li>
+                                    <li>
+                                        <span id="lblNumeroFicha4" class="link">4. </span><a><span id="lblTitulo4" class="link" onclick="javascript:mostrarPaso(4);">Antecedentes para incluir en la oferta</span></a></li>
+                                    <li>
+                                        <span id="lblNumeroFicha5" class="link">5. </span><a><span id="lblTitulo5" class="link" onclick="javascript:mostrarPaso(5);">Requisitos para contratar al proveedor adjudicado</span></a></li>
+                                </ul>
+                            </td>
+                            <td>
+                                <ul id="caja_contenido_b" style="width: 300px; margin-left: 21px;">
+                                    <li>
+                                        <span id="lblNumeroFicha6" class="link">6. </span><a><span id="lblTitulo6" class="link" onclick="javascript:mostrarPaso(6);">Criterios de evaluación</span></a></li>
+                                    <li>
+                                        <span id="lblNumeroFicha7" class="link">7. </span><a><span id="lblTitulo7" class="link" onclick="javascript:mostrarPaso(7);">Montos y duración del contrato</span></a></li>
+                                    <li>
+                                        <span id="lblNumeroFicha8" class="link">8. </span><a><span id="lblTitulo8" class="link" onclick="javascript:mostrarPaso(8);">Garantías requeridas</span></a></li>
+                                    <li>
+                                        <span id="lblNumeroFicha9" class="link">9. </span><a><span id="lblTitulo9" class="link" onclick="javascript:mostrarPaso(9);">Requerimientos técnicos y otras cláusulas</span></a></li>
+                                </ul>
+                            </td>
+                        </tr>
+                    </table>
+                </div>
+                <div id="caja_bt_vertodo">
+                    <div class="caja_bt00">
+                        <img src="../../Includes/images/FichaLight/parte00.png" width="343" height="44" alt="" />
+                    </div>
+                    <a>
+                        <div class="caja_bt00">
+                            <img src="../../Includes/images/FichaLight/bt_ver.png" border="0" width="81" height="44" onmouseover="this.src='../../Includes/images/FichaLight/bt_ver_sobre.png';" onclick="javascript:mostrarTodo();" onmouseout="this.src='../../Includes/images/FichaLight/bt_ver.png';" style="border: 0pt none;" alt="" />
+                        </div>
+                        <div class="caja_bt00">
+                            <img src="../../Includes/images/FichaLight/parte02.png" width="341" height="44" alt="" />
+                        </div>
+                    </a>
+                </div>
+                <div class="box_ficha">
+                    <div id="Ficha1" class="ficha">
+                        <div class="titulo_ficha01">
+                            <span id="lblFicha1" class="titulo00">1. Características de la licitación</span>
+                        </div>
+                        <div class="tabla_ficha_00">
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha1TituloNombre" class="texto05">Nombre de la licitación:</span>
+                                    </div>
+                                    <div class="cell_a">
+                                        <span id="lblFicha1Nombre" class="texto09">AFTO-CONSERVACIÓN CALZADAS SECTOR SUR IQQ</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha1TituloEstado" class="texto05">Estado:</span>
+                                    </div>
+                                    <div class="cell_a">
+                                        <span id="lblFicha1Estado" class="texto09">Publicada</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha1TituloDescripcion" class="texto05">Descripción:</span>
+                                    </div>
+                                    <div class="cell_a">
+                                        <span id="lblFicha1Descripcion" class="texto09">LP 29-2026 ASISTENCIA A LA FISCALIZACIÓN TÉCNICA DE OBRAS A.F.T.O. – CONSERVACIÓN DE CALZADAS SECTOR SUR DE IQUIQUE</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha1TituloTipo" class="texto05">Tipo de licitación:</span>
+                                    </div>
+                                    <div class="cell_a">
+                                        <span id="lblFicha1Tipo" class="texto09">Pública-Licitación Pública igual o superior a 1.000 UTM e inferior a 5.000 UTM (LP)</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha1TituloConvocatoria" class="texto05">Tipo de convocatoria:</span>
+                                    </div>
+                                    <div class="cell_a">
+                                        <span id="lblFicha1Convocatoria" class="texto09">ABIERTO</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha1TituloMoneda" class="texto05">Moneda:</span>
+                                    </div>
+                                    <div class="cell_a">
+                                        <span id="lblFicha1Moneda" class="texto09">Peso Chileno</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha1TituloEtapas" class="texto05">Etapas del proceso de apertura:</span>
+                                    </div>
+                                    <div class="cell_a">
+                                        <span id="lblFicha1Etapas" class="texto09">Una Etapa</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="divTomaRazonInfo" class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha1TituloTR" class="texto05">Toma de razón por Contraloría:</span>
+                                    </div>
+                                    <div class="cell_a">
+                                        <span id="lblFicha1TR" class="texto09">No requiere Toma de Razón por Contraloría</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="contenedor_00">
+	                            <div class="row_a">
+		                            <div class="cell_a">
+			                            <span id="lblProvenienteDe" class="texto05"></span>
+		                            </div>
+		                            <div class="cell_a">
+			                            <a id="lnkProvenienteDe" class="link-style" target="_blank"></a>
+		                            </div>
+	                            </div>
+                            </div>
+                            <div class="contenedor_sep">
+                                <img src="../../Includes/images/FichaLight/separacion00.png" width="646" height="1" alt="" />
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha1TituloPublicidad" class="texto05">Publicidad de ofertas técnicas:</span>
+                                    </div>
+                                    <div class="cell_a">
+                                        <span id="lblFicha1Publicidad" class="texto09">Las ofertas técnicas no serán de público conocimiento una vez adjudicada la licitación.</br> Las ofertas técnicas no serán de público conocimiento una vez adjudicada la licitación.
+SERVIU se reserva la facultad de no publicar documentos que atenten a la propiedad intelectual de los oferentes y/o de excluir los datos sensibles de terceras pe</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="bt_subir1" style="width: 701px; margin-bottom: 18px;" align="right">
+                        <a href="#contenidoentero" class="subir">Subir</a>
+                    </div>
+                    <div id="Ficha2" class="ficha">
+                        <div class="titulo_ficha01 titulo00">
+                            <span id="lblFicha2" class="titulo00">2. Organismo demandante</span>
+                        </div>
+                        <div class="tabla_ficha_00">
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha2TituloRazon" class="texto05">Razón social:</span>
+                                    </div>
+                                    <div class="cell_a">
+                                        <a id="lnkFicha2Razon" class="link-style" href="https://comprador.mercadopublico.cl/ficha/61.838.000-9" target="_blank">SERVICIO DE VIVIENDA Y URBANIZACION I REGION</a>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha2TituloUnidad" class="texto05">Unidad de compra:</span>
+                                    </div>
+                                    <div class="cell_a">
+                                        <span id="lblFicha2Unidad" class="texto09">SERVIU I Región</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha2TituloRUT" class="texto05">R.U.T.:</span>
+                                    </div>
+                                    <div class="cell_a">
+                                        <span id="lblFicha2RUT" class="texto09">61.838.000-9</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha2TituloDireccion" class="texto05">Dirección:</span>
+                                    </div>
+                                    <div class="cell_a">
+                                        <span id="lblFicha2Direccion" class="texto09">Patricio Lynch Nº 50</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha2TituloComuna" class="texto05">Comuna:</span>
+                                    </div>
+                                    <div class="cell_a">
+                                        <span id="lblFicha2Comuna" class="texto09">Iquique</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha2TituloRegion" class="texto05">Región en que se genera la licitación:</span>
+                                    </div>
+                                    <div class="cell_a">
+                                        <span id="lblFicha2Region" class="texto09">Región de Tarapacá  </span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="bt_subir2" style="width: 701px; margin-bottom: 18px;" align="right">
+                        <a href="#contenidoentero" class="subir">Subir</a>
+                    </div>
+                    <div id="Ficha3" class="ficha">
+                        <div class="titulo_ficha01">
+                            <span id="lblFicha3" class="titulo00">3. Etapas y plazos</span>
+                        </div>
+                        <div class="tabla_ficha_00">
+                            <div id="CierreIdoneidad" class="contenedor_00" style="text-align:center !important;display:none;">
+                                <div>
+                                    <div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="Cierre" class="borde_tabla00" style="text-align:center;">
+                                <div>
+                                    <div>
+                                        <span id="lblFicha3TituloCierre" class="texto05">Fecha de cierre de recepción de la oferta:</span>
+                                        <span id="lblFicha3Cierre" class="texto09">31-12-2026 9:00:00</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha3TituloPublicacion" class="texto05">Fecha de Publicación:</span>
+                                        <span id="lblFicha3Publicacion" class="texto09">16-12-2026 18:49:00</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha3TituloInicio" class="texto05">Fecha inicio de preguntas:</span>
+                                        <span id="lblFicha3Inicio" class="texto09">16-12-2026 19:00:00</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha3TituloFin" class="texto05">Fecha final de preguntas:</span>
+                                        <span id="lblFicha3Fin" class="texto09">21-12-2026 12:00:00</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha3TituloPublicacionRespuestas" class="texto05">Fecha de publicación de respuestas:</span>
+                                        <span id="lblFicha3PublicacionRespuestas" class="texto09">23-12-2026 17:00:00</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha3TituloActoAperturaTecnica" class="texto05">Fecha de acto de apertura técnica:</span>
+                                        <span id="lblFicha3ActoAperturaTecnica" class="texto09">31-12-2026 9:01:00</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="AperturaEconomica" class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha3TituloActoAperturaEconomica" class="texto05">Fecha de acto de apertura económica (referencial):</span>
+                                        <span id="lblFicha3ActoAperturaEconomica" class="texto09">31-12-2026 9:01:00</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="divFechaAdjInfo" class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha3TituloAdjudicacion" class="texto05">Fecha de Adjudicación:</span>
+                                        <span id="lblFicha3Adjudicacion" class="texto09">31-03-2027 18:00:00</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="InicioPreguntasLS" class="contenedor_00" style="display:none;">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="FinalPreguntasLS" class="contenedor_00" style="display:none;">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="PublicacionRespuestasLS" class="contenedor_00" style="display:none;">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="SoporteFisico" class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha3TituloSoporteFisico" class="texto05">Fecha de entrega en soporte fisico</span>
+                                        <span id="lblFicha3SoporteFisico" class="texto09">No hay información</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="FirmaContrato" class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha3TituloFirmaContrato" class="texto05">Fecha estimada de firma de contrato</span>
+                                        <span id="lblFicha3FirmaContrato" class="texto09">No hay información</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="EvaluacionOfertas" class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha3TituloEvaluacionOfertas" class="texto05">Tiempo estimado de evaluación de ofertas</span>
+                                        <span id="lblFicha3EvaluacionOfertas" class="texto09">No hay información</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="contenedor_sep">
+                                <img src="../../Includes/images/FichaLight/separacion00.png" width="646" height="1" alt="" />
+                            </div>
+                            <div id="btnEditarFechas" class="fancybox" style="width: 640px; margin-bottom: 18px;" align="right">
+                            </div>
+                            <div id="FechasUsuario" class="contenedor_00" style="display:none;">
+                            </div>
+                        </div>
+                    </div>
+                    <div id="bt_subir3" style="width: 701px; margin-bottom: 18px;" align="right">
+                        <a href="#contenidoentero" class="subir">Subir</a>
+                    </div>
+                    <div id="Ficha4" class="ficha">
+                        <div class="titulo_ficha01">
+                            <span id="lblFicha4" class="titulo00">4. Antecedentes para incluir en la oferta</span>
+                        </div>
+                        <div class="tabla_ficha_00">
+                            <div id="IdAntecedentes">
+                                    <div class="contenedor_00">
+                                        <div class="row_a">
+                                            <span style="font-size: 12px; color: #333333;">Adicionalmente, todos los proveedores para ofertar en esta licitación, deberán obligatoriamente confirmar y firmar electrónicamente la Declaración Jurada de Requisitos para Ofertar.</span>
+                                        </div>
+                                    </div>
+                                    <div class="contenedor_sep">
+                                        <img src="../../Includes/images/FichaLight/separacion00.png" width="646" height="1" alt="" />
+                                    </div>
+                                <div class="contenedor_00">
+                                    <div class="row_a">
+                                        <span id="lblAdministrativo" style="font-size: 12px; color: #333333; line-height: 30px;">Documentos Administrativos</span>
+                                        <div>
+	<table cellspacing="0" border="0" id="grvAdministrativo" width="100%">
+		<tr>
+			<td width="100%">
+                                                        <table width="655" cellpadding="0" cellspacing="0" border="0">
+                                                            <tr valign="top">
+                                                                <td width="635" valign="top">
+                                                                    <span id="grvAdministrativo_ctl02_lblNumero" style="font-size: 12px; color: #333333; font-weight: bold;">1.-  </span>
+                                                                    <span id="grvAdministrativo_ctl02_lblTitulo" class="texto09a1"></span>
+                                                                    <span id="grvAdministrativo_ctl02_lblDescripcion" class="texto09a1">SEGUN NUMERAL 10 DE LAS BASES ADMINISTRATIVAS Y NUMERAL 10.2 DEL ANEXO COMPLEMENTARIO DE LAS B.A.E., SEGUN CORRESPONDA</span>
+                                                                </td>
+                                                            </tr>
+                                                            <tr>
+                                                                <td align="right">
+                                                                    <table cellpadding="0" cellspacing="0" border="0">
+                                                                        <tr id="grvAdministrativo_ctl02_descargar_tb4">
+				<td>
+                                                                            </td>
+				<td id="grvAdministrativo_ctl02_boton_descarga_tb4">
+                                                                            </td>
+			</tr>
+                                                                    </table>
+                                                                </td>
+                                                            </tr>
+                                                        </table>
+                                                    </td>
+		</tr>
+	</table>
+</div>
+                                    </div>
+                                </div>
+                                <div class="contenedor_sep">
+                                    <img src="../../Includes/images/FichaLight/separacion00.png" width="646" height="1" alt="" />
+                                </div>
+                                <div class="contenedor_00">
+                                    <div class="row_a">
+                                        <span id="lblTecnico" style="font-size: 12px; color: #333333; line-height: 30px;">Documentos Técnicos</span>
+                                        <div>
+	<table cellspacing="0" border="0" id="grvTecnico" width="100%">
+		<tr>
+			<td width="100%">
+                                                        <table width="655" cellpadding="0" cellspacing="0" border="0">
+                                                            <tr>
+                                                                <td width="635" valign="top">
+                                                                    <span id="grvTecnico_ctl02_lblNumero" style="font-size: 12px; color: #333333; font-weight: bold;">1.- </span>
+                                                                    <span id="grvTecnico_ctl02_lblDescripcion" class="texto09a1">SEGUN NUMERAL 10 DE LAS BASES ADMINISTRATIVAS Y NUMERAL 10.2 DEL ANEXO COMPLEMENTARIO DE LAS B.A.E., SEGUN CORRESPONDA</span>
+                                                                </td>
+                                                            </tr>
+                                                            <tr>
+                                                                <td align="right">
+                                                                    <table cellpadding="0" cellspacing="0" border="0">
+                                                                        <tr id="grvTecnico_ctl02_descargar_tb4">
+				<td>
+                                                                            </td>
+				<td id="grvTecnico_ctl02_boton_descarga_tb4">
+                                                                            </td>
+			</tr>
+                                                                    </table>
+                                                                </td>
+                                                            </tr>
+                                                            <tr>
+                                                                <td>&nbsp;</td>
+                                                            </tr>
+                                                        </table>
+                                                    </td>
+		</tr>
+	</table>
+</div>
+                                    </div>
+                                </div>
+                                <div class="contenedor_sep">
+                                    <img src="../../Includes/images/FichaLight/separacion00.png" width="646" height="1" alt="" />
+                                </div>
+                                <div class="contenedor_00">
+                                    <div class="row_a">
+                                        <span id="lblEconomico" style="font-size: 12px; color: #333333; line-height: 30px;">Documentos Económicos</span>
+                                        <div>
+	<table cellspacing="0" border="0" id="grvEconomico" width="100%">
+		<tr>
+			<td width="100%">
+                                                        <table width="655" cellpadding="0" cellspacing="0" border="0">
+                                                            <tr>
+                                                                <td valign="top">
+                                                                    <span id="grvEconomico_ctl02_lblNumero" style="font-size: 12px; color: #333333; font-weight: bold;">1.- </span>
+                                                                    <span id="grvEconomico_ctl02_lblDescripcion" class="texto09a1">SEGUN NUMERAL 10 DE LAS BASES ADMINISTRATIVAS Y NUMERAL 10.2 DEL ANEXO COMPLEMENTARIO DE LAS B.A.E., SEGUN CORRESPONDA</span>
+                                                                </td>
+                                                            </tr>
+                                                            <tr>
+                                                                <td align="right">
+                                                                    <table cellpadding="0" cellspacing="0" border="0">
+                                                                        <tr id="grvEconomico_ctl02_descargar_tb4">
+				<td>
+                                                                            </td>
+				<td id="grvEconomico_ctl02_boton_descarga_tb4">
+                                                                            </td>
+			</tr>
+                                                                    </table>
+                                                                </td>
+                                                            </tr>
+                                                        </table>
+                                                    </td>
+		</tr>
+	</table>
+</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="bt_subir4" style="width: 701px; margin-bottom: 18px;" align="right">
+                        <a href="#contenidoentero" class="subir">Subir</a>
+                    </div>
+                    <div id="Ficha5" class="ficha">
+                        <div class="titulo_ficha01">
+                            <span id="lblFicha5" class="titulo00">5. Requisitos para contratar al proveedor adjudicado</span>
+                        </div>
+                        <div class="tabla_ficha_00">
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <span id="lblNatural" style="font-size: 12px; color: #333333; line-height: 30px; font-weight: bolder;">Persona natural</span><br />
+                                    <span id="lblNaturalCHP" style="font-size: 12px; color: #333333; font-family: Verdana, regular;">Encontrarse hábil en el Registro de Proveedores, registro que verificará NO haber incurrido en las siguientes causales de inhabilidad:</span><br />
+                                    <br />
+                                    <div>
+	<table cellspacing="0" border="0" id="grvNatural" width="100%">
+		<tr>
+			<td width="100%">
+                                                    <table width="620" cellpadding="0" cellspacing="0" border="0">
+                                                        <tr>
+                                                            <td width="620">
+                                                                <span id="grvNatural_ctl02_lblNumero" Class="texto09a" style="font-weight: bold;">1</span>
+                                                                <span id="grvNatural_ctl02_Label1" Class="texto09a" style="font-weight: bold;">.-</span>
+                                                                <span id="grvNatural_ctl02_lblDescripcion" class="texto09a">Haber sido condenado por cualquiera de los delitos de cohecho contemplados en el título V del Libro Segundo del Código Penal.</span>
+                                                            </td>
+                                                        </tr>
+                                                        <tr>
+                                                            <td>&nbsp;</td>
+                                                        </tr>
+                                                    </table>
+                                                </td>
+		</tr><tr>
+			<td width="100%">
+                                                    <table width="620" cellpadding="0" cellspacing="0" border="0">
+                                                        <tr>
+                                                            <td width="620">
+                                                                <span id="grvNatural_ctl03_lblNumero" Class="texto09a" style="font-weight: bold;">2</span>
+                                                                <span id="grvNatural_ctl03_Label1" Class="texto09a" style="font-weight: bold;">.-</span>
+                                                                <span id="grvNatural_ctl03_lblDescripcion" class="texto09a">Registrar una o más deudas tributarias por un monto total superior a 500 UTM por más de un año, o superior a 200 UTM e inferior a 500 UTM por un período superior a 2 años, sin que exista un convenio de pago vigente. En caso de encontrarse pendiente juicio sobre la efectividad de la deuda, esta inhabilidad regirá una vez que se encuentre firme o ejecutoriada la respectiva resolución.</span>
+                                                            </td>
+                                                        </tr>
+                                                        <tr>
+                                                            <td>&nbsp;</td>
+                                                        </tr>
+                                                    </table>
+                                                </td>
+		</tr><tr>
+			<td width="100%">
+                                                    <table width="620" cellpadding="0" cellspacing="0" border="0">
+                                                        <tr>
+                                                            <td width="620">
+                                                                <span id="grvNatural_ctl04_lblNumero" Class="texto09a" style="font-weight: bold;">3</span>
+                                                                <span id="grvNatural_ctl04_Label1" Class="texto09a" style="font-weight: bold;">.-</span>
+                                                                <span id="grvNatural_ctl04_lblDescripcion" class="texto09a">Registrar deudas previsionales o de salud por más de 12 meses por sus trabajadores dependientes, lo que se acreditará mediante certificado de la autoridad competente.</span>
+                                                            </td>
+                                                        </tr>
+                                                        <tr>
+                                                            <td>&nbsp;</td>
+                                                        </tr>
+                                                    </table>
+                                                </td>
+		</tr><tr>
+			<td width="100%">
+                                                    <table width="620" cellpadding="0" cellspacing="0" border="0">
+                                                        <tr>
+                                                            <td width="620">
+                                                                <span id="grvNatural_ctl05_lblNumero" Class="texto09a" style="font-weight: bold;">4</span>
+                                                                <span id="grvNatural_ctl05_Label1" Class="texto09a" style="font-weight: bold;">.-</span>
+                                                                <span id="grvNatural_ctl05_lblDescripcion" class="texto09a">La presentación al Registro Nacional de Proveedores de uno o más documentos falsos, declarado así por sentencia judicial ejecutoriada.</span>
+                                                            </td>
+                                                        </tr>
+                                                        <tr>
+                                                            <td>&nbsp;</td>
+                                                        </tr>
+                                                    </table>
+                                                </td>
+		</tr><tr>
+			<td width="100%">
+                                                    <table width="620" cellpadding="0" cellspacing="0" border="0">
+                                                        <tr>
+                                                            <td width="620">
+                                                                <span id="grvNatural_ctl06_lblNumero" Class="texto09a" style="font-weight: bold;">5</span>
+                                                                <span id="grvNatural_ctl06_Label1" Class="texto09a" style="font-weight: bold;">.-</span>
+                                                                <span id="grvNatural_ctl06_lblDescripcion" class="texto09a">Haber sido declarado en quiebra por resolución judicial ejecutoriada.</span>
+                                                            </td>
+                                                        </tr>
+                                                        <tr>
+                                                            <td>&nbsp;</td>
+                                                        </tr>
+                                                    </table>
+                                                </td>
+		</tr><tr>
+			<td width="100%">
+                                                    <table width="620" cellpadding="0" cellspacing="0" border="0">
+                                                        <tr>
+                                                            <td width="620">
+                                                                <span id="grvNatural_ctl07_lblNumero" Class="texto09a" style="font-weight: bold;">6</span>
+                                                                <span id="grvNatural_ctl07_Label1" Class="texto09a" style="font-weight: bold;">.-</span>
+                                                                <span id="grvNatural_ctl07_lblDescripcion" class="texto09a">Haber sido eliminado o encontrarse suspendido del Registro Nacional de Proveedores por resolución fundada de la Dirección de Compras.</span>
+                                                            </td>
+                                                        </tr>
+                                                        <tr>
+                                                            <td>&nbsp;</td>
+                                                        </tr>
+                                                    </table>
+                                                </td>
+		</tr><tr>
+			<td width="100%">
+                                                    <table width="620" cellpadding="0" cellspacing="0" border="0">
+                                                        <tr>
+                                                            <td width="620">
+                                                                <span id="grvNatural_ctl08_lblNumero" Class="texto09a" style="font-weight: bold;">7</span>
+                                                                <span id="grvNatural_ctl08_Label1" Class="texto09a" style="font-weight: bold;">.-</span>
+                                                                <span id="grvNatural_ctl08_lblDescripcion" class="texto09a">Haber sido condenado por prácticas antisindicales o infracción a los derechos fundamentales del trabajador.</span>
+                                                            </td>
+                                                        </tr>
+                                                        <tr>
+                                                            <td>&nbsp;</td>
+                                                        </tr>
+                                                    </table>
+                                                </td>
+		</tr><tr>
+			<td width="100%">
+                                                    <table width="620" cellpadding="0" cellspacing="0" border="0">
+                                                        <tr>
+                                                            <td width="620">
+                                                                <span id="grvNatural_ctl09_lblNumero" Class="texto09a" style="font-weight: bold;">8</span>
+                                                                <span id="grvNatural_ctl09_Label1" Class="texto09a" style="font-weight: bold;">.-</span>
+                                                                <span id="grvNatural_ctl09_lblDescripcion" class="texto09a">Registrar condenas asociadas a responsabilidad penal jurídica (incumplimiento artículo 10, Ley 20.393).</span>
+                                                            </td>
+                                                        </tr>
+                                                        <tr>
+                                                            <td>&nbsp;</td>
+                                                        </tr>
+                                                    </table>
+                                                </td>
+		</tr>
+	</table>
+</div>
+                                </div>
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <span id="lblDocumentosNaturales" style="font-size: 12px; color: #333333; font-weight: bolder;">Documentos persona natural</span>
+                                    <div>
+	<table cellspacing="0" border="0" id="grvDocumentosNaturales" width="100%">
+		<tr>
+			<td width="100%">
+                                                    <span id="grvDocumentosNaturales_ctl02_lblDocumento" class="texto09a" ReadOnly="true">- Fotocopia Legalizada de Cédula de Identidad</span>
+                                                </td>
+		</tr><tr>
+			<td width="100%">
+                                                    <span id="grvDocumentosNaturales_ctl03_lblDocumento" class="texto09a" ReadOnly="true">- Declaración jurada acreditando que no se encuentra afecto al art. 4 inciso 6 de la ley 19.886, en el cual se establece que "ningún órgano de la administración del Estado podrá suscribir contratos administrativos de provisión de bienes y servicios con los funcionarios directivos del mismo órgano o empresa, ni con personas unidas a ellos por los vínculos de parentesco."</span>
+                                                </td>
+		</tr>
+	</table>
+</div>
+                                </div>
+                            </div>
+                            <div class="contenedor_sep">
+                                <img src="../../Includes/images/FichaLight/separacion00.png" width="646" height="1" alt="" />
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <span id="lblJuridica" style="font-size: 12px; color: #333333; line-height: 30px; font-weight: bolder;">Persona jurídica</span><br />
+                                    <span id="lblJuridicaCHP" style="font-size: 12px; color: #333333; font-family: Verdana, regular;">Encontrarse hábil en el Registro de Proveedores, registro que verificará NO haber incurrido en las siguientes causales de inhabilidad:</span>
+                                    <div>
+	<table cellspacing="0" border="0" id="grvJuridica" width="100%">
+		<tr>
+			<td width="100%">
+                                                    <table width="620" cellpadding="0" cellspacing="0" border="0">
+                                                        <tr>
+                                                            <td width="620">
+                                                                <span id="grvJuridica_ctl02_lblNumero" Class="texto09a" style="font-weight: bold;">1</span>
+                                                                <span id="grvJuridica_ctl02_Label1" Class="texto09a" style="font-weight: bold;">.-</span>
+                                                                <span id="grvJuridica_ctl02_lblDescripcion" class="texto09a">Haber sido condenado por cualquiera de los delitos de cohecho contemplados en el título V del Libro Segundo del Código Penal.</span>
+                                                            </td>
+                                                        </tr>
+                                                        <br />
+                                                    </table>
+                                                </td>
+		</tr><tr>
+			<td width="100%">
+                                                    <table width="620" cellpadding="0" cellspacing="0" border="0">
+                                                        <tr>
+                                                            <td width="620">
+                                                                <span id="grvJuridica_ctl03_lblNumero" Class="texto09a" style="font-weight: bold;">2</span>
+                                                                <span id="grvJuridica_ctl03_Label1" Class="texto09a" style="font-weight: bold;">.-</span>
+                                                                <span id="grvJuridica_ctl03_lblDescripcion" class="texto09a">Registrar una o más deudas tributarias por un monto total superior a 500 UTM por más de un año, o superior a 200 UTM e inferior a 500 UTM por un período superior a 2 años, sin que exista un convenio de pago vigente. En caso de encontrarse pendiente juicio sobre la efectividad de la deuda, esta inhabilidad regirá una vez que se encuentre firme o ejecutoriada la respectiva resolución.</span>
+                                                            </td>
+                                                        </tr>
+                                                        <br />
+                                                    </table>
+                                                </td>
+		</tr><tr>
+			<td width="100%">
+                                                    <table width="620" cellpadding="0" cellspacing="0" border="0">
+                                                        <tr>
+                                                            <td width="620">
+                                                                <span id="grvJuridica_ctl04_lblNumero" Class="texto09a" style="font-weight: bold;">3</span>
+                                                                <span id="grvJuridica_ctl04_Label1" Class="texto09a" style="font-weight: bold;">.-</span>
+                                                                <span id="grvJuridica_ctl04_lblDescripcion" class="texto09a">Registrar deudas previsionales o de salud por más de 12 meses por sus trabajadores dependientes, lo que se acreditará mediante certificado de la autoridad competente.</span>
+                                                            </td>
+                                                        </tr>
+                                                        <br />
+                                                    </table>
+                                                </td>
+		</tr><tr>
+			<td width="100%">
+                                                    <table width="620" cellpadding="0" cellspacing="0" border="0">
+                                                        <tr>
+                                                            <td width="620">
+                                                                <span id="grvJuridica_ctl05_lblNumero" Class="texto09a" style="font-weight: bold;">4</span>
+                                                                <span id="grvJuridica_ctl05_Label1" Class="texto09a" style="font-weight: bold;">.-</span>
+                                                                <span id="grvJuridica_ctl05_lblDescripcion" class="texto09a">La presentación al Registro Nacional de Proveedores de uno o más documentos falsos, declarado así por sentencia judicial ejecutoriada.</span>
+                                                            </td>
+                                                        </tr>
+                                                        <br />
+                                                    </table>
+                                                </td>
+		</tr><tr>
+			<td width="100%">
+                                                    <table width="620" cellpadding="0" cellspacing="0" border="0">
+                                                        <tr>
+                                                            <td width="620">
+                                                                <span id="grvJuridica_ctl06_lblNumero" Class="texto09a" style="font-weight: bold;">5</span>
+                                                                <span id="grvJuridica_ctl06_Label1" Class="texto09a" style="font-weight: bold;">.-</span>
+                                                                <span id="grvJuridica_ctl06_lblDescripcion" class="texto09a">Haber sido declarado en quiebra por resolución judicial ejecutoriada.</span>
+                                                            </td>
+                                                        </tr>
+                                                        <br />
+                                                    </table>
+                                                </td>
+		</tr><tr>
+			<td width="100%">
+                                                    <table width="620" cellpadding="0" cellspacing="0" border="0">
+                                                        <tr>
+                                                            <td width="620">
+                                                                <span id="grvJuridica_ctl07_lblNumero" Class="texto09a" style="font-weight: bold;">6</span>
+                                                                <span id="grvJuridica_ctl07_Label1" Class="texto09a" style="font-weight: bold;">.-</span>
+                                                                <span id="grvJuridica_ctl07_lblDescripcion" class="texto09a">Haber sido eliminado o encontrarse suspendido del Registro Nacional de Proveedores por resolución fundada de la Dirección de Compras.</span>
+                                                            </td>
+                                                        </tr>
+                                                        <br />
+                                                    </table>
+                                                </td>
+		</tr><tr>
+			<td width="100%">
+                                                    <table width="620" cellpadding="0" cellspacing="0" border="0">
+                                                        <tr>
+                                                            <td width="620">
+                                                                <span id="grvJuridica_ctl08_lblNumero" Class="texto09a" style="font-weight: bold;">7</span>
+                                                                <span id="grvJuridica_ctl08_Label1" Class="texto09a" style="font-weight: bold;">.-</span>
+                                                                <span id="grvJuridica_ctl08_lblDescripcion" class="texto09a">Haber sido condenado por prácticas antisindicales o infracción a los derechos fundamentales del trabajador.</span>
+                                                            </td>
+                                                        </tr>
+                                                        <br />
+                                                    </table>
+                                                </td>
+		</tr><tr>
+			<td width="100%">
+                                                    <table width="620" cellpadding="0" cellspacing="0" border="0">
+                                                        <tr>
+                                                            <td width="620">
+                                                                <span id="grvJuridica_ctl09_lblNumero" Class="texto09a" style="font-weight: bold;">8</span>
+                                                                <span id="grvJuridica_ctl09_Label1" Class="texto09a" style="font-weight: bold;">.-</span>
+                                                                <span id="grvJuridica_ctl09_lblDescripcion" class="texto09a">Registrar condenas asociadas a responsabilidad penal jurídica (incumplimiento artículo 10, Ley 20.393).</span>
+                                                            </td>
+                                                        </tr>
+                                                        <br />
+                                                    </table>
+                                                </td>
+		</tr>
+	</table>
+</div>
+                                </div>
+                            </div>
+                            <br />
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <span id="lblDocumentosJuridicos" style="font-size: 12px; color: #333333; font-weight: bolder;">Documentos persona jurídica</span>
+                                    <div>
+	<table cellspacing="0" border="0" id="grvDocumentosJuridicos" width="100%">
+		<tr>
+			<td width="100%">
+                                                    <span id="grvDocumentosJuridicos_ctl02_lblDocumento" class="texto09a" ReadOnly="true">- Fotocopia Legalizada del Rut de la Empresa</span>
+                                                </td>
+		</tr><tr>
+			<td width="100%">
+                                                    <span id="grvDocumentosJuridicos_ctl03_lblDocumento" class="texto09a" ReadOnly="true">- Declaración jurada acreditando que no se encuentra afecto al art. 4 inciso 6 de la ley 19.886, en el cual se establece que "ningún órgano de la administración del Estado podrá suscribir contratos administrativos de provisión de bienes y servicios con los funcionarios directivos del mismo órgano o empresa, ni con personas unidas a ellos por los vínculos de parentesco."</span>
+                                                </td>
+		</tr><tr>
+			<td width="100%">
+                                                    <span id="grvDocumentosJuridicos_ctl04_lblDocumento" class="texto09a" ReadOnly="true">- Certificado de Vigencia de la Sociedad</span>
+                                                </td>
+		</tr><tr>
+			<td width="100%">
+                                                    <span id="grvDocumentosJuridicos_ctl05_lblDocumento" class="texto09a" ReadOnly="true">- <font color='#CC0033'>(1)</font> Certificado de Boletín de Informes Comerciales</span>
+                                                </td>
+		</tr><tr>
+			<td width="100%">
+                                                    <span id="grvDocumentosJuridicos_ctl06_lblDocumento" class="texto09a" ReadOnly="true">- <font color='#CC0033'>(1)</font> Certificado de Quiebras/Convenio Judicial</span>
+                                                </td>
+		</tr>
+	</table>
+</div>
+                                </div>
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <table>
+                                        <tr>
+                                            <td>
+                                                </td>
+                                        </tr>
+                                        <tr>
+                                            <td>
+                                                </td>
+                                            <td>
+                                                </td>
+                                        </tr>
+                                        <tr>
+                                            <td>
+                                                </td>
+                                            <td>
+                                                </td>
+                                        </tr>
+                                        <tr>
+                                            <td>
+                                                </td>
+                                            <td>
+                                                </td>
+                                        </tr>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="bt_subir5" style="width: 701px; margin-bottom: 18px;" align="right">
+                        <a href="#contenidoentero" class="subir">Subir</a>
+                    </div>
+                    <div id="Ficha6" class="ficha">
+                        <div class="titulo_ficha01">
+                            <span id="lblFicha6" class="titulo00">6. Criterios de evaluación</span>
+                        </div>
+                        <div class="tabla_ficha_00">
+                            <div class="contenedor_00">
+                                <div>
+	<table cellspacing="0" rules="rows" border="0" border="1" id="grvCriterios" width="100%">
+		<tr>
+			<th class="tituloCriterioIzq" align="left" scope="col">Ítem</th><th class="tituloCriterio" align="left" scope="col">Observaciones</th><th class="tituloCriterioDer" align="left" scope="col">Ponderación</th>
+		</tr><tr class="estiloSeparador">
+			<td width="45%">
+                                                <span id="grvCriterios_ctl02_lblNumero" class="criterios" style="vertical-align: top; font-size: 11px; color: #333333; font-weight: bolder;">1</span>
+                                                <span id="grvCriterios_ctl02_lblNombreCriterio" class="criterios" style="vertical-align: top; width: 100%">CUMPLIMIENTO DE FORMALIDADES</span>
+                                            </td><td width="45%">
+                                                <span id="grvCriterios_ctl02_lblObservaciones" class="criterios" style="vertical-align: top; padding-left: 5px;">SEGÚN ANEXO 7 CRITERIOS DE EVALUACIÓN</span>
+                                            </td><td>
+                                                <span id="grvCriterios_ctl02_lblPonderacion" class="criterioPorcentaje" style="text-align:center;vertical-align:top;font-weight:bold;">5%</span>
+                                            </td>
+		</tr><tr class="estiloSeparador">
+			<td width="45%">
+                                                <span id="grvCriterios_ctl03_lblNumero" class="criterios" style="vertical-align: top; font-size: 11px; color: #333333; font-weight: bolder;">2</span>
+                                                <span id="grvCriterios_ctl03_lblNombreCriterio" class="criterios" style="vertical-align: top; width: 100%">EXPERIENCIA TÉCNICA DEL OFERENTE</span>
+                                            </td><td width="45%">
+                                                <span id="grvCriterios_ctl03_lblObservaciones" class="criterios" style="vertical-align: top; padding-left: 5px;">SEGÚN ANEXO 7 CRITERIOS DE EVALUACIÓN</span>
+                                            </td><td>
+                                                <span id="grvCriterios_ctl03_lblPonderacion" class="criterioPorcentaje" style="text-align:center;vertical-align:top;font-weight:bold;">20%</span>
+                                            </td>
+		</tr><tr class="estiloSeparador">
+			<td width="45%">
+                                                <span id="grvCriterios_ctl04_lblNumero" class="criterios" style="vertical-align: top; font-size: 11px; color: #333333; font-weight: bolder;">3</span>
+                                                <span id="grvCriterios_ctl04_lblNombreCriterio" class="criterios" style="vertical-align: top; width: 100%">INTEGRIDAD DEL OFERENTE</span>
+                                            </td><td width="45%">
+                                                <span id="grvCriterios_ctl04_lblObservaciones" class="criterios" style="vertical-align: top; padding-left: 5px;">SEGÚN ANEXO 7 CRITERIOS DE EVALUACIÓN</span>
+                                            </td><td>
+                                                <span id="grvCriterios_ctl04_lblPonderacion" class="criterioPorcentaje" style="text-align:center;vertical-align:top;font-weight:bold;">5%</span>
+                                            </td>
+		</tr><tr class="estiloSeparador">
+			<td width="45%">
+                                                <span id="grvCriterios_ctl05_lblNumero" class="criterios" style="vertical-align: top; font-size: 11px; color: #333333; font-weight: bolder;">4</span>
+                                                <span id="grvCriterios_ctl05_lblNombreCriterio" class="criterios" style="vertical-align: top; width: 100%">MANO DE OBRA FEMENINA</span>
+                                            </td><td width="45%">
+                                                <span id="grvCriterios_ctl05_lblObservaciones" class="criterios" style="vertical-align: top; padding-left: 5px;">SEGÚN ANEXO 7 CRITERIOS DE EVALUACIÓN</span>
+                                            </td><td>
+                                                <span id="grvCriterios_ctl05_lblPonderacion" class="criterioPorcentaje" style="text-align:center;vertical-align:top;font-weight:bold;">5%</span>
+                                            </td>
+		</tr><tr class="estiloSeparador">
+			<td width="45%">
+                                                <span id="grvCriterios_ctl06_lblNumero" class="criterios" style="vertical-align: top; font-size: 11px; color: #333333; font-weight: bolder;">5</span>
+                                                <span id="grvCriterios_ctl06_lblNombreCriterio" class="criterios" style="vertical-align: top; width: 100%">OFERTA ECONÓMICA</span>
+                                            </td><td width="45%">
+                                                <span id="grvCriterios_ctl06_lblObservaciones" class="criterios" style="vertical-align: top; padding-left: 5px;">SEGÚN ANEXO 7 CRITERIOS DE EVALUACIÓN</span>
+                                            </td><td>
+                                                <span id="grvCriterios_ctl06_lblPonderacion" class="criterioPorcentaje" style="text-align:center;vertical-align:top;font-weight:bold;">35%</span>
+                                            </td>
+		</tr><tr class="estiloSeparador">
+			<td width="45%">
+                                                <span id="grvCriterios_ctl07_lblNumero" class="criterios" style="vertical-align: top; font-size: 11px; color: #333333; font-weight: bolder;">6</span>
+                                                <span id="grvCriterios_ctl07_lblNombreCriterio" class="criterios" style="vertical-align: top; width: 100%">EXPERIENCIA TÉCNICA DEL EQUIPO PROFESIONAL</span>
+                                            </td><td width="45%">
+                                                <span id="grvCriterios_ctl07_lblObservaciones" class="criterios" style="vertical-align: top; padding-left: 5px;">SEGÚN ANEXO 7 CRITERIOS DE EVALUACIÓN</span>
+                                            </td><td>
+                                                <span id="grvCriterios_ctl07_lblPonderacion" class="criterioPorcentaje" style="text-align:center;vertical-align:top;font-weight:bold;">30%</span>
+                                            </td>
+		</tr>
+	</table>
+</div>
+                                <br />
+                                <div>
+</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="bt_subir6" style="width: 701px; margin-bottom: 18px;" align="right">
+                        <a href="#contenidoentero" class="subir">Subir</a>
+                    </div>
+                    <div id="Ficha7" class="ficha">
+                        <div class="titulo_ficha01">
+                            <span id="lblFicha7" class="titulo00">7. Montos y duración del contrato</span>
+                        </div>
+                        <div class="tabla_ficha_00">
+                            <table>
+                                <div id="divEstimacion">
+                                    <tr>
+                                        <td style="padding: 4px; width: 280px;">
+                                            <span id="lblFicha7TituloEstimacion" class="texto05">Estimación en base a:</span>
+                                        </td>
+                                        <td class="cell_a">
+                                            <span id="lblFicha7Estimacion" class="texto09">Presupuesto Disponible</span>
+                                        </td>
+                                    </tr>
+                                    <tr>
+                                        <td colspan="2" class="contenedor_sep">
+                                            <img src="../../Includes/images/FichaLight/separacion00.png" width="646" height="1" />
+                                        </td>
+                                    </tr>
+                                </div>
+                                <tr>
+                                    <td style="padding: 4px;">
+                                        <span id="lblFicha7TituloFinanciamiento" class="texto05">Fuente de financiamiento:</span>
+                                    </td>
+                                    <td class="cell_a">
+                                        <span id="lblFicha7Financiamiento" class="texto09">FNDR</span>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <div id="monto">
+                                        <td style="padding: 4px;">
+                                            <span id="lblFicha7TituloMontoEstimado" class="texto05">Monto Total Estimado:</span>
+                                        </td>
+                                        <td class="cell_a">
+                                            <span id="lblFicha7MontoEstimado" class="texto09">90000000</span>
+                                            <div style="margin-bottom: 18px;" align="left">
+                                            </div> 
+                                        </td>
+                                    </div>
+                                </tr>
+                                <tr>   
+                                    <td></td>
+                                    <td> <div style="float:left;">
+                                    </div>
+                                    </td>
+                                </tr>
+                                <tr id="SeparadorfilaContratoRenovable">
+	<td colspan="2" class="contenedor_sep">
+                                        <img src="../../Includes/images/FichaLight/separacion00.png" width="646" height="1" />
+                                    </td>
+</tr>
+                                <tr id="filaContratoRenovable">
+	<td style="padding: 4px;">
+                                        <span id="lblFicha7TituloContratoRenovacion" class="texto05">Contrato con Renovación:</span>
+                                    </td>
+	<td class="cell_a">
+                                        <span id="lblFicha7ContratoRenovacion" class="texto09">NO</span>
+                                    </td>
+</tr>
+                                <tr>
+                                    <td colspan="2" class="contenedor_sep">
+                                        <img src="../../Includes/images/FichaLight/separacion00.png" width="646" height="1" />
+                                    </td>
+                                </tr>
+                                <div id="divObservaciones">
+                                    <tr id="filaObservaciones">
+	<td style="padding: 4px;">
+                                            <span id="lblFicha7TituloObservacion" class="texto05">Observaciones</span>
+                                        </td>
+	<td class="cell_a">
+                                            <span id="lblFicha7Observacion" class="texto09">Sin observaciones</span>
+                                        </td>
+</tr>
+                                </div>
+                                <div id="divDuracionContrato">
+                                    <tr>
+                                        <td colspan="2" class="contenedor_sep">
+                                            <img src="../../Includes/images/FichaLight/separacion00.png" width="646" height="1" />
+                                        </td>
+                                    </tr>
+                                </div>
+                                <div id="divPlazos">
+                                    <tr>
+                                        <td style="padding: 4px;">
+                                            <span id="lblFicha7TituloPlazos" class="texto05">Plazos de pago:</span>
+                                        </td>
+                                        <td class="cell_a">
+                                            <span id="lblFicha7Plazos" class="texto09">Otros</span>
+                                        </td>
+                                    </tr>
+                                    <tr>
+                                        <td style="padding: 4px;">
+                                            <span id="lblFicha7TituloOpciones" class="texto05">Opciones de pago:</span>
+                                        </td>
+                                        <td class="cell_a">
+                                            <span id="lblFicha7Opciones" class="texto09">Transferencia Electrónica, Cheque</span>
+                                        </td>
+                                    </tr>
+                                    <tr>
+                                        <td colspan="2" class="contenedor_sep">
+                                            <img src="../../Includes/images/FichaLight/separacion00.png" width="646" height="1" />
+                                        </td>
+                                    </tr>
+                                </div>
+                                <div id="divResponsablePago">
+                                    <tr>
+                                        <td style="padding: 4px;">
+                                            <span id="lblFicha7TituloNombreResponsablePago" class="texto05">Nombre de responsable de pago:</span>
+                                        </td>
+                                        <td class="cell_a">
+                                            <span id="lblFicha7NombreResponsablePago" class="texto09">FUNCIONARIA SINTÉTICA</span>
+                                        </td>
+                                    </tr>
+                                    <tr>
+                                        <td style="padding: 4px;">
+                                            <span id="lblFicha7TituloEmailResponsablePago" class="texto05">e-mail de responsable de pago:</span>
+                                        </td>
+                                        <td class="cell_a">
+                                            <span id="lblFicha7EmailResponsablePago" class="texto09">persona@ejemplo.cl</span>
+                                        </td>
+                                    </tr>
+                                    <tr>
+                                        <td colspan="2" class="contenedor_sep">
+                                            <img src="../../Includes/images/FichaLight/separacion00.png" width="646" height="1" />
+                                        </td>
+                                    </tr>
+                                </div>
+                                <tr>
+                                    <td style="padding: 4px;">
+                                        <span id="lblFicha7TituloSubcontratacion" class="texto05">Prohibición de subcontratación:</span>
+                                    </td>
+                                    <td class="cell_a">
+                                        <span id="lblFicha7Subcontratacion" class="texto09">Se permite subcontratación</span>
+                                    </td>
+                                </tr>
+                            </table>
+                        </div>
+                    </div>
+                    <div id="bt_subir7" style="width: 701px; margin-bottom: 18px;" align="right">
+                        <a href="#contenidoentero" class="subir">Subir</a>
+                    </div>
+                    <div id="Ficha8" class="ficha">
+                        <div class="titulo_ficha01">
+                            <span id="lblFicha8" class="titulo00">8. Garantías requeridas</span>
+                        </div>
+                        <div style="margin-bottom: 10px;">
+                            <input type="hidden" name="hdModReglamento" id="hdModReglamento" value="false" />
+                            <div id="divGrillaGarantias" class="">
+                                <div>
+	<table cellspacing="10" border="0" id="grvGarantias" width="100%">
+		<tr>
+			<td>
+                                                &nbsp;&nbsp;&nbsp;
+                                        <span id="grvGarantias_ctl02_lblFicha8TituloTipoGarantia" class="texto05" style="display:inline-block;">Garantía fiel de Cumplimiento de Contrato</span>
+                                                <table class="tabla_ficha_00" border="0" cellpadding="0" cellspacing="0" width="100%">
+                                                    <tr>
+                                                        <td style="padding: 4px;">
+                                                            <span id="grvGarantias_ctl02_lblFicha8TituloBeneficiario" class="texto05">Beneficiario:</span>
+                                                        </td>
+                                                        <td class="cell_a">
+                                                            <span id="grvGarantias_ctl02_lblFicha8Beneficiario" class="texto09">GOBIERNO REGIONAL DE TARAPACÁ</span>
+                                                        </td>
+                                                    </tr>
+                                                    <tr>
+                                                        <td style="padding: 4px;">
+                                                            <span id="grvGarantias_ctl02_lblFicha8TituloFechaVencimiento" class="texto05">Fecha de vencimiento:</span>
+                                                        </td>
+                                                        <td class="cell_a">
+                                                            <span id="grvGarantias_ctl02_lblFicha8FechaVencimiento" class="texto09">02-10-2028</span>
+                                                        </td>
+                                                    </tr>
+                                                    <tr>
+                                                        <td style="padding: 4px;">
+                                                            <span id="grvGarantias_ctl02_lblFicha8TituloMonto" class="texto05">Monto:</span>
+                                                        </td>
+                                                        <td class="cell_a">
+                                                            <span id="grvGarantias_ctl02_lblFicha8Monto" class="texto09">5</span>
+                                                            <span id="grvGarantias_ctl02_lblFicha8TipoMoneda" class="texto09">%</span>
+                                                        </td>
+                                                    </tr>
+                                                    <tr>
+                                                        <td class="contenedor_sep" colspan="2">
+                                                            <img src="../../Includes/images/FichaLight/separacion00.png" width="646" height="1" alt="" />
+                                                        </td>
+                                                    </tr>
+                                                    <tr>
+                                                        <td style="padding: 4px;">
+                                                            <span id="grvGarantias_ctl02_lblFicha8TituloDescripcion" class="texto05">Descripción:</span>
+                                                        </td>
+                                                        <td class="cell_a">
+                                                            <span id="grvGarantias_ctl02_lblFicha8Descripcion" class="texto09">No hay información</span>
+                                                        </td>
+                                                    </tr>
+                                                    <tr>
+                                                        <td class="contenedor_sep" colspan="2">
+                                                            <img src="../../Includes/images/FichaLight/separacion00.png" width="646" height="1" alt="" />
+                                                        </td>
+                                                    </tr>
+                                                    <tr>
+                                                        <td style="padding: 4px;">
+                                                            <span id="grvGarantias_ctl02_lblFicha8TituloGlosa" class="texto05">Glosa:</span>
+                                                        </td>
+                                                        <td class="cell_a">
+                                                            <span id="grvGarantias_ctl02_lblFicha8Glosa" class="texto09">Garantiza el fiel y oportuno cumplimiento del contrato y el pago de las obligaciones laborales y previsionales que se deriven de la prestación del servicio, licitación N° 29/2026 “ASISTENCIA A LA FISCALIZACIÓN TÉCNICA DE OBRAS (A.F.T.O.) – CONSERVACIÓN CALZADAS SECTOR SUR, COMUNA DE IQUIQUE”, CÓDIGO BIP N°40077951-0.</span>
+                                                        </td>
+                                                    </tr>
+                                                    <tr>
+                                                        <td class="contenedor_sep" colspan="2">
+                                                            <img src="../../Includes/images/FichaLight/separacion00.png" width="646" height="1" alt="" />
+                                                        </td>
+                                                    </tr>
+                                                    <tr>
+                                                        <td style="padding: 4px; width: 250px">
+                                                            <span id="grvGarantias_ctl02_lblFicha8TituloRestitucion" class="texto05">Forma y oportunidad de restitución:</span>
+                                                        </td>
+                                                        <td class="cell_a">
+                                                            <span id="grvGarantias_ctl02_lblFicha8Restitucion" class="texto09">Cumplido el plazo de vigencia, y una vez que se haya verificado que no existan productos pendientes de entrega o aprobación y que se acredite el cumplimiento de las obligaciones previsionales y laborales, SERVIU informará al adjudicatario, del lugar y horario para efectuar el retiro de la caución</span>
+                                                        </td>
+                                                    </tr>
+                                                </table>
+                                            </td>
+		</tr>
+	</table>
+</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="bt_subir8" style="width: 701px; margin-bottom: 18px;" align="right">
+                        <a href="#contenidoentero" class="subir">Subir</a>
+                    </div>
+                    <div id="Ficha9" style="padding-bottom: 10px;">
+                        <div class="titulo_ficha01">
+                            <span id="lblFicha9" class="titulo00">9. Requerimientos técnicos y otras cláusulas</span>
+                        </div>
+                        <div class="tabla_ficha_00">
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div id="divReadjudicacion" class="contenedor_00">
+                                        <div class="row_a">
+                                            <span id="lblFichaTituloReadjudicacion" style="font-size: 12px; color: #333333; font-weight: bolder;">Cláusula de Readjudicación</span><br />
+                                        </div>
+                                        <div class="row_a">
+                                            <div>
+                                                <span id="lblFichaReadjudicacion" class="texto09a">Si el respectivo adjudicatario se desiste de su oferta, no entrega los antecedentes legales para contratar y/o la garantía de fiel cumplimiento, no firma el contrato o no se inscribe en Chileproveedores en los plazos que se establecen en las presentes bases, la entidad licitante podrá dejar sin efecto la adjudicación y seleccionar al oferente que, de acuerdo al resultado de la evaluación le siga en puntaje, y así sucesivamente, a menos que, de acuerdo a los intereses del servicio, se estime conveniente declarar desierta la licitación.</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <img src="../../Includes/images/FichaLight/separacion00.png" id="imagenSeparadoraReadjudicacion" width="646" height="1" style="padding: 10px 0 10px 0" />
+                                    <div>
+	<table cellspacing="0" border="0" id="grvRequerimientosTecnicos" width="100%">
+		<tr>
+			<td width="100%">
+                                                    <table width="655" cellpadding="0" cellspacing="0" border="0">
+                                                        <tr>
+                                                            <td valign="top">
+                                                                <span id="grvRequerimientosTecnicos_ctl02_lblTitulo" style="display:inline-block;font-size: 12px; color: #333333; font-weight: bolder;">Resolución de Empates</span></td>
+                                                        </tr>
+                                                        <tr>
+                                                            <td width="635">
+                                                                <span id="grvRequerimientosTecnicos_ctl02_lblDescripcion" class="texto09a" style="display:inline-block;vertical-align: top;"><p style="margin: 0cm 0cm 6pt 21.3pt; text-align: justify;"><span style="font-size: 10pt; font-family: verdana, sans-serif;">En caso de que durante el proceso de evaluaci&oacute;n se produzcan empates entre dos o m&aacute;s ofertas, se aplicar&aacute;n los criterios de desempate que se indican en este numeral del <strong>Anexo Complementario de las Bases Administrativas</strong>.</span></p></span>
+                                                            </td>
+                                                        </tr>
+                                                        <tr id="grvRequerimientosTecnicos_ctl02_sepRequerimiento" class="contenedor_sep">
+				<td>
+                                                                <img src="../../Includes/images/FichaLight/separacion00.png" id="grvRequerimientosTecnicos_ctl02_imagenSeparadora" width="646" height="1" style="padding: 10px 0 10px 0" />
+                                                            </td>
+			</tr>
+                                                    </table>
+                                                </td>
+		</tr><tr>
+			<td width="100%">
+                                                    <table width="655" cellpadding="0" cellspacing="0" border="0">
+                                                        <tr>
+                                                            <td valign="top">
+                                                                <span id="grvRequerimientosTecnicos_ctl03_lblTitulo" style="display:inline-block;font-size: 12px; color: #333333; font-weight: bolder;">Mecanismo para solución de consultas respecto a la adjudicación</span></td>
+                                                        </tr>
+                                                        <tr>
+                                                            <td width="635">
+                                                                <span id="grvRequerimientosTecnicos_ctl03_lblDescripcion" class="texto09a" style="display:inline-block;vertical-align: top;"><span style="font-size: 10pt; font-family: verdana, sans-serif;">En caso de que la adjudicaci&oacute;n no se realice dentro del plazo se&ntilde;alado en el cronograma de la licitaci&oacute;n, se informar&aacute; a trav&eacute;s del portal la pr&oacute;rroga del plazo y su justificaci&oacute;n</span></span>
+                                                            </td>
+                                                        </tr>
+                                                        <tr id="grvRequerimientosTecnicos_ctl03_sepRequerimiento" class="contenedor_sep">
+				<td>
+                                                                <img src="../../Includes/images/FichaLight/separacion00.png" id="grvRequerimientosTecnicos_ctl03_imagenSeparadora" width="646" height="1" style="padding: 10px 0 10px 0" />
+                                                            </td>
+			</tr>
+                                                    </table>
+                                                </td>
+		</tr><tr>
+			<td width="100%">
+                                                    <table width="655" cellpadding="0" cellspacing="0" border="0">
+                                                        <tr>
+                                                            <td valign="top">
+                                                                <span id="grvRequerimientosTecnicos_ctl04_lblTitulo" style="display:inline-block;font-size: 12px; color: #333333; font-weight: bolder;">Acreditación de cumplimiento de remuneraciones o cotizaciones de seguridad social</span></td>
+                                                        </tr>
+                                                        <tr>
+                                                            <td width="635">
+                                                                <span id="grvRequerimientosTecnicos_ctl04_lblDescripcion" class="texto09a" style="display:inline-block;vertical-align: top;"><span style="font-size: 10pt; font-family: verdana, sans-serif;">Si el Adjudicatario registrare saldos insolutos de remuneraciones o de cotizaciones de acuerdo con lo se&ntilde;alado precedentemente, SERVIU proceder&aacute; en la forma establecida en el art&iacute;culo 4 inciso segundo de la Ley N&deg;19.886, esto es, a la retenci&oacute;n de estados de pago en la forma all&iacute; establecida</span></span>
+                                                            </td>
+                                                        </tr>
+                                                        <tr id="grvRequerimientosTecnicos_ctl04_sepRequerimiento" class="contenedor_sep">
+				<td>
+                                                                <img src="../../Includes/images/FichaLight/separacion00.png" id="grvRequerimientosTecnicos_ctl04_imagenSeparadora" width="646" height="1" style="padding: 10px 0 10px 0" />
+                                                            </td>
+			</tr>
+                                                    </table>
+                                                </td>
+		</tr><tr>
+			<td width="100%">
+                                                    <table width="655" cellpadding="0" cellspacing="0" border="0">
+                                                        <tr>
+                                                            <td valign="top">
+                                                                <span id="grvRequerimientosTecnicos_ctl05_lblTitulo" style="display:inline-block;font-size: 12px; color: #333333; font-weight: bolder;">Presentación de antecedentes omitidos por los oferentes</span></td>
+                                                        </tr>
+                                                        <tr>
+                                                            <td width="635">
+                                                                <span id="grvRequerimientosTecnicos_ctl05_lblDescripcion" class="texto09a" style="display:inline-block;vertical-align: top;"><span style="font-size: 10pt; font-family: verdana, sans-serif;">Posterior al acto de apertura, SERVIU efectuar&aacute; un examen para determinar la admisibilidad de las ofertas, mediante el cual se verificar&aacute; que los oferentes cumplan con los requerimientos formales de contenido de la oferta, conforme las presentes Bases.&nbsp;</span></span>
+                                                            </td>
+                                                        </tr>
+                                                        <tr id="grvRequerimientosTecnicos_ctl05_sepRequerimiento" class="contenedor_sep">
+				<td>
+                                                                <img src="../../Includes/images/FichaLight/separacion00.png" id="grvRequerimientosTecnicos_ctl05_imagenSeparadora" width="646" height="1" style="padding: 10px 0 10px 0" />
+                                                            </td>
+			</tr>
+                                                    </table>
+                                                </td>
+		</tr><tr>
+			<td width="100%">
+                                                    <table width="655" cellpadding="0" cellspacing="0" border="0">
+                                                        <tr>
+                                                            <td valign="top">
+                                                                <span id="grvRequerimientosTecnicos_ctl06_lblTitulo" style="display:inline-block;font-size: 12px; color: #333333; font-weight: bolder;">Pacto de integridad</span></td>
+                                                        </tr>
+                                                        <tr>
+                                                            <td width="635">
+                                                                <span id="grvRequerimientosTecnicos_ctl06_lblDescripcion" class="texto09a" style="display:inline-block;vertical-align: top;">El oferente declara que, por el s&oacute;lo hecho de participar en la presente licitaci&oacute;n, acepta expresamente el presente pacto de integridad, oblig&aacute;ndose a cumplir con todas y cada una de las estipulaciones que contenidas el mismo, sin perjuicio de las que se se&ntilde;alen en el resto de las bases de licitaci&oacute;n y dem&aacute;s documentos integrantes. Especialmente, el oferente acepta el suministrar toda la informaci&oacute;n y documentaci&oacute;n que sea considerada necesaria y exigida de acuerdo a las presentes bases de licitaci&oacute;n, asumiendo expresamente los siguientes compromisos: <br />
+1.- El oferente se compromete a respetar los derechos fundamentales de sus trabajadores, entendi&eacute;ndose por &eacute;stos los consagrados en la Constituci&oacute;n Pol&iacute;tica de la Rep&uacute;blica en su art&iacute;culo 19, n&uacute;meros 1&ordm;, 4&ordm;, 5&ordm;, 6&ordm;, 12&ordm;, y 16&ordm;, en conformidad al art&iacute;culo 485 del c&oacute;digo del trabajo.  Asimismo, el oferente se compromete a respetar los derechos humanos, lo que significa que debe evitar dar lugar o contribuir a efectos adversos en los derechos humanos mediante sus actividades, productos o servicios, y subsanar esos efectos cuando se produzcan, de acuerdo a los Principios Rectores de Derechos Humanos y Empresas de Naciones Unidas.<br />
+2.-El oferente se obliga a no ofrecer ni conceder, ni intentar ofrecer o conceder, sobornos, regalos, premios, d&aacute;divas o pagos, cualquiera fuese su tipo, naturaleza y/o monto, a ning&uacute;n funcionario p&uacute;blico en relaci&oacute;n con su oferta, con el proceso de licitaci&oacute;n p&uacute;blica, ni con la ejecuci&oacute;n de &eacute;l o los contratos que eventualmente se deriven de la misma, ni tampoco a ofrecerlas o concederlas a terceras personas que pudiesen influir directa o indirectamente en el proceso licitatorio, en su toma de decisiones o en la posterior adjudicaci&oacute;n y ejecuci&oacute;n del o los contratos que de ello se deriven.<br />
+3.- El oferente se obliga a no intentar ni efectuar acuerdos o realizar negociaciones, actos o conductas que tengan por objeto influir o afectar de cualquier forma la libre competencia, cualquiera fuese la conducta o acto espec&iacute;fico, y especialmente, aquellos acuerdos, negociaciones, actos o conductas de tipo o naturaleza colusiva, en cualquier de sus tipos o formas.<br />
+4.- El oferente se obliga a revisar y verificar toda la informaci&oacute;n y documentaci&oacute;n, que deba presentar para efectos del presente proceso licitatorio, tomando todas las medidas que sean necesarias para asegurar la veracidad, integridad, legalidad, consistencia, precisi&oacute;n y vigencia de la misma.
+5.- El oferente se obliga a ajustar su actuar y cumplir con los principios de legalidad, &eacute;tica, moral, buenas costumbres y transparencia en el presente proceso licitatorio.
+6.- El oferente manifiesta, garantiza y acepta que conoce y respetar&aacute; las reglas y condiciones establecidas en las bases de licitaci&oacute;n, sus documentos integrantes y &eacute;l o los contratos que de ellos se derivase.<br />
+7.- El oferente se obliga y acepta asumir, las consecuencias y sanciones previstas en estas bases de licitaci&oacute;n, as&iacute; como en la legislaci&oacute;n y normativa que sean aplicables a la misma.<br />
+8.- El oferente reconoce y declara que la oferta presentada en el proceso licitatorio es una propuesta seria, con informaci&oacute;n fidedigna y en t&eacute;rminos t&eacute;cnicos y econ&oacute;micos ajustados a la realidad, que aseguren la posibilidad de cumplir con la misma en las condiciones y oportunidad ofertadas.<br />
+9.- El oferente se obliga a tomar todas las medidas que fuesen necesarias para que las obligaciones anteriormente se&ntilde;aladas sean asumidas y cabalmente cumplidas por sus empleados y/o dependientes y/o asesores y/o agentes y en general, todas las personas con que &eacute;ste o &eacute;stos se relacionen directa o indirectamente en virtud o como efecto de la presente licitaci&oacute;n, incluidos sus subcontratistas, haci&eacute;ndose plenamente responsable de las consecuencias de su infracci&oacute;n, sin perjuicio de las responsabilidades individuales que tambi&eacute;n procediesen y/o fuesen determinadas por los organismos correspondientes.</span>
+                                                            </td>
+                                                        </tr>
+                                                        <tr id="grvRequerimientosTecnicos_ctl06_sepRequerimiento" class="contenedor_sep">
+				<td>
+                                                            </td>
+			</tr>
+                                                    </table>
+                                                </td>
+		</tr>
+	</table>
+</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="bt_subir9" style="width: 701px; margin-bottom: 18px;" align="right">
+                        <a href="#contenidoentero" class="subir">Subir</a>
+                    </div>
+                    <div id="Ficha11" style="padding-bottom: 10px;">
+                            <div class="titulo_ficha01">
+                                <span id="lblFicha10" class="titulo00">10. Demandas ante el Tribunal de Contratación Pública</span>
+                            </div>
+                            <div class="tabla_ficha_00">
+                                <div class="contenedor_00">
+                                    <div class="row_a">
+                                        <span id="lblMensajeDemandasGeneral" style="font-size: 12px; color: #333333; line-height: 30px;"><strong>No cuenta con demandas ante el Tribunal de Contratación Pública.</strong></span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div id="Div11" style="width: 701px; margin-bottom: 18px;" align="right">
+                            <a href="#contenidoentero" class="subir">Subir</a>
+                        </div>                        
+                    <br />
+                </div>
+                <div id="pie_abajo">
+                    <img src="../../Includes/images/FichaLight/pie_fondo.png" width="762" height="37">
+                </div>
+                <div style="text-align: right; width: 620; padding-right: 19px; padding-bottom: 15px">
+                    <input type="image" name="btnClose" id="btnClose" onmouseover="this.src=&#39;../../Includes/images/FichaLight/cerrar_sobre.png&#39;;" onmouseout="this.src=&#39;../../Includes/images/FichaLight/cerrar.png&#39;;" border="0" src="../../Includes/images/FichaLight/cerrar.png" onclick="window.close();window.event.returnValue=false;" border="0" style="border: 0pt none;" />
+                </div>
+            </div>
+            <input type="hidden" name="IndicadorEsMOP" id="IndicadorEsMOP" value="0" />
+        </div>
+        <div class="FichaAntigua">
+            <table width="631px" style="height: 100%;" align="center">
+                <tr>
+                    <td valign="top" colspan="3">
+                        <table width="631px" border="0" align="center" cellpadding="0" cellspacing="0">
+                            <tr>
+                                <td>
+                                    <div class="adquisicionTitulo">
+                                        <table>
+                                            <tr>
+                                                <td>
+                                                    <span id="Span1">
+                                                        <span id="lblTitlePage"></span><span id="lblTitleNumberAq"></span>
+                                                    </span>
+                                                    <span id="lblTitleNameAq"></span>
+                                                    <br />
+                                                    <span id="lblFechaCierreAq" class="cssDetailAdquisitionSubtitle"></span>
+                                                    <br />
+                                                    <br />
+                                                    <div style="font-size: 12px; width: 100%; background: #FFFFCC; padding: 10px 20px">
+                                                        <span id="lblresponsabilidad"></span>
+                                                    </div>
+                                                    <br />
+                                                </td>
+                                            </tr>
+                                        </table>
+                                    </div>
+                                </td>
+                                <td>&nbsp;
+                                </td>
+                            </tr>
+                        </table>
+                    </td>
+                </tr>
+                <tr>
+                    <td style="width: 45%">
+                        <table border="0" cellpadding="0" cellspacing="0" align="center" width="315px" style="height: 280px;">
+                            <tr>
+                                <td>
+                                    <img src="../../Includes/Images/menu_sup.jpg" alt="" style="vertical-align: bottom; width: 315px" />
+                                </td>
+                            </tr>
+                            <tr>
+                                <td>
+                                    <table width="315px" cellpadding="0" cellspacing="0" border="0" style="height: 280px;"
+                                        class="TableDetailAdquisition">
+                                        <tr>
+                                            <td align="center" class="adquisicionTitulo" style="height: 30px;">
+                                                <span id="lblTituloContenidos"></span>
+                                            </td>
+                                        </tr>
+                                        <tr>
+                                            <td style="vertical-align: top;">
+                                                <table cellpadding="0" cellspacing="0" border="0">
+                                                </table>
+                                            </td>
+                                        </tr>
+                                    </table>
+                                </td>
+                            </tr>
+                            <tr>
+                                <td>
+                                    <img src="../../Includes/Images/menu_inf.jpg" alt="" style="width: 315px; vertical-align: top;" />
+                                </td>
+                            </tr>
+                        </table>
+                    </td>
+                    <td style="width: 10%">&nbsp;&nbsp;&nbsp;&nbsp;
+                    </td>
+                    <td style="width: 45%">
+                        <table border="0" cellpadding="0" cellspacing="0" align="center" width="315px" style="height: 250px;">
+                            <tr>
+                                <td>
+                                    <img src="../../Includes/Images/menu_sup.jpg" alt="" style="vertical-align: bottom; width: 315px" />
+                                </td>
+                            </tr>
+                            <tr>
+                                <td>
+                                    <table width="315px" style="height: 280px;" cellpadding="0" cellspacing="0" border="0"
+                                        class="TableDetailAdquisition">
+                                        <tr style="vertical-align: top; height: 25px;">
+                                            <td align="center" class="adquisicionTitulo">
+                                                <span id="lblTituloDocumentacion"></span>
+                                            </td>
+                                        </tr>
+                                        <tr style="vertical-align: top; height: 175px;">
+                                            <td style="vertical-align: top; padding-left: 30px;">
+                                                <input type="image" name="imgDocumentAnexx" id="imgDocumentAnexx" class="cssIconoFichaDigital" src="../../Includes/images/Ficha/adjunto.gif" border="0" />
+                                                <input type="image" name="imgViewHistorySignature" id="imgViewHistorySignature" class="cssIconoFichaDigital" src="../../Includes/images/Ficha/historico_firmas.gif" border="0" />
+                                                <input type="image" name="imgHistory" id="imgHistory" class="cssIconoFichaDigital" src="../../Includes/images/Ficha/historial.gif" border="0" />
+                                                <input type="image" name="ImgContratoold" id="ImgContratoold" class="cssIconoFichaDigital" src="../../Includes/images/Ficha/ver_contratos.gif" border="0" />
+                                                &nbsp;<input type="image" name="imaViewPreviewMakeRazon0" id="imaViewPreviewMakeRazon0" class="cssIconoFichaDigital" src="../../Includes/images/Ficha/certificado.gif" border="0" />
+                                            </td>
+                                        </tr>
+                                    </table>
+                                </td>
+                            </tr>
+                            <tr>
+                                <td>
+                                    <img src="../../Includes/Images/menu_inf.jpg" alt="" style="width: 315px; vertical-align: top" />
+                                </td>
+                            </tr>
+                        </table>
+                    </td>
+                </tr>
+            </table>
+            <table width="631px" border="0" align="center" cellpadding="0" cellspacing="0">
+                <tr>
+                    <td style="width: 100%">
+                        <table id="tblContenedor" cellspacing="0" cellpadding="0" border="0" width="100%">
+                            <tr>
+                                <td style="width: 100%">
+                                    <div class="cssFwkLabelTitleAzulSinUnderLine">
+                                        <table width="100%">
+                                            <tr>
+                                                <td>
+                                                    <span id="lblPrincipalTitleS10"></span>
+                                                </td>
+                                                <td align="right">
+                                                    <input type="image" name="imgPDF" id="imgPDF" class="cssIconoFichaDigital" src="../../Includes/images/Ficha/pdf.gif" border="0" />
+                                                </td>
+                                            </tr>
+                                        </table>
+                                    </div>
+                                </td>
+                            </tr>
+                        </table>
+                        <br />
+                        <div class="cssFwkLabelTitleAzulSinUnderLine">
+                        </div>
+                        <br />
+                        <table id="tableFichaElectronica" border="0">
+</table>
+                        <div class="gralTitulos">
+                            <span id="lblTitle"></span>
+                        </div>
+                        <table width="100%">
+                            <tr id="trBack">
+	<td style="width: 100%">
+                                    <input type="submit" name="btnBack" value="" id="btnBack" class="cssBtnVolver" />
+                                </td>
+</tr>
+                        </table>
+                        <div id="blanket" style="display: none;">
+                        </div>
+                        <div id="popUpDiv" style="display: none; width: 500px;">
+                            <table>
+                                <tr>
+                                    <td>
+                                    </td>
+                                    <td style="vertical-align: top">&nbsp; <b><a id="hpClose" href="#" onclick="popup('popUpDiv')" style="font-size: 20px; color: #000000;">x</a></b>
+                                    </td>
+                                </tr>
+                            </table>
+                            <div id="divButton" style="display: none">
+                            </div>
+                            <br />
+                            <br />
+                            <br />
+                        </div>
+                        <input type="hidden" name="HdnEnvironment" id="HdnEnvironment" />
+                        <input type="hidden" name="HdnNumberAq" id="HdnNumberAq" />
+        </div>
+</form>
+</body>
+</html>

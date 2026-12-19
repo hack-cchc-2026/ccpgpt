@@ -19,3 +19,4 @@ def sin_red(monkeypatch):
     monkeypatch.setattr(socket, "create_connection", _bloquear)
     monkeypatch.setattr(socket, "getaddrinfo", _bloquear)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setenv("CCPGPT_OCR", "0")              # el OCR real es lento y solo corre en macOS
