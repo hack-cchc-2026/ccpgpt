@@ -27,6 +27,9 @@ export const ETIQUETAS_HERRAMIENTA: Record<string, string> = {
   postulacion_evaluar_ofertante: 'Viendo a qué licitaciones puedes postular',
   postulacion_preparar: 'Preparando los documentos para postular',
   competidores_analizar: 'Revisando cómo ofertan tus competidores',
+  cliente_analizar: 'Revisando cómo se comporta el organismo comprador',
+  cliente_patrones_registrar: 'Comprobando las conclusiones sobre el organismo',
+  cliente_patrones_ver: 'Repasando lo que ya sabemos del organismo',
 }
 
 export function etiquetaHerramienta(nombre: string): string {
