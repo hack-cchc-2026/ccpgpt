@@ -58,3 +58,15 @@ def test_cita_parecida_con_cifra_cambiada_no_pasa():
     assert not cita_en_texto(pagina, "La losa tendrá un espesor de 200 cm en toda su")
     assert not cita_en_texto("partida 4.2.1 es de 150 m3 de hormigón G25",
                              "partida 4.2.1 es de 180 m3 de hormigón G25")
+
+
+def test_verificar_cita_memoiza_lecturas_de_pagina():
+    llamadas = []
+    paginas = {1: "inicio", 2: "medio", 3: "final"}
+
+    def leer(p):
+        llamadas.append(p)
+        return paginas.get(p)
+
+    assert verificar_cita(leer, 3, 2, "texto que no existe en ningun lado") is None
+    assert len(llamadas) == 3  # antes hacía 7 lecturas para 3 páginas

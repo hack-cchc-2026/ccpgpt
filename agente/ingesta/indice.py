@@ -8,6 +8,7 @@ import re
 import sqlite3
 from pathlib import Path
 
+from agente.ingesta.docx import paginas_docx
 from agente.ingesta.ocr import CACHE_POR_DEFECTO, CacheOCR, motor
 from agente.ingesta.pdf import paginas_pdf
 from agente.ingesta.pii import TablaPII, borrar_pii
@@ -50,15 +51,38 @@ class Indice:
         licitacion = json.loads((dir_foto / "licitacion.json").read_text(encoding="utf-8"))
         tabla = TablaPII()
         resumen = {}
+        reprocesados = False
+        tiene_ocr = bool(self.ocr and self.ocr[0])
         for d in licitacion["documentos"]:
             ruta = dir_foto / d["archivo"]
-            sha = hashlib.sha256(ruta.read_bytes()).hexdigest()
+            with ruta.open("rb") as f:
+                sha = hashlib.file_digest(f, "sha256").hexdigest()
             if sha != d["sha256"]:
                 raise ValueError(f"{d['archivo']} no calza con el hash de la foto")
+            previo = self.db.execute(
+                "SELECT tipo, archivo, sha256, n_paginas FROM documentos "
+                "WHERE caso_id=? AND doc_id=?",
+                (caso_id, d["doc_id"]),
+            ).fetchone()
+            if previo and previo[:3] == (d["tipo"], d["archivo"], sha):
+                con_ocr, sin_texto = self.db.execute(
+                    "SELECT SUM(lectura='ocr'), SUM(requiere_ocr=1) "
+                    "FROM paginas WHERE caso_id=? AND doc_id=?",
+                    (caso_id, d["doc_id"]),
+                ).fetchone()
+                if not ((sin_texto or 0) and tiene_ocr):
+                    resumen[d["doc_id"]] = {"paginas": previo[3],
+                                            "leidas_con_ocr": con_ocr or 0,
+                                            "requieren_ocr": sin_texto or 0,
+                                            "cache": True}
+                    continue
+            reprocesados = True
             if d["tipo"] == "itemizado":
                 partidas = leer_itemizado(ruta)
                 self._guardar_partidas(caso_id, d["doc_id"], partidas, tabla)
                 paginas = paginas_itemizado(partidas, d["doc_id"])
+            elif ruta.suffix.lower() == ".docx":
+                paginas = paginas_docx(ruta)
             else:
                 paginas = paginas_pdf(ruta, self.ocr, self.cache_ocr)
             for p in paginas:
@@ -70,11 +94,16 @@ class Indice:
         datos = json.loads(borrar_pii(json.dumps(licitacion, ensure_ascii=False), tabla))
         self.db.execute("INSERT OR REPLACE INTO licitaciones VALUES (?,?)",
                         (caso_id, json.dumps(datos, ensure_ascii=False)))
-        self.db.execute("DELETE FROM pii_mapa WHERE caso_id=?", (caso_id,))
-        self.db.executemany("INSERT INTO pii_mapa VALUES (?,?,?)",
-                            [(caso_id, m, o) for m, o in tabla.mapa.items()])
+        if reprocesados:
+            self.db.execute("DELETE FROM pii_mapa WHERE caso_id=?", (caso_id,))
+            self.db.executemany("INSERT INTO pii_mapa VALUES (?,?,?)",
+                                [(caso_id, m, o) for m, o in tabla.mapa.items()])
+            resumen["datos_personales_borrados"] = len(tabla.mapa)
+        else:
+            previos_pii = self.db.execute(
+                "SELECT COUNT(*) FROM pii_mapa WHERE caso_id=?", (caso_id,)).fetchone()[0]
+            resumen["datos_personales_borrados"] = max(previos_pii, len(tabla.mapa))
         self.db.commit()
-        resumen["datos_personales_borrados"] = len(tabla.mapa)
         return resumen
 
     def _guardar_paginas(self, caso_id, d, sha, paginas):
@@ -117,18 +146,32 @@ class Indice:
                             (caso_id, doc_id, pagina)).fetchone()
         return f[0] if f else None
 
+    def paginas_lote(self, caso_id: str, doc_id: str,
+                     paginas: list[int]) -> dict[int, tuple[str, str]]:
+        """Lee texto y modo de lectura de varias páginas en una sola consulta SQLite."""
+        if not paginas:
+            return {}
+        marcadores = ",".join("?" * len(paginas))
+        filas = self.db.execute(
+            f"SELECT pagina, texto, lectura FROM paginas "
+            f"WHERE caso_id=? AND doc_id=? AND pagina IN ({marcadores})",
+            (caso_id, doc_id, *paginas),
+        ).fetchall()
+        return {int(p): (t, lec) for p, t, lec in filas}
+
     def n_paginas(self, caso_id: str, doc_id: str) -> int | None:
         f = self.db.execute("SELECT n_paginas FROM documentos WHERE caso_id=? AND doc_id=?",
                             (caso_id, doc_id)).fetchone()
         return f[0] if f else None
 
     def buscar(self, caso_id: str, consulta: str, doc_id: str | None, limite: int) -> list[dict]:
-        palabras = re.findall(r"[\wáéíóúñü.,²]+", consulta.lower())
+        palabras = re.findall(r"[\wáéíóúñü.,²³]+", consulta.lower())
         palabras = [p.strip(".,") for p in palabras if p.strip(".,")]
         if not palabras:
             return []
         resultados = []
-        for union in (" ", " OR "):              # primero todas las palabras, luego cualquiera
+        coincidencia = "ninguna"
+        for nombre_modo, union in (("todas", " "), ("parcial", " OR ")):
             q = union.join(f'"{p}"' for p in palabras)
             sql = ("SELECT doc_id, pagina, snippet(paginas_fts, 0, '«', '»', '…', 40) "
                    "FROM paginas_fts WHERE paginas_fts MATCH ? AND caso_id=?")
@@ -140,8 +183,10 @@ class Indice:
             params.append(limite)
             resultados = self.db.execute(sql, params).fetchall()
             if resultados:
+                coincidencia = nombre_modo
                 break
-        return [{"doc_id": d, "pagina": int(p), "fragmento": s[:300]} for d, p, s in resultados]
+        return [{"doc_id": d, "pagina": int(p), "fragmento": s[:300],
+                 "coincidencia": coincidencia} for d, p, s in resultados]
 
     def partidas(self, caso_id: str, codigo: str | None, capitulo: str | None) -> list[dict]:
         sql = ("SELECT doc_id, codigo, descripcion, unidad, cantidad, precio_unitario, es_titulo "

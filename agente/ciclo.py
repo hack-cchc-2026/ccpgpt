@@ -33,12 +33,16 @@ class ResultadoCiclo:
     anomalias: list[str] = field(default_factory=list)
 
 
-def _verificar_sin_pii(kwargs: dict):
+def _verificar_sin_pii_obj(obj):
     from agente.cliente import normalizar
-    hallazgos = encontrar_pii_en(normalizar(kwargs["messages"])) + \
-        encontrar_pii_en(normalizar(kwargs["system"]))
+    hallazgos = encontrar_pii_en(normalizar(obj))
     if hallazgos:
         raise ErrorPII(hallazgos)
+
+
+def _verificar_sin_pii(kwargs: dict):
+    _verificar_sin_pii_obj(kwargs["messages"])
+    _verificar_sin_pii_obj(kwargs["system"])
 
 
 def _corta_tool_use(resp) -> bool:
@@ -96,12 +100,18 @@ def ciclo(cliente, *, system: list, herramientas: list, mensajes: list,
 
     errores: dict[str, int] = {}
     anomalias: list[str] = []
+    # system, tools y el prefijo no cambian dentro del ciclo: escanear y hashear 1 sola vez.
+    _verificar_sin_pii_obj(system)
+    hp = hash_prefijo({"tools": herramientas, "system": system})
+    mensajes_revisados = 0
+    resp = None
     for i in range(max_iter):
+        if len(mensajes) > mensajes_revisados:
+            _verificar_sin_pii_obj(mensajes[mensajes_revisados:])
+            mensajes_revisados = len(mensajes)
         kwargs = dict(model=modelo, max_tokens=max_tokens, system=system, tools=herramientas,
                       messages=mensajes, output_config={"effort": esfuerzo},
                       cache_control={"type": "ephemeral"})
-        _verificar_sin_pii(kwargs)
-        hp = hash_prefijo(kwargs)
 
         resp = None
         for intento in range(2):
@@ -152,6 +162,9 @@ def ciclo(cliente, *, system: list, herramientas: list, mensajes: list,
             return ResultadoCiclo(estado, mensajes, i + 1, resp.stop_reason, motivo, resp, anomalias)
 
         resultados = _ejecutar_herramientas(resp, ejecutar, errores, trazas, ctx, i)
+        if not resultados:
+            return ResultadoCiclo("incompleta", mensajes, i + 1, "tool_use",
+                                  "stop_reason=tool_use sin bloques tool_use", resp, anomalias)
         mensajes.append({"role": "user", "content": resultados})
         trazas.guardar_estado(ctx, i, mensajes)
 

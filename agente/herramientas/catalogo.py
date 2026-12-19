@@ -112,12 +112,12 @@ LICITACION_VER = {
 DATO_VALIDAR = {
     "name": "dato_validar",
     "description": (
-        "Revisa con reglas de código la calidad de un dato de la licitación y devuelve "
-        "banderas con su explicación y un calculo_id: monto estimado redondeado, posible "
-        "mezcla de montos con y sin IVA, mandante o tipo de obra fuera del rango con que se "
-        "entrenó el modelo de riesgo, y fechas incoherentes. Úsala antes de riesgo_predecir y "
-        "antes de mencionar un monto. No corrige nada: para proponer una corrección usa "
-        "dato_corregir_proponer."
+        "Revisa con reglas de código la calidad de los datos de la licitación y devuelve "
+        "banderas con su explicación y un calculo_id: monto estimado ausente o redondeado, "
+        "posible mezcla de montos con y sin IVA, mandante o tipo de obra fuera del rango "
+        "de referencia (MOP / O1), fechas incoherentes y discrepancias entre fuentes. "
+        "Úsala antes de mencionar un monto o evaluar riesgos de presupuesto o cronograma. "
+        "No corrige ni sobrescribe ningún dato original."
     ),
     "strict": True,
     "input_schema": _obj({

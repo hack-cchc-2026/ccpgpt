@@ -91,3 +91,103 @@ def test_pagina_vacia_marca_ocr(tmp_path):
     doc.new_page()
     doc.save(tmp_path / "x.pdf")
     assert paginas_pdf(tmp_path / "x.pdf")[0]["requiere_ocr"] is True
+
+
+def test_bip_no_se_confunde_con_rut():
+    tabla = TablaPII()
+    texto = "Proyecto Código BIP 40077951-0, BIP: 30123456-K. Inspector Fiscal: Ana Soto, RUT 12.345.678-9."
+    assert encontrar_pii(texto) == [("RUT", "12.345.678-9")]
+    limpio = borrar_pii(texto, tabla)
+    assert "40077951-0" in limpio and "30123456-K" in limpio
+    assert "12.345.678-9" not in limpio and "[RUT_1]" in limpio
+
+
+def test_itemizado_csv_chileno_bom_y_punto_y_coma(tmp_path):
+    from decimal import Decimal
+    from agente.ingesta.planillas import leer_itemizado
+    ruta = tmp_path / "it.csv"
+    ruta.write_text(
+        "\ufeffCODIGO;DESCRIPCION;UNIDAD;CANTIDAD;PRECIO_UNITARIO\n"
+        "1;MOVIMIENTO;;;\n"
+        "1.1;Relleno;m3;85,50;$ 18.000\n"
+        "1.2;Hormigon;m3;1.234,5;310.000\n",
+        encoding="utf-8",
+    )
+    partidas = leer_itemizado(ruta)
+    assert len(partidas) == 3
+    assert partidas[1]["cantidad"] == Decimal("85.50")
+    assert partidas[1]["precio_unitario"] == Decimal("18000")
+    assert partidas[2]["cantidad"] == Decimal("1234.5")
+    assert partidas[2]["precio_unitario"] == Decimal("310000")
+
+
+def test_ingesta_salta_documentos_sin_cambio_por_hash():
+    ix = Indice(sqlite3.connect(":memory:"))
+    r1 = ix.ingerir_foto("C01", FOTO_C01)
+    assert "cache" not in r1["ET-01"]
+    r2 = ix.ingerir_foto("C01", FOTO_C01)
+    assert all(r2[doc].get("cache") is True for doc in ("BA-01", "ET-01", "IT-01", "LA-01"))
+
+
+def test_busqueda_conserva_exponente_m3(tmp_path):
+    ix = Indice(sqlite3.connect(":memory:"))
+    doc = pymupdf.open()
+    doc.new_page().insert_text((50, 72), "Volumen de hormigón: 150 m³ en losa.")
+    doc.save(tmp_path / "m.pdf")
+    sha = __import__("hashlib").sha256((tmp_path / "m.pdf").read_bytes()).hexdigest()
+    (tmp_path / "licitacion.json").write_text(json.dumps({
+        "codigo": "T-1", "fuente": "test", "fecha_descarga": "2026-12-18",
+        "documentos": [{"doc_id": "ET-01", "archivo": "m.pdf", "tipo": "eett", "sha256": sha}],
+    }))
+    ix.ingerir_foto("T1", tmp_path)
+    r = ix.buscar("T1", "150 m³", "ET-01", 5)
+    assert len(r) == 1 and "«m³»" in r[0]["fragmento"]
+    assert r[0]["coincidencia"] == "todas"
+    parcial = ix.buscar("T1", "150 inexistente", "ET-01", 5)
+    assert len(parcial) == 1 and parcial[0]["coincidencia"] == "parcial"
+
+
+def test_ingesta_docx_nativo_con_tabla_y_salto(tmp_path):
+    import hashlib
+    import zipfile
+    doc_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        '<w:body>'
+        '<w:p><w:r><w:t>ANEXO 1: Bases</w:t></w:r></w:p>'
+        '<w:tbl><w:tr>'
+        '<w:tc><w:p><w:r><w:t>Plazo</w:t></w:r></w:p></w:tc>'
+        '<w:tc><w:p><w:r><w:t>240 días</w:t></w:r></w:p></w:tc>'
+        '</w:tr></w:tbl>'
+        '<w:p><w:r><w:br w:type="page"/><w:t>Segunda página</w:t></w:r></w:p>'
+        '</w:body></w:document>'
+    )
+    ruta = tmp_path / "anexos.docx"
+    with zipfile.ZipFile(ruta, "w") as zf:
+        zf.writestr("word/document.xml", doc_xml)
+    sha = hashlib.sha256(ruta.read_bytes()).hexdigest()
+    (tmp_path / "licitacion.json").write_text(json.dumps({
+        "codigo": "D-1", "fuente": "test", "fecha_descarga": "2026-12-18",
+        "documentos": [{"doc_id": "AN-01", "archivo": "anexos.docx", "tipo": "anexos",
+                        "sha256": sha}],
+    }))
+    ix = Indice(sqlite3.connect(":memory:"))
+    r = ix.ingerir_foto("D1", tmp_path)
+    assert r["AN-01"] == {"paginas": 2, "leidas_con_ocr": 0, "requieren_ocr": 0}
+    assert "Plazo | 240 días" in ix.pagina("D1", "AN-01", 1)
+    assert "Segunda página" in ix.pagina("D1", "AN-01", 2)
+
+
+def test_itemizado_tsv(tmp_path):
+    from decimal import Decimal
+    from agente.ingesta.planillas import leer_itemizado
+    ruta = tmp_path / "it.tsv"
+    ruta.write_text(
+        "codigo\tdescripcion\tunidad\tcantidad\tprecio_unitario\n"
+        "1.1\tMoldajes\tm2\t380\t18.500\n",
+        encoding="utf-8",
+    )
+    partidas = leer_itemizado(ruta)
+    assert len(partidas) == 1
+    assert partidas[0]["cantidad"] == Decimal("380")
+    assert partidas[0]["precio_unitario"] == Decimal("18500")

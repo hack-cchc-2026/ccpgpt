@@ -7,6 +7,8 @@ problemas reales y descarta el resto (por ejemplo, m2 contra m², o 85,5 contra 
 import re
 
 UNIDADES = r"m3|m2|m²|m³|ml|kg|gl|un|m"
+PAT_UNIDAD = re.compile(rf"(?<![\w-])(\d[\d.,]*)\s*({UNIDADES})(?!\w)")
+PAT_ESPACIOS = re.compile(r"\s+")
 CODIGO_LINEA = re.compile(r"^(\d+\.\d+(?:\.\d+)*)\s", re.M)
 
 
@@ -15,13 +17,12 @@ CODIGO_LINEA = re.compile(r"^(\d+\.\d+(?:\.\d+)*)\s", re.M)
 ENCABEZADO = re.compile(r"\n\d+(?:\.\d+)+\s+[A-ZÁÉÍÓÚÑ]")
 
 
-def _segmentos_con_codigo(texto: str, codigo: str) -> list[str]:
+def _segmentos_con_codigo(texto: str, pat: re.Pattern) -> list[str]:
     """Texto desde cada mención del código hasta el siguiente encabezado de partida."""
-    pat = re.compile(rf"(?<![\d.]){re.escape(codigo)}(?![\d]|\.\d)")
     segmentos = []
     for m in pat.finditer(texto):
         sig = ENCABEZADO.search(texto, m.end())
-        segmentos.append(re.sub(r"\s+", " ", texto[m.end():sig.start() if sig else None]))
+        segmentos.append(PAT_ESPACIOS.sub(" ", texto[m.end():sig.start() if sig else None]))
     return segmentos
 
 
@@ -39,8 +40,9 @@ def candidatos_itemizado_eett(indice, caso_id: str) -> list[dict]:
 
     codigos_itemizado = {p["codigo"] for p in partidas}
     for p in partidas:
+        pat = re.compile(rf"(?<![\d.]){re.escape(p['codigo'])}(?![\d]|\.\d)")
         menciones = [(doc, n, o) for doc, n, t in paginas
-                     for o in _segmentos_con_codigo(t, p["codigo"])]
+                     for o in _segmentos_con_codigo(t, pat)]
         if not menciones:
             agregar(tipo="inconsistencia_itemizado_eett", regla="partida_sin_especificacion",
                     codigo=p["codigo"], itemizado={"doc_id": p["doc_id"], "unidad": p["unidad"],
@@ -48,8 +50,7 @@ def candidatos_itemizado_eett(indice, caso_id: str) -> list[dict]:
             continue
         vistos = set()
         for doc, n, segmento in menciones:
-            for cant, unidad in re.findall(rf"(?<![\w-])(\d[\d.,]*)\s*({UNIDADES})(?!\w)",
-                                           segmento):
+            for cant, unidad in PAT_UNIDAD.findall(segmento):
                 if (cant, unidad) in vistos:
                     break
                 vistos.add((cant, unidad))

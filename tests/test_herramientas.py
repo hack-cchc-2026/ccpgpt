@@ -208,3 +208,38 @@ def test_el_modelo_solo_ve_herramientas_implementadas():
     texto = json.dumps(herramientas_disponibles(), ensure_ascii=False)
     for ausente in {x["name"] for x in CATALOGO} - set(nombres):
         assert ausente not in texto, f"una descripción manda a {ausente}, que no existe aún"
+
+
+def test_docs_leer_pagina_deduplica_y_rechaza_bool(h):
+    pags = json.loads(h("docs_leer_pagina", {"doc_id": "ET-01", "paginas": [6, 6, 5]}))
+    assert [p["pagina"] for p in pags] == [6, 5]
+    with pytest.raises(ErrorHerramienta, match="número entero"):
+        h("docs_leer_pagina", {"doc_id": "ET-01", "paginas": [True]})
+    with pytest.raises(ErrorHerramienta, match="entre 1 y 20"):
+        h("docs_buscar", {"consulta": "losa", "doc_id": None, "max_resultados": True})
+
+
+def test_itemizado_ver_resumen_incluye_subtotales_y_calculo_id(h):
+    r = json.loads(h("itemizado_ver", {"codigo": None, "capitulo": None}))
+    assert r["calculo_id"].startswith("it-")
+    caps = {c["codigo"]: c for c in r["capitulos"]}
+    assert caps["4"]["n_partidas"] == 3
+    assert caps["4"]["subtotal"] == "64930000"
+    assert r["total_general"] == "146564000"
+
+
+def test_docs_buscar_avisa_coincidencia_parcial(h):
+    r = json.loads(h("docs_buscar", {"consulta": "120 m³", "doc_id": None, "max_resultados": 5}))
+    assert r["resultados"] and r["resultados"][0]["coincidencia"] == "parcial"
+    assert "parciales" in r["nota"]
+
+
+def test_dato_validar_calcula_y_guarda_calculo_id(h):
+    r = json.loads(h("dato_validar", {"campo": "todo"}))
+    assert r["calculo_id"].startswith("val-")
+    codigos = {b["codigo"] for b in r["banderas"]}
+    assert "monto_redondeado" in codigos
+    assert "tipo_licitacion_fuera_entrenamiento" in codigos
+    assert r["calculo_id"] in h.registro.calculos("C01", [r["calculo_id"]])
+    with pytest.raises(ErrorHerramienta, match="no válido"):
+        h("dato_validar", {"campo": "otro"})

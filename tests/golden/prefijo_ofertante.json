@@ -113,6 +113,30 @@
    }
   },
   {
+   "name": "dato_validar",
+   "description": "Revisa con reglas de código la calidad de los datos de la licitación y devuelve banderas con su explicación y un calculo_id: monto estimado ausente o redondeado, posible mezcla de montos con y sin IVA, mandante o tipo de obra fuera del rango de referencia (MOP / O1), fechas incoherentes y discrepancias entre fuentes. Úsala antes de mencionar un monto o evaluar riesgos de presupuesto o cronograma. No corrige ni sobrescribe ningún dato original.",
+   "strict": true,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "campo": {
+      "type": "string",
+      "enum": [
+       "monto_estimado",
+       "iva",
+       "tipo_mandante",
+       "fechas",
+       "todo"
+      ]
+     }
+    },
+    "required": [
+     "campo"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
    "name": "hallazgo_registrar",
    "description": "Registra UN hallazgo de la revisión en estado 'pendiente' para que un humano lo apruebe. No publica ni envía nada. Úsala solo cuando tengas una cita textual copiada de una página leída con docs_leer_pagina; el sistema verifica la cita y rechaza el hallazgo si el texto no está en esa página. Si el hallazgo menciona cifras, pon en calculo_ids los calculo_id que devolvieron las herramientas (por ejemplo itemizado_ver): no escribas números propios. Si el hallazgo es una contradicción entre documentos (por ejemplo EETT y lámina), pon la cita principal en doc_id, pagina y cita_textual, y la del otro documento en citas_adicionales (máximo 3); el sistema verifica cada una y acepta las cifras que estén en cualquiera de ellas. Si no hay otra cita, deja citas_adicionales vacía. Si el candidato no es un problema real, usa candidato_descartar en vez de esta herramienta.",
    "strict": true,

@@ -9,6 +9,7 @@ from agente.ciclo import ErrorHerramienta
 from agente.herramientas.catalogo import CATALOGO, TIPOS_HALLAZGO
 from agente.herramientas.registro import Registro
 from agente.ingesta.indice import Indice
+from agente.reglas.validacion import CAMPOS_VALIDOS, validar_datos
 from agente.verificacion.citas import _norm, cita_en_texto, verificar_cita
 from agente.verificacion.numeros import huerfanos
 
@@ -62,19 +63,26 @@ class Herramientas:
         if e["doc_id"]:
             self._doc_valido(e["doc_id"])
         limite = e["max_resultados"]
-        if not 1 <= limite <= 20:
+        if isinstance(limite, bool) or not isinstance(limite, int) or not 1 <= limite <= 20:
             raise ErrorHerramienta("max_resultados debe estar entre 1 y 20.")
         r = self.indice.buscar(self.caso_id, e["consulta"], e["doc_id"], limite)
         if not r:
             return _json({"resultados": [], "nota": "Sin coincidencias. Prueba con menos "
                           "palabras o con sinónimos."})
-        return _json({"resultados": r})
+        salida = {"resultados": r}
+        if r[0].get("coincidencia") == "parcial":
+            salida["nota"] = ("No aparecieron todas las palabras juntas en la misma página; "
+                              "estos resultados son coincidencias parciales (OR).")
+        return _json(salida)
 
     def _docs_leer_pagina(self, e: dict) -> str:
         n = self._doc_valido(e["doc_id"])
         paginas = e["paginas"]
         if not paginas:
             raise ErrorHerramienta("Indica al menos una página.")
+        if any(isinstance(p, bool) or not isinstance(p, int) for p in paginas):
+            raise ErrorHerramienta("Cada página debe ser un número entero contado desde 1.")
+        paginas = list(dict.fromkeys(paginas))      # sin duplicados, conserva orden
         if len(paginas) > MAX_PAGINAS_POR_LLAMADA:
             raise ErrorHerramienta(f"Pide como máximo {MAX_PAGINAS_POR_LLAMADA} páginas por "
                                    "llamada.")
@@ -84,11 +92,11 @@ class Herramientas:
                                    "Usa docs_buscar para ubicar el texto.")
         tipo = next(d["tipo"] for d in self.indice.documentos(self.caso_id)
                     if d["doc_id"] == e["doc_id"])
+        datos = self.indice.paginas_lote(self.caso_id, e["doc_id"], paginas)
         salida = []
         for p in paginas:
-            pag = {"origen": tipo, "doc_id": e["doc_id"], "pagina": p,
-                   "texto": self.indice.pagina(self.caso_id, e["doc_id"], p)}
-            lectura = self.indice.lectura(self.caso_id, e["doc_id"], p)
+            texto, lectura = datos.get(p, (None, None))
+            pag = {"origen": tipo, "doc_id": e["doc_id"], "pagina": p, "texto": texto}
             if lectura == "ocr":
                 pag["lectura"] = "ocr"
                 pag["aviso"] = AVISO_OCR
@@ -101,9 +109,36 @@ class Herramientas:
     def _itemizado_ver(self, e: dict) -> str:
         codigo, capitulo = e["codigo"], e["capitulo"]
         if not codigo and not capitulo:
-            caps = [p for p in self.indice.partidas(self.caso_id, None, None) if p["es_titulo"]]
-            return _json({"capitulos": [{"codigo": p["codigo"], "descripcion": p["descripcion"]}
-                                        for p in caps]})
+            todas = self.indice.partidas(self.caso_id, None, None)
+            subtotales: dict[str, Decimal] = {}
+            conteos: dict[str, int] = {}
+            total_general = Decimal(0)
+            for p in todas:
+                if p["es_titulo"]:
+                    continue
+                cap = p["codigo"].split(".")[0]
+                conteos[cap] = conteos.get(cap, 0) + 1
+                if p["cantidad"] and p["precio_unitario"]:
+                    t = Decimal(p["cantidad"]) * Decimal(p["precio_unitario"])
+                    subtotales[cap] = subtotales.get(cap, Decimal(0)) + t
+                    total_general += t
+            caps = [
+                {
+                    "codigo": p["codigo"],
+                    "descripcion": p["descripcion"],
+                    "n_partidas": conteos.get(p["codigo"], 0),
+                    "subtotal": format(subtotales.get(p["codigo"], Decimal(0)).quantize(Decimal(1)), "f"),
+                }
+                for p in todas if p["es_titulo"]
+            ]
+            resultado = {
+                "capitulos": caps,
+                "total_general": format(total_general.quantize(Decimal(1)), "f"),
+            }
+            cid = self.registro.guardar_calculo(self.caso_id, "itemizado_ver", e, resultado, "it")
+            return _json({"calculo_id": cid, **resultado,
+                          "nota": "Totales calculados por el sistema. Cita el calculo_id si usas "
+                                  "una cifra."})
         filas = self.indice.partidas(self.caso_id, codigo, None if codigo else capitulo)
         if not filas:
             raise ErrorHerramienta(f"No hay partidas con código {codigo or capitulo} en el "
@@ -165,6 +200,20 @@ class Herramientas:
             salida["avisos"] = [f"{d['campo']}: ficha {d['ficha']} / OCDS {d['ocds']}"
                                 for d in lic["discrepancias"]]
         return _json(salida)
+
+    def _dato_validar(self, e: dict) -> str:
+        lic = self.indice.licitacion(self.caso_id)
+        if not lic:
+            raise ErrorHerramienta("No hay foto de la licitación para este caso.")
+        campo = e["campo"]
+        if campo not in CAMPOS_VALIDOS:
+            raise ErrorHerramienta(f"Campo {campo} no válido. Usa uno de: "
+                                   f"{', '.join(CAMPOS_VALIDOS)}.")
+        resultado = validar_datos(lic, campo)
+        cid = self.registro.guardar_calculo(self.caso_id, "dato_validar", e, resultado, "val")
+        return _json({"calculo_id": cid, **resultado,
+                      "nota": "Validación determinista. Cita el calculo_id si mencionas una "
+                              "bandera o cifra en un hallazgo."})
 
     # --- Registro --------------------------------------------------------------------
     def _rechazar(self, entrada: dict, motivo: str, mensaje: str):

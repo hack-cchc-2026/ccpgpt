@@ -11,6 +11,7 @@ dependencies = [
     "pymupdf>=1.26",
     "pyobjc-framework-Vision>=10; sys_platform == 'darwin'",  # OCR local de páginas escaneadas
     "rapidfuzz>=3.0",
+    "mcp>=2.4",                           # conector: el harness como servidor MCP
 ]
 
 [project.optional-dependencies]
@@ -18,7 +19,7 @@ dev = ["pytest>=8"]
 
 # Paquetes en layout plano: sin esto, «pip install -e .» falla con dos paquetes de primer nivel.
 [tool.setuptools.packages.find]
-include = ["agente*", "evals*", "extractor*"]
+include = ["agente*", "conector*", "evals*", "extractor*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

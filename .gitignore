@@ -21,3 +21,6 @@ fotos/
 
 # Caché del OCR: texto crudo de PDFs escaneados, antes del borrado de datos personales
 .cache/
+
+# Estado local del conector MCP (índice, hallazgos y mapa de datos personales)
+estado/

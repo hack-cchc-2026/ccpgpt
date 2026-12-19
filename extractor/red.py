@@ -1,8 +1,12 @@
-"""Única puerta a la red del proyecto: solo GET, solo HTTPS y solo a dominios fijos.
+"""Única puerta a la red del proyecto: solo lectura, solo HTTPS y solo a dominios fijos.
+
+GET a los dos dominios de Mercado Público. La única excepción es un POST al buscador
+público de licitaciones (URL_BUSCADOR), que recibe los filtros en JSON y no modifica nada.
 
 Una llamada a la vez por dominio, con pausa entre llamadas (la API clásica de Mercado
 Público rechaza las peticiones simultáneas) y reintentos cortos ante 429, 5xx o timeout.
-Nada de esto lo llama el LLM: lo dispara el código con el número de la licitación.
+El conector MCP la usa para licitaciones_buscar y licitacion_descargar: el modelo elige
+filtros o un código, pero URLs, métodos y dominios los fija este módulo.
 """
 import hashlib
 import ssl
@@ -15,6 +19,7 @@ from urllib.parse import urlsplit
 import certifi
 
 DOMINIOS = frozenset({"api.mercadopublico.cl", "www.mercadopublico.cl"})
+URL_BUSCADOR = "https://www.mercadopublico.cl/BuscarLicitacion/Home/Buscar"
 AGENTE_USUARIO = "ccpgpt-extractor/0.1 (Hack CChC 2026; solo lectura)"
 TIMEOUT_S = 20
 REINTENTOS = 2
@@ -71,13 +76,25 @@ def get(url: str) -> Respuesta:
     """GET con dominios fijos. Devuelve la respuesta aunque sea 404: el llamador decide."""
     if not _permitida(url):
         raise ErrorRed(f"URL no permitida (solo https a {', '.join(sorted(DOMINIOS))}): {url}")
+    return _pedir(url, "GET", None)
+
+
+def post_buscador(filtros: dict) -> Respuesta:
+    """POST de solo lectura al buscador público, el único POST permitido."""
+    import json
+    return _pedir(URL_BUSCADOR, "POST", json.dumps(filtros).encode())
+
+
+def _pedir(url: str, metodo: str, datos: bytes | None) -> Respuesta:
     dominio = urlsplit(url).hostname
     ultimo_error = ""
     for intento in range(REINTENTOS + 1):
         _esperar_turno(dominio)
         t0 = time.monotonic()
-        req = urllib.request.Request(url, method="GET", headers={
-            "User-Agent": AGENTE_USUARIO, "Accept": "application/json, text/html;q=0.9"})
+        cabeceras = {"User-Agent": AGENTE_USUARIO, "Accept": "application/json, text/html;q=0.9"}
+        if datos is not None:
+            cabeceras["Content-Type"] = "application/json; charset=utf-8"
+        req = urllib.request.Request(url, data=datos, method=metodo, headers=cabeceras)
         try:
             with _abridor.open(req, timeout=TIMEOUT_S) as r:
                 cuerpo, estado, final = r.read(MAX_BYTES + 1), r.status, r.geturl()

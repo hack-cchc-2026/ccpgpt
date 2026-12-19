@@ -11,9 +11,27 @@ TELEFONO = re.compile(r"\+56[\s-]?9?[\s-]?\d{4}[\s-]?\d{4}\b")
 PATRONES = {"RUT": RUT, "EMAIL": EMAIL, "TELEFONO": TELEFONO}
 
 
+# Prefijos que identifican un código BIP (proyecto de inversión pública, no RUT).
+PREFIJO_BIP = re.compile(
+    r"(?:c[oó]d(?:igo)?\.?\s*)?\bbip(?:\s*(?:n[°º.]?|c[oó]d(?:igo)?\.?))?\s*[:#-]?\s*$",
+    re.IGNORECASE,
+)
+
+
+def _es_bip(texto: str, inicio: int) -> bool:
+    ventana = texto[max(0, inicio - 24):inicio]
+    return bool(PREFIJO_BIP.search(ventana))
+
+
 def encontrar_pii(texto: str) -> list[tuple[str, str]]:
     """Devuelve (tipo, coincidencia) para cada dato personal encontrado."""
-    return [(tipo, m.group()) for tipo, pat in PATRONES.items() for m in pat.finditer(texto)]
+    hallazgos = []
+    for tipo, pat in PATRONES.items():
+        for m in pat.finditer(texto):
+            if tipo == "RUT" and _es_bip(texto, m.start()):
+                continue
+            hallazgos.append((tipo, m.group()))
+    return hallazgos
 
 
 def encontrar_pii_en(obj) -> list[tuple[str, str]]:
@@ -62,5 +80,11 @@ def borrar_pii(texto: str, tabla: TablaPII) -> str:
     texto = CAMPOS_PERSONA.sub(
         lambda m: m.group("campo") + tabla.marcador("PERSONA", m.group("nombre")), texto)
     for tipo, pat in PATRONES.items():
-        texto = pat.sub(lambda m: tabla.marcador(tipo, m.group()), texto)
+        if tipo == "RUT":
+            texto = pat.sub(
+                lambda m: m.group() if _es_bip(texto, m.start()) else tabla.marcador(tipo, m.group()),
+                texto,
+            )
+        else:
+            texto = pat.sub(lambda m: tabla.marcador(tipo, m.group()), texto)
     return texto

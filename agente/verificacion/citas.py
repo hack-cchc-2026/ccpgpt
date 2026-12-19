@@ -32,15 +32,23 @@ def verificar_cita(leer_pagina, n_paginas: int, pagina: int, cita: str) -> int |
     """Devuelve la página donde está la cita (la indicada, la anterior o la siguiente), o None.
 
     Se prueban también las páginas vecinas, porque los saltos de página cortan oraciones,
-    y la unión de dos páginas seguidas para citas que cruzan el salto.
+    y la unión de dos páginas seguidas para citas que cruzan el salto. Memoiza las lecturas
+    para no pedir la misma página varias veces.
     """
+    cache: dict[int, str] = {}
+
+    def obtener(p: int) -> str:
+        if p not in cache:
+            cache[p] = leer_pagina(p) or ""
+        return cache[p]
+
     candidatas = [pagina, pagina - 1, pagina + 1]
     for p in candidatas:
-        if 1 <= p <= n_paginas and cita_en_texto(leer_pagina(p) or "", cita):
+        if 1 <= p <= n_paginas and cita_en_texto(obtener(p), cita):
             return p
     for a in (pagina - 1, pagina):
         if 1 <= a and a + 1 <= n_paginas:
-            unidas = (leer_pagina(a) or "") + "\n" + (leer_pagina(a + 1) or "")
+            unidas = obtener(a) + "\n" + obtener(a + 1)
             if cita_en_texto(unidas, cita):
                 return a
     return None

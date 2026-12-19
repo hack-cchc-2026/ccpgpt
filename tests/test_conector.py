@@ -1,0 +1,140 @@
+"""Conector MCP: un cliente MCP real conectado al servidor dentro del mismo proceso."""
+import asyncio
+import json
+
+import pytest
+from mcp import Client
+
+from conector import servidor
+from conector.servidor import crear_servidor
+from conector.sesion import Sesion
+
+LAMINA = {"modulo": "C", "tipo": "inconsistencia_laminas", "severidad": "alta",
+          "doc_id": "LA-01", "pagina": 2, "cita_textual": "Espesor de losa: 15 cm. Hormigón G25.",
+          "calculo_ids": [], "candidato_id": None}
+
+
+def _eett(cifra):
+    return [{"doc_id": "ET-01", "pagina": 5,
+             "cita_textual": f"La losa tendrá un espesor de {cifra} cm en toda su"}]
+
+
+def conversar(pasos, sesion=None):
+    """Corre pasos [(herramienta, argumentos)] y devuelve [(texto, es_error)]."""
+    sesion = sesion or Sesion(":memory:", ocr=(None, None))
+
+    async def correr():
+        async with Client(crear_servidor(sesion)) as c:
+            nombres = [x.name for x in (await c.list_tools()).tools]
+            salidas = []
+            for nombre, args in pasos:
+                r = await c.call_tool(nombre, args)
+                salidas.append((r.content[0].text, bool(r.is_error)))
+            return nombres, salidas
+    return asyncio.run(correr())
+
+
+def test_expone_las_herramientas_del_harness_y_las_del_conector():
+    nombres, _ = conversar([])
+    assert nombres[:5] == ["casos_listar", "caso_abrir", "licitaciones_buscar",
+                           "licitacion_descargar", "hallazgos_ver"]
+    assert {"docs_buscar", "hallazgo_registrar", "candidato_descartar"} <= set(nombres)
+    assert "dato_validar" in nombres
+    assert "riesgo_predecir" not in nombres                    # sin implementar: no se muestra
+
+
+def test_revision_completa_por_mcp_con_f4():
+    _, s = conversar([
+        ("docs_buscar", {"consulta": "losa", "doc_id": None, "max_resultados": 2}),
+        ("casos_listar", {}),
+        ("caso_abrir", {"codigo": "C01", "modo": "mandante"}),
+        ("docs_leer_pagina", {"doc_id": "ET-01", "paginas": [5]}),
+        ("hallazgo_registrar", {**LAMINA, "explicacion": "La lámina dice 15 cm y las EETT 25 cm.",
+                                "citas_adicionales": _eett(25)}),
+        ("hallazgo_registrar", {**LAMINA, "explicacion": "La lámina dice 15 cm y las EETT 20 cm.",
+                                "citas_adicionales": _eett(20)}),
+        ("hallazgos_ver", {}),
+    ])
+    (sin_caso, e0), (lista, _), (abierto, e2), (pagina, _), (falsa, e4), (ok, e5), (rev, _) = s
+    assert e0 and "caso_abrir" in sin_caso
+    assert "C01" in [c["codigo"] for c in json.loads(lista)]
+    a = json.loads(abierto)
+    assert not e2 and a["modo"] == "mandante" and len(a["candidatos"]) == 5
+    assert "20 cm" in json.loads(pagina)[0]["texto"]
+    assert e4 and "cita adicional 1" in falsa                 # F4 rechaza la cifra cambiada
+    assert not e5 and json.loads(ok)["hallazgo_id"] == "H-001"
+    assert json.loads(rev)["hallazgos"][0]["estado"] == "pendiente"
+
+
+def test_sin_foto_caso_abrir_no_usa_la_red_y_dice_que_descargar():
+    _, [(texto, error)] = conversar([("caso_abrir", {"codigo": "9-9-XX26", "modo": "mandante"})])
+    assert error and "licitacion_descargar" in texto
+
+
+def _sesion_con_red_falsa(tmp_path):
+    from tests.test_busqueda import FalsoBuscador
+    from tests.test_extractor import falso_get
+    return Sesion(":memory:", ocr=(None, None), get=falso_get, post=FalsoBuscador(),
+                  dir_descargas=tmp_path / "fotos")
+
+
+def test_buscar_descargar_y_abrir_por_mcp(tmp_path):
+    """De «licitaciones en Chiloé» a una licitación abierta y lista para revisar."""
+    _, salidas = conversar([
+        ("licitaciones_buscar", {"zona": "chiloe", "texto": "obra"}),
+        ("licitacion_descargar", {"codigo": "6-36-LP26"}),
+        ("caso_abrir", {"codigo": "6-36-LP26", "modo": "ofertante"}),
+        ("licitacion_ver", {"seccion": "resumen"}),
+        ("casos_listar", {}),
+    ], _sesion_con_red_falsa(tmp_path))
+    assert not any(e for _, e in salidas), salidas
+    busqueda = json.loads(salidas[0][0])
+    assert [x["calza_con"] for x in busqueda["resultados"]] == ["Castro", "Ancud"]
+    assert busqueda["resultados"][0]["ya_descargada"] is False
+    bajada = json.loads(salidas[1][0])
+    assert bajada["codigo"] == "6-36-LP26" and "CAPTCHA" in bajada["siguiente_paso"]
+    assert (tmp_path / "fotos" / "6-36-LP26" / "licitacion.json").exists()
+    assert json.loads(salidas[2][0])["caso"] == "6-36-LP26"
+    assert "6-36-LP26" in salidas[4][0]
+
+
+@pytest.mark.parametrize("args, mensaje", [
+    ({"codigo": "no es codigo"}, "no es un código"),
+    ({"codigo": "9-9-XX26"}, "No se pudo descargar 9-9-XX26"),
+])
+def test_descarga_fallida_vuelve_como_error_legible(tmp_path, args, mensaje):
+    _, [(texto, error)] = conversar([("licitacion_descargar", args)], _sesion_con_red_falsa(tmp_path))
+    assert error and mensaje in texto
+
+
+def test_busqueda_invalida_vuelve_como_error_legible(tmp_path):
+    _, [(texto, error)] = conversar([("licitaciones_buscar", {"region": "Narnia"})],
+                                    _sesion_con_red_falsa(tmp_path))
+    assert error and "No reconozco la región" in texto
+
+
+def test_modo_invalido():
+    _, [(texto, error)] = conversar([("caso_abrir", {"codigo": "C01", "modo": "jefe"})])
+    assert error and "mandante u ofertante" in texto
+
+
+def test_error_interno_no_tumba_el_servidor(monkeypatch):
+    def roto(self):
+        raise RuntimeError("bug")
+    monkeypatch.setattr(Sesion, "listar", roto)
+    _, s = conversar([("casos_listar", {}), ("caso_abrir", {"codigo": "C01", "modo": "ofertante"})])
+    assert s[0][1] and "error interno" in s[0][0] and "bug" not in s[0][0]
+    assert not s[1][1]                                       # el servidor sigue atendiendo
+
+
+def test_el_caso_abierto_sobrevive_a_reiniciar_el_servidor(tmp_path):
+    db = tmp_path / "conector.sqlite"
+    conversar([("caso_abrir", {"codigo": "C01", "modo": "mandante"})], Sesion(db, ocr=(None, None)))
+    _, [(texto, error)] = conversar([("itemizado_ver", {"codigo": "4.2.1", "capitulo": None})],
+                                    Sesion(db, ocr=(None, None)))
+    assert not error and "4.2.1" in texto
+
+
+def test_las_instrucciones_llevan_las_reglas_del_harness():
+    assert "Toda afirmación sobre un documento lleva una cita textual" in servidor.INSTRUCCIONES
+    assert "caso_abrir" in servidor.INSTRUCCIONES
