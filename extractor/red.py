@@ -10,6 +10,7 @@ filtros o un código, pero URLs, métodos y dominios los fija este módulo.
 """
 import hashlib
 import ssl
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -87,12 +88,23 @@ _TLS = ssl.create_default_context(cafile=certifi.where())
 _abridor = urllib.request.build_opener(_RedireccionSoloDominiosFijos,
                                        urllib.request.HTTPSHandler(context=_TLS))
 _ultima_llamada: dict[str, float] = {}
+_turnos = threading.Lock()
 
 
 def _esperar_turno(dominio: str):
-    espera = PAUSA_ENTRE_LLAMADAS_S - (time.monotonic() - _ultima_llamada.get(dominio, -1e9))
-    if espera > 0:
-        time.sleep(espera)
+    # El turno se reserva con candado: el hilo de fondo del análisis de cliente y las llamadas
+    # de herramienta comparten el ritmo de una consulta por segundo y dominio.
+    with _turnos:
+        ahora = time.monotonic()
+        turno = max(ahora, _ultima_llamada.get(dominio, -1e9) + PAUSA_ENTRE_LLAMADAS_S)
+        _ultima_llamada[dominio] = turno
+    if turno > ahora:
+        time.sleep(turno - ahora)
+
+
+def _marcar(dominio: str):
+    with _turnos:      # sin pisar un turno que otro hilo ya reservó más adelante
+        _ultima_llamada[dominio] = max(_ultima_llamada.get(dominio, -1e9), time.monotonic())
 
 
 def get(url: str) -> Respuesta:
@@ -130,13 +142,13 @@ def _pedir(url: str, metodo: str, datos: bytes | None) -> Respuesta:
             cuerpo, estado, final = e.read(MAX_BYTES + 1), e.code, url
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
             ultimo_error = str(getattr(e, "reason", e))
-            _ultima_llamada[dominio] = time.monotonic()
+            _marcar(dominio)
             if intento < REINTENTOS:
                 time.sleep(1.5 * 2 ** intento)
                 continue
             raise ErrorRed(f"Sin respuesta de {dominio} tras {REINTENTOS + 1} intentos: "
                            f"{ultimo_error}") from e
-        _ultima_llamada[dominio] = time.monotonic()
+        _marcar(dominio)
         if len(cuerpo) > MAX_BYTES:
             raise ErrorRed(f"Respuesta de {dominio} supera {MAX_BYTES} bytes")
         if estado in REINTENTABLES and intento < REINTENTOS:

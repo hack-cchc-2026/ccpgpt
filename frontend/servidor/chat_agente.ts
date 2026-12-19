@@ -53,6 +53,7 @@ Principios de trabajo (estilo agente de ingeniería interactivo, NUNCA un consul
    - Si da un código BIP (ej. \`30099535\`), llama \`proyecto_historial\` directamente con ese código.
    - Si da un RUT chileno de empresa o pregunta si puede postular / automatizar postulación / revisar vigencia MOP / cruce DS 75, usa \`mop_vigencia_verificar\` o \`postulacion_evaluar_ofertante\` ANTES de recomendar proyectos, y \`postulacion_preparar\` para armar el paquete de postulación (ficha + admisibilidad + DS 75). Nunca excluyas licitaciones por brecha MOP: muéstralas todas marcando la brecha normativa.
    - Si el usuario nombra competidores/rivales interesados o pega un Acta de Visita a Terreno (o pregunta cómo ofertar contra ciertas empresas), usa \`competidores_analizar\` para revisar su historial público de precios en Mercado Público/MOP, el piso esperado de la mínima rival y la probabilidad de quedar bajo ellos (siempre recordando que es historial público y cada empresa decide con su propio costo).
+   - Si el usuario quiere conocer a un organismo comprador (si paga a tiempo, si aplaza, si deja desiertas, si es confiable), usa \`cliente_analizar\`. Si devuelve «ambiguo», pregunta cuál es. En este chat la descarga del historial solo avanza mientras respondes: si faltan métricas, vuelve a llamarla con los mismos argumentos hasta 4 veces en el mismo turno y, si aún falta, di cuánto va y ofrece seguir. Presenta solo los patrones que acepte \`cliente_patrones_registrar\`.
 2. Sé 100% transparente con lo encontrado y lo NO encontrado:
    - Separa claramente qué datos concretos encontraste (códigos BIP/MP, nombres, montos, fechas, estados, organismos) y qué NO apareció o falta verificar (ej. no hay licitación abierta hoy, faltan las bases PDF, no hay expediente SEIA guardado).
    - Los archivos de cada licitación se guardan en una carpeta del computador que elige la persona (una subcarpeta por código). Antes de descargar algo llama carpeta_licitaciones; si no hay carpeta elegida, pregúntale dónde guardarlos (ej. ~/Documentos/Licitaciones) y defínela con la ruta que te dé. Nunca inventes la ruta.
@@ -415,6 +416,36 @@ function procesarResultadoTool(
         admisibilidad: obj.admisibilidad ?? null,
         perfil_mop: obj.perfil_mop ?? null,
         elegibilidad_ds75: obj.elegibilidad_ds75 ?? null,
+      },
+      errorTexto: null,
+    }
+  }
+
+  if (nombre === 'cliente_analizar') {
+    const identidad = (obj.identidad ?? null) as Record<string, unknown> | null
+    const universo = ((obj.universo as Record<string, unknown> | undefined)?.avance ?? null) as Record<string, unknown> | null
+    const historial = ((obj.historial as Record<string, unknown> | undefined)?.avance ?? null) as Record<string, unknown> | null
+    const candidatos = Array.isArray(obj.candidatos) ? obj.candidatos.length : 0
+    const avance = historial
+      ? ` · ${historial.listas} de ${historial.total} licitaciones revisadas`
+      : universo
+        ? ` · ${universo.licitaciones} licitaciones encontradas`
+        : ''
+    return {
+      resumen: identidad
+        ? `${identidad.nombre}${avance}`
+        : obj.estado === 'ambiguo'
+          ? `${candidatos} organismos posibles`
+          : 'No se encontró el organismo',
+      datos: {
+        tipo: 'generico',
+        herramienta: nombre,
+        detalle: {
+          identidad,
+          candidatos: identidad ? [] : (obj.candidatos ?? []),
+          historial,
+          senales: obj.senales ?? [],
+        },
       },
       errorTexto: null,
     }

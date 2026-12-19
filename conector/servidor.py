@@ -59,6 +59,18 @@ Cómo trabajar con este conector:
     diagnostico_armar. Ejecuta los pasos en orden.
   · output_1_simulacion_ofertante: simulación con el monto que dio el usuario, sin licitación.
   · sin_entender: no hay qué buscar; explica qué puede hacer ccpgpt y pide un código o una obra.
+  · analisis_cliente: la constructora quiere conocer a un organismo comprador (si aplaza plazos,
+    paga a tiempo, deja desiertas, es confiable). Llama cliente_analizar; si devuelve «ambiguo»,
+    pregunta al usuario cuál de los candidatos es y vuelve a llamarla con comprador_id. Ya
+    identificado, reúne sus licitaciones de obras de 5 años por tandas: mientras
+    universo.avance.completo sea false, vuelve a llamarla con los mismos argumentos. Con el
+    universo completo, el historial de cada licitación se descarga en segundo plano (~4,6 s
+    cada una): informa el avance y vuelve a llamarla cuando el usuario lo pida. Sus métricas
+    (cada cifra con n y códigos) son la única fuente de cifras del cliente: cítalas, no las
+    recalcules. Salen cuando el historial llega a una muestra (≥60 licitaciones y ≥3 por año):
+    si cobertura.preliminar es true, preséntalas como preliminares con su n de N y no concluyas
+    en definitiva hasta que el historial esté completo. Con las métricas y sus señales, redacta los
+    patrones del cliente y regístralos con cliente_patrones_registrar: presenta solo lo aceptado.
 - presupuesto_actualizar, riesgo_hibrido_evaluar y diagnostico_armar son las únicas fuentes de
   cifras de presupuesto al presente, desierta, Monte Carlo, valor esperado y matriz de riesgo:
   no las recalcules ni las inventes, cítalas con su calculo_id (si lo traen) y repite sus
@@ -269,6 +281,61 @@ PROPIAS = [
                     "y el estado de los candidatos de la licitación abierta. Úsala al terminar "
                     "para armar el resumen.",
      "inputSchema": {**_OBJ, "properties": {}, "required": []},
+     "annotations": {"readOnlyHint": True}},
+    {"name": "cliente_analizar",
+     "description": "Análisis de un cliente: un organismo comprador (municipalidad, SERVIU, MOP, gobierno "
+                    "regional…). Primero identifica al organismo en Mercado Público "
+                    "(nombre oficial e ids de comprador, que pueden ser varios para un mismo organismo) y su "
+                    "nombre en el BIP si la base está en el equipo. estado: identificado, ambiguo (muestra "
+                    "los candidatos al usuario y vuelve a llamar con comprador_id) o no_encontrado. "
+                    "Identificado, reúne sus licitaciones de obras de los últimos 5 años (buscador de "
+                    "Mercado Público por comprador, más las que citan sus proyectos BIP) por tandas de "
+                    "~45 s: si universo.avance.completo es false, vuelve a llamar con los mismos "
+                    "argumentos. Completo el universo, descarga en segundo plano el historial de cada "
+                    "licitación (ficha + OCDS, con caché) y entrega su avance y métricas del cliente "
+                    "(plazos programado vs real, resultados, relicitaciones, montos, competencia, pago), "
+                    "cada una con n y códigos, y señales sugeridas; preliminares (desde una muestra de ≥60) "
+                    "mientras falte historial. Los patrones se registran con cliente_patrones_registrar.",
+     "inputSchema": {**_OBJ, "properties": {
+         "nombre": {"type": ["string", "null"],
+                    "description": "Nombre del organismo como lo escribió el usuario (ej. «muni de Castro»)."},
+         "codigo_mp": {"type": ["string", "null"],
+                       "description": "Código de una licitación del organismo: se usa su mandante."},
+         "region": {"type": ["string", "integer", "null"],
+                    "description": "Región si el usuario la dio: nombre, número o romano."},
+         "comprador_id": {"type": ["string", "null"],
+                          "description": "Solo tras «ambiguo»: el id del candidato que eligió el usuario."}},
+         "required": []},
+     "annotations": {"readOnlyHint": True, "openWorldHint": True}},
+    {"name": "cliente_patrones_registrar",
+     "description": "Etapa final del análisis de cliente: verifica y guarda los patrones del organismo que "
+                    "redactaste con las métricas y señales de cliente_analizar. Cada patrón: tema, afirmación "
+                    "con cifras exactas (incluido el n), las rutas de esas cifras en las métricas (ej. "
+                    "plazos.resueltas_despues_de_lo_programado) y 1–2 códigos de su evidencia. Rechaza números "
+                    "que no estén en las cifras citadas, rutas o códigos inexistentes, cifras con pocos_datos "
+                    "sin decirlo, juicios globales fuera de la síntesis o con menos de dos temas, y métricas "
+                    "preliminares sin decir «preliminar». Presenta al usuario solo lo que acepte.",
+     "inputSchema": {**_OBJ, "properties": {
+         "ids": {"type": "array", "items": {"type": "string"},
+                 "description": "identidad.ids que devolvió cliente_analizar."},
+         "metricas_id": {"type": ["string", "null"], "description": "metricas_id de cliente_analizar."},
+         "patrones": {"type": "array", "maxItems": 8, "items": {**_OBJ, "properties": {
+             "tema": {"type": "string", "enum": ["plazos", "resultados", "relicitaciones", "competencia",
+                                                 "montos", "pago", "condiciones", "tendencia"]},
+             "afirmacion": {"type": "string", "description": "Una o dos oraciones con las cifras exactas."},
+             "cifras": {"type": "array", "items": {"type": "string"},
+                        "description": "Rutas en metricas que respaldan la afirmación."},
+             "codigos": {"type": "array", "items": {"type": "string"},
+                         "description": "1–2 códigos de licitación de la evidencia citada."}},
+             "required": ["tema", "afirmacion", "cifras"]}},
+         "sintesis": {"type": ["string", "null"],
+                      "description": "Cierre breve (máx. 900 caracteres). Aquí, y solo aquí, un juicio global."}},
+         "required": ["ids", "patrones"]},
+     "annotations": {"readOnlyHint": False, "destructiveHint": False}},
+    {"name": "cliente_patrones_ver",
+     "description": "Muestra los últimos patrones registrados de un organismo (cliente_patrones_registrar).",
+     "inputSchema": {**_OBJ, "properties": {"ids": {"type": "array", "items": {"type": "string"}}},
+                     "required": ["ids"]},
      "annotations": {"readOnlyHint": True}},
     {"name": "pedido_enrutar",
      "description": "Llámala primero ante cada pedido nuevo de la constructora, con el texto tal "
@@ -566,6 +633,12 @@ def _ejecutar(sesion: Sesion, nombre: str, args: dict) -> tuple[str, bool]:
             return json.dumps(sesion.carpeta(args), ensure_ascii=False), False
         if nombre == "licitacion_descargar":
             return json.dumps(sesion.descargar(args.get("codigo", "")), ensure_ascii=False), False
+        if nombre == "cliente_analizar":
+            return json.dumps(sesion.cliente_analizar(args), ensure_ascii=False), False
+        if nombre == "cliente_patrones_registrar":
+            return json.dumps(sesion.cliente_patrones_registrar(args), ensure_ascii=False), False
+        if nombre == "cliente_patrones_ver":
+            return json.dumps(sesion.cliente_patrones_ver(args), ensure_ascii=False), False
         if nombre == "proyecto_historial":
             return json.dumps(sesion.proyecto(args.get("consulta")), ensure_ascii=False), False
         if nombre == "seia_expediente":

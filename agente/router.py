@@ -273,6 +273,37 @@ _SEÑALES_DATO_ESPECIFICO: tuple[tuple[str, re.Pattern], ...] = (
 # «una licitación de jardín infantil publicada»: todavía no eligió cuál, hay que buscarla primero.
 _SIN_ELEGIR = _rx(r"publicad[ao]s?", r"vigentes?", r"abiert[ao]s?", r"(?:una|alguna|cualquier) (?:licitacion|obra)",
                   r"en cualquier region")
+# Análisis de cliente: la constructora pregunta cómo se comporta un organismo comprador
+# (aplaza plazos, paga a tiempo, deja desiertas, es confiable). Ruta propia: cliente_analizar.
+_ORGANISMO = (r"(?:(?:i |ilustre )?(?:municipalidad|municipio|muni)|serviu|gobierno regional|gore|mop|minvu|junji|"
+              r"ministerio de obras publicas|direccion de (?:vialidad|arquitectura|obras hidraulicas|obras portuarias)|"
+              r"vialidad|servicio de salud|hospital)")
+_CLIENTE = _rx(
+    r"(?:analiz\w*|evalu\w*|perfil\w*|revis\w*|investig\w*|estudi\w*|historial|comportamiento|antecedentes|"
+    r"trayectoria|patron(?:es)?|reputacion|cuentame|que sabes|informacion|como es|como se comporta|que tal es)"
+    r" (?:\w+ ){0,3}(?:cliente|mandante|organismo(?: comprador)?|comprador|contraparte)",
+    r"como (?:cliente|pagador|contraparte)",          # «como mandante» es el rol de quien escribe
+    r"(?:es|sera|son|seria) (?:un |una )?(?:cliente |mandante |organismo )?(?:confiable|serio|seria|cumplidor\w*|"
+    r"buen pagador|mal pagador|buena paga|mala paga)",
+    r"(?:suele|suelen|acostumbra|acostumbran|tiende a|tienden a) (?:\w+ )?(?:aplazar|atrasar|postergar|retrasar|pagar|"
+    r"declarar|dejar|cambiar|modificar|alargar|ampliar|revocar|suspender|adjudicar|cumplir)",
+    r"paga(?:n)? (?:a tiempo|tarde|mal|bien|puntual\w*|atrasad\w*|al dia)",
+    r"(?:aplaza|atrasa|posterga|retrasa|cambia)(?:n)? (?:los |las |sus )?(?:plazos|pagos|fechas|adjudicaciones|cierres)",
+    r"(?:reclamos|demoras?|atrasos?) (?:de|en|por) (?:el )?pagos?",
+    r"(?:analiz\w*|evalu\w*|perfil(?:a|ame)?|investig\w*) (?:a |al |a la )?(?:la |el )?" + _ORGANISMO + r"\b",
+)
+_PARADA_CLIENTE = (r"(?=$|[,.;:?!|¿]| (?:es|son|sera|seria|suele|suelen|paga|pagan|aplaza|atrasa|posterga|como|cliente|"
+                   r"mandante|cumple|y|en|para|por|que|si|tiene|tienen|ha|han|a la hora|con)\b)")
+_RE_ORGANISMO_NOMBRADO = re.compile(
+    r"\b(?:la |el )?(" + _ORGANISMO + r"(?: (?:de |del |de la |de los |region de |region del )?[a-zñ'][a-zñ' ]{1,40}?)??)"
+    + _PARADA_CLIENTE)
+_RE_CLIENTE_NOMBRADO = re.compile(
+    r"\b(?:cliente|mandante|organismo(?: comprador)?|comprador) (?:es |seria |llamado )?(?:la |el )?"
+    r"([a-zñ][a-zñ' ]{2,40}?)" + _PARADA_CLIENTE)
+_NO_CLIENTE = {"cliente", "mandante", "organismo", "comprador", "este", "ese", "esta", "esa", "mi", "nuestro",
+               "nuestra", "un", "una", "el", "la"}
+MAX_PALABRAS_CLIENTE = 8
+
 _EXCLUSIVO = _rx(r"solo", r"solamente", r"unicamente", r"nada mas", r"no (?:quiero|necesito) (?:la |el |toda la |todo el )?"
                  r"(?:historia|historial|analisis|revision|todo)")
 
@@ -465,6 +496,57 @@ def _pregunta(n_aclaraciones: int, dato: str | None, orden_compra: str | None = 
     return "Sin un código o un nombre de obra no puedo buscar. ¿Me das al menos el nombre de la obra y la comuna?"
 
 
+def _cliente_en_texto(norm: str, aclaraciones: list[str]) -> str | None:
+    """Nombre del organismo comprador que nombra el pedido («municipalidad de castro»).
+
+    Primero un organismo con su tipo; si no, lo que sigue a «cliente/mandante»; si no, la última
+    aclaración corta (la respuesta a «¿qué organismo?» suele ser solo el nombre)."""
+    def propio(texto: str) -> bool:      # nombra algo, no solo «de la» o «ese cliente»
+        return any(w not in _PALABRAS_VACIAS_CONSULTA and w not in _NO_CLIENTE and len(w) >= 3
+                   for w in re.findall(r"[a-zñ0-9']+", texto))
+
+    for parte in reversed(norm.split(" | ")):          # la última aclaración manda
+        m = _RE_ORGANISMO_NOMBRADO.search(parte)
+        if m:
+            return " ".join(m.group(1).split()[:MAX_PALABRAS_CLIENTE])
+        m = _RE_CLIENTE_NOMBRADO.search(parte)
+        if m and propio(m.group(1)):
+            return " ".join(m.group(1).split()[:MAX_PALABRAS_CLIENTE])
+    if aclaraciones:
+        # «Castro, en Chiloé»: el nombre va antes de la coma o del «en»; el lugar lo filtra la región.
+        ultima = re.split(r"[,;:]| en (?:la |el )?", _norm_señales(aclaraciones[-1]))[0]
+        ultima = re.sub(r"\s+", " ", re.sub(r"[¿?¡!.]+", " ", ultima)).strip()
+        if propio(ultima) and len(ultima.split()) <= MAX_PALABRAS_CLIENTE:
+            return ultima
+    return None
+
+
+def _ruta_cliente(norm: str, aclaraciones: list[str], codigo_mp: str | None, codigo_bip: str | None,
+                  modo: Modo) -> DecisionRuta:
+    """Análisis de cliente: identificar al organismo comprador (con aclaraciones si falta)."""
+    n_aclaraciones = len(aclaraciones)
+    cliente = _cliente_en_texto(norm, aclaraciones)
+    con_ancla = bool(cliente or codigo_mp)
+    necesita = not con_ancla and n_aclaraciones < MAX_ACLARACIONES
+    if necesita:
+        pregunta = ("¿Qué organismo comprador quieres analizar? Dame su nombre (ej. «Municipalidad de Castro», "
+                    "«SERVIU Los Lagos») o el código de una de sus licitaciones (ej. 3768-26-LP26)."
+                    if n_aclaraciones == 0 else
+                    "Sin el nombre del organismo no puedo buscarlo. ¿Es una municipalidad, un SERVIU, el MOP, un "
+                    "gobierno regional…? Dime cuál y de qué comuna o región.")
+    else:
+        pregunta = None
+    motivo = ("Pide analizar a un organismo comprador como cliente (plazos, pagos, desiertas, confiabilidad): "
+              "primero se identifica en Mercado Público." if con_ancla else
+              ("Pide analizar a un cliente pero no dice cuál organismo." if necesita else
+               "Sin organismo identificable tras las aclaraciones."))
+    return DecisionRuta(
+        condicion="condicion_1_vida_proyecto", necesita_aclaracion=necesita, pregunta_usuario=pregunta, modo=modo,
+        codigo_mp=codigo_mp, codigo_bip=codigo_bip, consulta_proyecto=cliente, dato_solicitado=None,
+        fuentes=["MP", "BIP"], motivo=motivo, intenciones=["cliente"], cliente=cliente,
+        region=_detectar_region(norm))
+
+
 def clasificar_rapido(prompt: str, aclaraciones: list[str] | None = None) -> DecisionRuta:
     """Clasificador determinista sin LLM (0 ms): extrae códigos, modo, intención y condición.
 
@@ -495,6 +577,9 @@ def clasificar_rapido(prompt: str, aclaraciones: list[str] | None = None) -> Dec
     # El producto atiende solo a la constructora privada: el modo siempre es ofertante. Las
     # señales de mandante y ofertante sirven para limpiar la consulta, no para decidir el modo.
     modo: Modo = MODO_DEFECTO
+
+    if _CLIENTE.search(norm):
+        return _ruta_cliente(norm, aclaraciones, codigo_mp, codigo_bip, modo)
 
     dato = next((nombre for nombre, rx in _SEÑALES_DATO_ESPECIFICO if rx.search(norm)), None)
     intenciones: list[Intencion] = []
@@ -715,7 +800,9 @@ def enrutar_pedido(
     """
     aclaraciones = normalizar_aclaraciones(aclaraciones)
     base = clasificar_rapido(prompt, aclaraciones)
-    if cliente is None:
+    if cliente is None or "cliente" in base.intenciones:
+        # El esquema del LLM solo conoce las dos condiciones: el análisis de cliente lo decide
+        # siempre la regla, para que no se pierda el organismo ni el bucle de aclaración.
         return base
 
     n_aclaraciones = len(aclaraciones)
@@ -946,6 +1033,45 @@ def _pasos_caso(ruta: DecisionRuta, codigo: str | None) -> list[dict]:
     ]
 
 
+def _plan_cliente(ruta: DecisionRuta, base: dict) -> dict:
+    """Análisis de cliente: identificar, universo, historial, métricas y patrones verificados."""
+    if not (ruta.cliente or ruta.codigo_mp):
+        return {**base, "accion": "sin_entender", "pasos": [], "modulos_conectados": [],
+                "modulos_desconectados": [],
+                "nota": ("Tras las aclaraciones no hay un organismo comprador: explica que sirve su nombre "
+                         "(ej. Municipalidad de Castro) o el código de una de sus licitaciones.")}
+    return {
+        **base,
+        "accion": "analisis_cliente",
+        "pasos": [_paso("cliente_analizar",
+                        "Identificar al organismo comprador en Mercado Público (y su nombre en el BIP). Si "
+                        "estado es «ambiguo», muestra los candidatos al usuario y vuelve a llamar con "
+                        "comprador_id = el id que elija; no elijas por él.",
+                        {"nombre": ruta.cliente, "codigo_mp": ruta.codigo_mp, "region": ruta.region,
+                         "comprador_id": None},
+                        completar={"comprador_id": "solo tras una respuesta «ambiguo»: id elegido por el usuario"}),
+                  _paso("cliente_patrones_registrar",
+                        "Con las métricas y señales de cliente_analizar, redactar los patrones del cliente y "
+                        "registrarlos: la herramienta verifica cifras, códigos y juicios contra las métricas.",
+                        {"ids": None, "metricas_id": None, "patrones": None, "sintesis": None},
+                        si="cliente_analizar devolvió métricas (etapa «metricas»)",
+                        completar={"ids": "identidad.ids de cliente_analizar",
+                                   "metricas_id": "metricas_id de cliente_analizar",
+                                   "patrones": "hasta 8 {tema, afirmacion, cifras, codigos}",
+                                   "sintesis": "cierre breve; aquí, y solo aquí, un juicio global"})],
+        "modulos_conectados": ["identificacion_cliente", "universo_licitaciones", "historial_licitaciones",
+                               "metricas_cliente", "patrones_llm"],
+        "modulos_desconectados": [],
+        "nota": ("Análisis de cliente (5 etapas): identifica al organismo, reúne sus licitaciones de obras de "
+                 "5 años (Mercado Público y BIP), descarga en segundo plano el historial de cada una, calcula "
+                 "métricas con n y códigos, y la IA redacta los patrones, que cliente_patrones_registrar "
+                 "verifica. Si universo.avance.completo es false, vuelve a llamar cliente_analizar con los "
+                 "mismos argumentos. Mientras baja el historial solo hay avance; al llegar a la muestra salen "
+                 "métricas PRELIMINARES (cobertura n de N) y los patrones también lo son. Presenta solo los "
+                 "patrones aceptados; no inventes cifras ni juicios."),
+    }
+
+
 def plan_ejecucion(ruta: DecisionRuta) -> dict:
     """Traduce la `DecisionRuta` en pasos concretos (con argumentos) para el conector MCP."""
     plan = _plan_ejecucion(ruta)
@@ -967,6 +1093,9 @@ def _plan_ejecucion(ruta: DecisionRuta) -> dict:
             "modulos_conectados": [],
             "modulos_desconectados": [],
         }
+
+    if "cliente" in ruta.intenciones:
+        return _plan_cliente(ruta, base)
 
     if ruta.condicion == "condicion_2_dato_especifico":
         pasos = []

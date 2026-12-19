@@ -10,6 +10,8 @@ import os
 import re
 import sqlite3
 import threading
+import time
+from datetime import date
 from pathlib import Path
 
 from agente.contexto.armado import SYSTEM_MODO, herramientas_disponibles
@@ -155,7 +157,42 @@ def _dir_descargas_por_defecto() -> Path:
 
 
 _CLAVES_IDENTIFICADOR = {"codigo_bip", "bip", "codigos_bip", "codigos", "codigos_alternativos",
-                         "codigo", "codigo_mp", "codigo_licitacion"}
+                         "codigo", "codigo_mp", "codigo_licitacion", "ids", "comprador_id"}
+
+
+MAX_CODIGOS_BIP_MOSTRADOS = 20
+LIMITE_LLAMADA_S = 50            # varias apps de IA cortan la herramienta al minuto
+ESPERA_MINIMA_S = 3
+ESPERA_BIP_S = 8                # el corte del BIP pesa ~336 MB: si no está listo, sigue en segundo plano
+MAX_INTENTOS_BIP = 2            # veces que se reintenta un código BIP cuya búsqueda falló
+ESPERA_HISTORIAL_S = 15         # cuánto espera una llamada al hilo del historial antes de responder
+PRESUPUESTO_MINIMO_S = 10        # aunque el BIP se haya comido el presupuesto, algo avanza MP
+MAX_CODIGOS_BIP_UNIVERSO = 60   # códigos BIP del cliente que se buscan en MP (~3 s cada uno)
+
+
+def _alias_bip(identidad: dict) -> dict:
+    """Nombre del organismo en el BIP y sus proyectos, con el mismo tool que proyecto_historial:
+    asegurar_corte trae del CKAN el último corte si falta o hay uno nuevo (~336 MB la primera vez).
+    El BIP es un complemento: si falla, se dice y la identificación en Mercado Público sigue."""
+    try:
+        import requests
+        from bip import bip_tool
+    except ImportError:
+        return {"estado": "sin_tool", "alias": [],
+                "nota": "Falta instalar el tool del BIP: pip install -e \".[bip]\"."}
+    try:
+        fuente = bip_tool.asegurar_corte(aviso=lambda m: None)
+        r = bip_tool.cargar().por_institucion(identidad["nombre"], identidad.get("region"))
+    except requests.RequestException as e:
+        return {"estado": "sin_conexion", "alias": [], "nota": mensaje_sin_conexion("BIP", str(e))}
+    except Exception as e:          # base dañada u otra falla: no tumba la identificación
+        return {"estado": "error", "alias": [], "nota": f"No se pudo leer la base del BIP ({type(e).__name__}: {e})."}
+    for a in r["alias"]:            # la lista completa la usa la etapa de licitaciones
+        a["codigos_bip"] = a["codigos_bip"][:MAX_CODIGOS_BIP_MOSTRADOS]
+    r["corte"] = fuente.get("corte")
+    if fuente.get("avisos"):
+        r["avisos"] = fuente["avisos"]
+    return r
 
 
 def _sin_pii(obj):
@@ -209,7 +246,7 @@ def _aviso_rezago(fecha_base: str, rezago_meses: int) -> str:
 
 class Sesion:
     def __init__(self, db_ruta: Path | str | None = None, ocr=None, get=None, post=None,
-                 dir_descargas: Path | None = None):
+                 dir_descargas: Path | None = None, dir_historial: Path | None = None):
         ruta = db_ruta or os.environ.get("CCPGPT_DB") or RAIZ / "estado" / "conector.sqlite"
         if str(ruta) != ":memory:":
             Path(ruta).parent.mkdir(parents=True, exist_ok=True)
@@ -224,6 +261,14 @@ class Sesion:
         self._descargas_fijas = dir_descargas is not None
         self.dir_descargas = Path(dir_descargas) if dir_descargas else _dir_descargas_por_defecto()
         self.db.execute("CREATE TABLE IF NOT EXISTS conector (clave TEXT PRIMARY KEY, valor TEXT)")
+        self.db.execute("CREATE TABLE IF NOT EXISTS cliente_universo (clave TEXT PRIMARY KEY, valor TEXT)")
+        self.db.execute("CREATE TABLE IF NOT EXISTS cliente_patrones (clave TEXT PRIMARY KEY, valor TEXT)")
+        # Caché del historial del análisis de cliente: una carpeta por licitación, fuera de las
+        # descargas del usuario (son cientos o miles).
+        self.dir_historial = Path(dir_historial or os.environ.get("CCPGPT_HISTORIAL")
+                                  or RAIZ / "estado" / "historial_cliente")
+        self._descargador = None
+        self._alias_en_curso: dict[str, tuple[threading.Thread, dict]] = {}
         self.db.commit()
 
     # --- Licitaciones disponibles -----------------------------------------------------
@@ -432,7 +477,13 @@ class Sesion:
         if not CODIGO.match(codigo or ""):
             raise ErrorConector(f"«{codigo}» no es un código de licitación (ej. 6-36-LP26).")
         try:
-            foto = extraer(codigo, self.dir_descargas, obtener=self._get)
+            # Si ya está en la caché del historial del análisis de cliente, se reutiliza su OCDS
+            # (y el award si terminó); la ficha se pide igual, al día y con su crudo para los adjuntos.
+            from extractor.historial import exportar_a
+            foto = (exportar_a(codigo, self.dir_historial, self.dir_descargas, obtener=self._get)
+                    if codigo not in self.fotos() else None)
+            if foto is None:
+                foto = extraer(codigo, self.dir_descargas, obtener=self._get)
         except ErrorExtraccion as e:
             if e.sin_conexion:
                 raise ErrorConexion("MP", str(e)) from e
@@ -461,6 +512,339 @@ class Sesion:
             raise ErrorConector("Indica en «consulta» el código BIP o el nombre de la obra (no hay "
                                 "una licitación abierta de donde tomarlo).")
         return str(consulta)
+
+    # --- Análisis de cliente (organismo comprador) -------------------------------------
+    def _alias_bip_sin_bloquear(self, identidad: dict, espera_s: float | None = None) -> dict:
+        """_alias_bip en un hilo: la primera vez baja ~336 MB y no cabe en una llamada. Si no alcanza,
+        devuelve «descargando» y una llamada posterior recoge el resultado."""
+        clave = ",".join(sorted(identidad["ids"]))
+        if clave not in self._alias_en_curso:
+            caja: dict = {}
+            hilo = threading.Thread(target=lambda: caja.update(r=_alias_bip(identidad)),
+                                    name="alias-bip", daemon=True)
+            self._alias_en_curso[clave] = (hilo, caja)
+            hilo.start()
+        hilo, caja = self._alias_en_curso[clave]
+        hilo.join(ESPERA_BIP_S if espera_s is None else espera_s)
+        if hilo.is_alive():
+            return {"estado": "descargando", "alias": [],
+                    "nota": "La base del BIP se está preparando en segundo plano (~336 MB la primera vez)."}
+        del self._alias_en_curso[clave]
+        return caja.get("r") or {"estado": "error", "alias": [], "nota": "No se pudo leer la base del BIP."}
+
+    def cliente_analizar(self, args: dict) -> dict:
+        """Etapa implementada: identificar al organismo comprador (Mercado Público + alias BIP)."""
+        from extractor.cliente import ErrorCliente, identificar_cliente
+        from extractor.red import ErrorRed
+        inicio = time.monotonic()
+        nombre = _texto_opcional(args, "nombre")
+        codigo_mp = _texto_opcional(args, "codigo_mp")
+        region = args.get("region")
+        if region is not None and not isinstance(region, (str, int)):
+            raise ErrorConector("«region» debe ser texto (Los Lagos, X) o un número del 1 al 16.")
+        comprador_id = args.get("comprador_id")
+        if comprador_id is not None and not isinstance(comprador_id, (str, int)):
+            raise ErrorConector("«comprador_id» debe ser el id que trae un candidato (texto o número).")
+        try:
+            r = identificar_cliente(nombre=nombre, codigo_mp=codigo_mp, region=region,
+                                    comprador_id=None if comprador_id is None else str(comprador_id),
+                                    obtener_get=self._get)
+        except ErrorRed as e:
+            raise ErrorConexion("MP", str(e)) from e
+        except ErrorCliente as e:
+            raise ErrorConector(str(e)) from e
+        salida = {"etapa": "identificacion", **r}
+        if r["estado"] == "identificado":
+            salida["etapa"] = "universo"
+            salida["universo"], salida["bip"] = self._universo_cliente(r["identidad"])
+            av = salida["universo"]["avance"]
+            if av["completo"]:
+                salida["etapa"] = "historial"
+                salida["historial"], regs = self._historial_cliente(
+                    r["identidad"]["ids"],
+                    espera_s=min(ESPERA_HISTORIAL_S,
+                                 max(ESPERA_MINIMA_S, LIMITE_LLAMADA_S - (time.monotonic() - inicio))))
+                h = salida["historial"]["avance"]
+                con_cifras = bool(regs) and (h["completo"] or h["muestra_preliminar"])
+                if con_cifras:
+                    from agente.reglas.metricas_cliente import metricas_cliente
+                    u = self._universo_guardado(r["identidad"]["ids"])
+                    salida["etapa"] = "metricas"
+                    salida["metricas"] = metricas_cliente(list(u["licitaciones"].values()), regs,
+                                                          historial_completo=h["completo"])
+                    from agente.reglas.patrones_cliente import metricas_id, senales
+                    salida["metricas_id"] = metricas_id(salida["metricas"])
+                    salida["senales"] = senales(salida["metricas"])
+                cifras = ("Con las métricas y las señales (lecturas sugeridas con umbrales fijos), redacta los "
+                          "patrones del cliente (máximo 8: si resuelve tarde, si deja desiertas, si relicita, la "
+                          "competencia, los reclamos por pago…) y regístralos con cliente_patrones_registrar "
+                          f"(ids = {r['identidad']['ids']}): cada patrón con su tema, la afirmación con cifras "
+                          "exactas (n incluido), las rutas de las cifras y 1–2 códigos de su evidencia; un juicio "
+                          "global (confiable, riesgoso…) solo en la síntesis y con al menos dos temas. Presenta "
+                          "al usuario SOLO lo que la herramienta acepte; si rechaza, corrige lo que indica. "
+                          "Respeta las notas (IVA, relicitación, award omitido, pago de todo el organismo).")
+                preliminar = ("Son métricas PRELIMINARES de una muestra: dilo al principio con la cobertura "
+                              "(metricas.cobertura: n de N y por año) y no saques conclusiones definitivas hasta "
+                              "que el historial esté completo; pueden cambiar. ")
+                if h["completo"] and not regs:
+                    salida["siguiente_paso"] = (
+                        "No se pudo leer el historial de ninguna licitación del universo (ver historial.avance."
+                        "con_error). Resume al usuario el universo y dile que no hay métricas: no las inventes.")
+                elif h["completo"]:
+                    salida["siguiente_paso"] = (
+                        "Confirma al usuario el organismo (nombre y región) y resume su universo de obras en 5 "
+                        "años. " + cifras)
+                elif salida["historial"].get("error"):
+                    salida["siguiente_paso"] = (
+                        "La descarga del historial se detuvo por un error de conexión con Mercado Público "
+                        f"({h['listas']} de {h['total']} listas). Díselo al usuario y que lo intente más tarde. "
+                        + (preliminar + cifras if con_cifras else
+                           "Aún no hay muestra suficiente para métricas: no las inventes."))
+                elif con_cifras:
+                    salida["siguiente_paso"] = (
+                        f"El historial sigue en segundo plano: {h['listas']} de {h['total']} licitaciones "
+                        f"(faltan ~{h['minutos_restantes']} min). " + preliminar + cifras +
+                        " Cuando el usuario lo pida, vuelve a llamar cliente_analizar con los mismos argumentos "
+                        "para actualizar las cifras.")
+                else:
+                    salida["siguiente_paso"] = (
+                        f"El historial se descarga en segundo plano: {h['listas']} de {h['total']} licitaciones "
+                        f"(faltan ~{h['minutos_restantes']} min). Las métricas preliminares salen al llegar a "
+                        f"{h['muestra']['minimo']} licitaciones con al menos {h['muestra']['por_anio_minimo']} por "
+                        "año. Resume al usuario el universo y dile cuánto falta; cuando lo pida, vuelve a llamar "
+                        "cliente_analizar con los mismos argumentos. Aún no hay métricas: no las inventes.")
+            else:
+                salida["siguiente_paso"] = (
+                    f"El universo va en {av['paginas_leidas']} de ~{av['paginas_estimadas']} páginas "
+                    f"({av['licitaciones']} licitaciones). Dile al usuario en una línea que sigue la lectura y "
+                    "vuelve a llamar cliente_analizar con los MISMOS argumentos (incluido comprador_id si lo "
+                    "usaste) hasta que avance.completo sea true. No concluyas nada con el universo parcial.")
+        elif r["estado"] == "ambiguo":
+            salida["siguiente_paso"] = (
+                "Muestra al usuario los candidatos (nombre y región) y pregúntale cuál es. Con su respuesta, "
+                "vuelve a llamar cliente_analizar con el mismo nombre y comprador_id = el primer id del "
+                "candidato elegido. No elijas por él.")
+        else:
+            salida["siguiente_paso"] = (
+                "Dile al usuario que no se encontró el organismo en Mercado Público y pídele el nombre "
+                "oficial (ej. «Municipalidad de …») o el código de una de sus licitaciones.")
+        return _sin_pii(salida)
+
+    def _metricas_guardadas(self, ids: list[str], hoy: date | None = None) -> tuple[dict, set[str], dict]:
+        """Métricas desde lo ya guardado (universo + caché del historial), sin red ni descargas."""
+        from agente.reglas.metricas_cliente import metricas_cliente
+        from extractor import historial as h
+        hoy = hoy or date.today()
+        u = self._universo_guardado(ids)
+        if u is None:
+            raise ErrorConector("No hay universo guardado para esos ids: llama primero cliente_analizar.")
+        lic = u["licitaciones"]
+        regs = [x for x in (h.registro_al_dia(self.dir_historial, c, hoy) for c in lic) if x and not x.get("error")]
+        anios = {c: (x.get("fecha_publicacion") or "")[:4] or "sin fecha" for c, x in lic.items()}
+        av = h.avance_historial(list(lic), self.dir_historial, hoy, anios)
+        if not regs or not (av["completo"] or av["muestra_preliminar"]):
+            raise ErrorConector(f"Aún no hay métricas: el historial va en {av['listas']} de {av['total']} y la "
+                                f"muestra pide {av['muestra']['minimo']} con al menos {av['muestra']['por_anio_minimo']} "
+                                "por año. Informa el avance y vuelve a llamar cliente_analizar más tarde.")
+        return metricas_cliente(list(lic.values()), regs, hoy, historial_completo=av["completo"]), set(lic), av
+
+    def cliente_patrones_registrar(self, args: dict) -> dict:
+        """Etapa 6: verifica y guarda los patrones que redactó la IA. Solo pasa lo que tiene respaldo."""
+        from agente.reglas.patrones_cliente import metricas_id, verificar_patrones
+        ids = args.get("ids")
+        if not isinstance(ids, list) or not ids or not all(isinstance(x, (str, int)) for x in ids):
+            raise ErrorConector("«ids» debe ser la lista de ids del organismo que devolvió cliente_analizar "
+                                "(identidad.ids).")
+        ids = sorted(str(x) for x in ids)
+        patrones = args.get("patrones")
+        if not isinstance(patrones, list) or not all(isinstance(p, dict) for p in patrones):
+            raise ErrorConector("«patrones» debe ser una lista de objetos {tema, afirmacion, cifras, codigos}.")
+        sintesis = args.get("sintesis")
+        if sintesis is not None and not isinstance(sintesis, str):
+            raise ErrorConector("«sintesis» debe ser texto.")
+        m, codigos, av = self._metricas_guardadas(ids)
+        mid = metricas_id(m)
+        v = verificar_patrones(m, codigos, patrones, sintesis)
+        aviso = None
+        if args.get("metricas_id") and args["metricas_id"] != mid:
+            aviso = ("Las métricas cambiaron desde que las leíste (el historial siguió bajando): se verificó "
+                     "contra las actuales.")
+        if not v["aceptado"]:
+            raise ErrorConector("No se registraron los patrones. Corrige y vuelve a llamar:\n- "
+                                + "\n- ".join(v["problemas"]) + (f"\n{aviso}" if aviso else ""))
+        informe = {"ids": ids, "metricas_id": mid, "preliminar": v["preliminar"],
+                   "cobertura": {k: m["cobertura"][k] for k in ("con_historial", "universo", "pct", "por_anio")},
+                   "patrones": v["patrones"], "sintesis": v["sintesis"], "fecha": date.today().isoformat()}
+        self.db.execute("INSERT OR REPLACE INTO cliente_patrones (clave, valor) VALUES (?, ?)",
+                        (",".join(ids), json.dumps(informe, ensure_ascii=False)))
+        self.db.commit()
+        salida = {"estado": "registrado", "informe": informe,
+                  "siguiente_paso": (
+                      ("Presenta al usuario estos patrones como PRELIMINARES (cobertura n de N, por año): pueden "
+                       "cambiar cuando termine el historial. " if v["preliminar"] else
+                       "Presenta al usuario estos patrones. ")
+                      + "Usa las afirmaciones tal como quedaron registradas, con sus cifras y códigos; no "
+                        "agregues cifras ni juicios que no estén aquí.")}
+        if aviso:
+            salida["aviso"] = aviso
+        return _sin_pii(salida)
+
+    def cliente_patrones_ver(self, args: dict) -> dict:
+        ids = args.get("ids")
+        if not isinstance(ids, list) or not ids:
+            raise ErrorConector("«ids» debe ser la lista de ids del organismo (identidad.ids).")
+        fila = self.db.execute("SELECT valor FROM cliente_patrones WHERE clave = ?",
+                               (",".join(sorted(str(x) for x in ids)),)).fetchone()
+        if not fila:
+            return {"estado": "sin_patrones", "siguiente_paso": "No hay patrones registrados para ese organismo."}
+        return {"estado": "ok", "informe": json.loads(fila[0])}
+
+    # Universo del cliente: se guarda entre llamadas porque un organismo grande (MOP: ~600 páginas)
+    # no cabe en una sola llamada de herramienta.
+    def _universo_guardado(self, ids: list[str]) -> dict | None:
+        fila = self.db.execute("SELECT valor FROM cliente_universo WHERE clave = ?",
+                               (",".join(sorted(ids)),)).fetchone()
+        return json.loads(fila[0]) if fila else None
+
+    def _guardar_universo(self, u: dict) -> None:
+        self.db.execute("INSERT OR REPLACE INTO cliente_universo (clave, valor) VALUES (?, ?)",
+                        (",".join(u["ids"]), json.dumps(u, ensure_ascii=False)))
+        self.db.commit()
+
+    def _universo_cliente(self, identidad: dict, hoy: date | None = None,
+                          presupuesto_s: float | None = None) -> tuple[dict, dict]:
+        """Avanza el universo lo que quepa en el presupuesto y devuelve (resumen, alias BIP).
+
+        El alias BIP se pide una vez al día y se guarda con el universo: si el CKAN no responde,
+        cada llamada pagaría su timeout."""
+        from extractor import cliente as c
+        hoy = hoy or date.today()
+        inicio = time.monotonic()
+        presupuesto = c.PRESUPUESTO_S if presupuesto_s is None else presupuesto_s
+        u = self._universo_guardado(identidad["ids"]) or c.universo_nuevo(identidad["ids"], hoy)
+        if u.get("alias_bip_dia") != hoy.isoformat():
+            bip = self._alias_bip_sin_bloquear(identidad)
+            if bip["estado"] != "descargando":        # listo: no se vuelve a pedir hasta mañana
+                u["alias_bip"], u["alias_bip_dia"] = bip, hoy.isoformat()
+        else:
+            bip = u["alias_bip"]
+        try:
+            resto = max(PRESUPUESTO_MINIMO_S, presupuesto - (time.monotonic() - inicio))
+            c.avanzar_universo(u, hoy, presupuesto_s=resto, obtener=self._post)
+        finally:
+            self._guardar_universo(u)
+        avisos = []
+        if u.get("error"):
+            avisos.append(mensaje_sin_conexion("MP", u["error"]))
+        if all(v["completa"] for v in u["ventanas"]):
+            resto = max(0.0, presupuesto - (time.monotonic() - inicio))
+            avisos += self._enlazar_bip(u, identidad, bip, hoy, resto)
+            self._guardar_universo(u)
+        r = c.resumen_universo(u)
+        r["bip"] = {k: v for k, v in u.get("bip", {"estado": bip.get("estado")}).items() if k not in ("hechos", "intentos")}
+        if r["bip"].get("pendientes") is None:
+            r["bip"].pop("pendientes", None)
+        elif r["bip"]["pendientes"]:
+            r["avance"]["completo"] = False
+            r["bip"]["pendientes"] = len(r["bip"]["pendientes"])
+        r["avisos"] = avisos
+        return r, bip
+
+    def _historial_cliente(self, ids: list[str], hoy: date | None = None,
+                           espera_s: float = ESPERA_HISTORIAL_S) -> tuple[dict, list[dict]]:
+        """Pone a bajar en segundo plano el historial de las licitaciones del universo y dice cuánto va."""
+        from extractor import historial as h
+        hoy = hoy or date.today()
+        u = self._universo_guardado(ids)
+        codigos = h.orden_de_descarga(list(u["licitaciones"].values()))
+        if self._descargador is None:
+            self._descargador = h.Descargador(self.dir_historial, obtener=self._get)
+        clave = ",".join(u["ids"])
+        al_dia = {c: h.registro_al_dia(self.dir_historial, c, hoy) for c in codigos}
+        pendientes = [c for c in codigos if al_dia[c] is None]
+        if pendientes:
+            # Estado del buscador (para no pedir el award cuando no aporta) y fotos que la persona
+            # ya tiene en sus carpetas (para armar el registro sin red).
+            fotos = self.fotos()
+            contexto = {c: {"estado": u["licitaciones"][c].get("estado"), "foto": fotos.get(c)}
+                        for c in pendientes}
+            self._descargador.pedir(clave, pendientes, contexto)
+            self._descargador.esperar(espera_s)
+        anios = {c: (u["licitaciones"][c].get("fecha_publicacion") or "")[:4] or "sin fecha" for c in codigos}
+        r = {"avance": h.avance_historial(codigos, self.dir_historial, hoy, anios),
+             "cache": str(self.dir_historial)}
+        if self._descargador.error and not self._descargador.activo(clave):
+            r["error"] = mensaje_sin_conexion("MP", self._descargador.error)
+        if pendientes:                         # lo que el hilo bajó mientras se esperaba
+            al_dia.update({c: h.leer_registro(self.dir_historial, c) for c in pendientes})
+        regs = [x for x in al_dia.values() if x and not x.get("error")]
+        f = [x["fechas"] for x in regs]
+        r["datos_disponibles"] = {
+            "registros": len(regs),
+            "con_adjudicacion_programada": sum(bool(x["adjudicacion_programada"]) for x in f),
+            "con_resolucion_real": sum(bool(x["resolucion_real"]) for x in f),
+            "con_ambas": sum(bool(x["adjudicacion_programada"] and x["resolucion_real"]) for x in f),
+            "con_monto_adjudicado": sum(x["monto_adjudicado_clp"] is not None for x in regs),
+            "con_n_oferentes": sum(x["n_oferentes"] is not None for x in regs),
+            "award_omitido_por_estado": sum("ocds_award" in (x.get("omitidas") or {}) for x in regs),
+            "desde_fotos_del_usuario": sum(x.get("origen_foto") == "carpeta_usuario" for x in regs),
+        }
+        return r, regs
+
+    def _enlazar_bip(self, u: dict, identidad: dict, bip: dict, hoy: date, presupuesto_s: float) -> list[str]:
+        """Suma las licitaciones que citan los códigos BIP de los proyectos del cliente (de ahí salen
+        las que licitó otro organismo, ej. una Dirección del MOP mandatada por el municipio)."""
+        estado = u.setdefault("bip", {"estado": bip.get("estado"), "pendientes": None, "hechos": [],
+                                      "codigos_omitidos": 0})
+        if bip.get("estado") != "ok":
+            estado["estado"] = bip.get("estado")
+            if bip.get("estado") == "descargando":
+                return ["La base del BIP se está bajando en segundo plano: por ahora el universo es solo de Mercado "
+                        "Público; las licitaciones ligadas al BIP se suman en una próxima llamada."]
+            return [f"BIP no disponible ({bip.get('estado')}): el universo es solo de Mercado Público."]
+        if estado["pendientes"] is None:
+            try:
+                from bip import bip_tool
+                alias = bip_tool.cargar().por_institucion(identidad["nombre"], identidad.get("region"))
+            except Exception as e:  # noqa: BLE001 — el BIP es complemento
+                estado["estado"] = "error"
+                return [f"No se pudo leer el BIP para enlazar licitaciones ({type(e).__name__})."]
+            codigos = sorted({k for a in alias["alias"] for k in a["codigos_bip"]}, reverse=True)
+            estado["pendientes"] = codigos[:MAX_CODIGOS_BIP_UNIVERSO]
+            estado["codigos_omitidos"] = max(0, len(codigos) - MAX_CODIGOS_BIP_UNIVERSO)
+        from functools import partial
+
+        from bip.licitaciones import buscar_licitaciones
+        from extractor.busqueda import buscar
+        anio = hoy.year - 5
+        t0, enlaces = time.monotonic(), {}
+        while estado["pendientes"] and time.monotonic() - t0 < presupuesto_s:
+            cod = estado["pendientes"].pop(0)
+            r = buscar_licitaciones(cod, desde=anio, buscar=partial(buscar, obtener=self._post,
+                                                                    obtener_get=self._get))
+            if r["estado"] == "error":       # sin conexión: se reintenta, no se da por revisado
+                intentos = estado.setdefault("intentos", {})
+                intentos[cod] = intentos.get(cod, 0) + 1
+                if intentos[cod] < MAX_INTENTOS_BIP:
+                    estado["pendientes"].append(cod)
+                else:
+                    estado.setdefault("fallidos", []).append(cod)
+                continue
+            enlaces[cod] = [x for x in r["licitaciones"] if x["confianza"] == "confirmada"
+                            and (x.get("fecha_publicacion") or "") >= u["ventanas"][0]["desde"]]
+            estado["hechos"].append(cod)
+        from extractor.cliente import sumar_bip
+        sumar_bip(u, enlaces)
+        estado["completo"] = not estado["pendientes"]
+        estado["estado"] = "ok"
+        avisos = []
+        if estado.get("fallidos"):
+            avisos.append(f"No se pudieron buscar las licitaciones de {len(estado['fallidos'])} proyectos BIP "
+                          "por error de conexión: puede faltar alguna.")
+        if estado["codigos_omitidos"]:
+            avisos.append(f"Se enlazaron los {MAX_CODIGOS_BIP_UNIVERSO} proyectos BIP más recientes del cliente; "
+                          f"quedaron {estado['codigos_omitidos']} sin revisar.")
+        return avisos
 
     def proyecto(self, consulta: str | None) -> dict:
         if consulta is not None and not isinstance(consulta, str):

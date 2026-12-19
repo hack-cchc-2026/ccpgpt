@@ -755,6 +755,29 @@ class Bip:
         from bip.unir import Uniones
         return Uniones(self, ACCIONES, tokens, normalizar)
 
+    @functools.cached_property
+    def instituciones(self):
+        """[(nombre, columna, region_clave, códigos)]: cada institución responsable, técnica o
+        financiera del BIP con los proyectos donde aparece. Se arma una vez por proceso."""
+        lf = pl.scan_parquet(self.ruta)
+        columnas = [c for c in ("EBI_INS_RESPONSABLE", "EBI_INS_TECNICA", "EBI_INS_FINANCIERAS")
+                    if c in lf.collect_schema().names()]
+        filas = []
+        for col in columnas:
+            df = (lf.select(pl.col(col).alias("nombre"), "REG_CLAVE", "EBI_CODIGO")
+                  .filter(pl.col("nombre").is_not_null())
+                  .group_by("nombre", "REG_CLAVE").agg(pl.col("EBI_CODIGO").unique().sort().alias("codigos"))
+                  .collect())
+            filas += [(r["nombre"], col, None if r["REG_CLAVE"] is None else int(r["REG_CLAVE"]), r["codigos"])
+                      for r in df.to_dicts()]
+        return filas
+
+    def por_institucion(self, nombre, region_mp=None):
+        """Instituciones del BIP que calzan con un organismo comprador de Mercado Público y sus
+        proyectos (ver bip/instituciones.py)."""
+        from bip.instituciones import alias_en_bip
+        return alias_en_bip(nombre, region_mp, self.instituciones)
+
     @staticmethod
     def _anio(r):
         m = lambda c: None if r.get(c) is None else int(round(r[c] * 1000))  # M$ / MUS$ vienen en miles

@@ -53,7 +53,7 @@ class Resultado(BaseModel):
 
 Condicion = Literal["condicion_1_vida_proyecto", "condicion_2_dato_especifico"]
 # Qué pidió la persona, además de la condición: decide los pasos del plan.
-Intencion = Literal["vida", "revision", "riesgo", "presupuesto", "busqueda", "dato"]
+Intencion = Literal["vida", "revision", "riesgo", "presupuesto", "busqueda", "dato", "cliente"]
 FuenteSugerida = Literal["MP", "BIP", "SEIA"]
 EstadoModuloParalelo = Literal["pendiente_integracion", "conectado"]
 
@@ -81,6 +81,8 @@ class DecisionRuta(BaseModel):
     zona: Literal["chiloe"] | None = None
     comprador: str | None = None
     terminos_busqueda: list[str] | None = None
+    # Análisis de cliente: nombre del organismo comprador tal como lo escribió la persona.
+    cliente: str | None = None
     # Opcionales del enrutador determinista (el LLM puede omitirlos).
     intenciones: list[Intencion] = Field(default_factory=list)
     codigos_mp_adicionales: list[str] = Field(default_factory=list)

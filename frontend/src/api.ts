@@ -288,12 +288,14 @@ export interface DecisionRuta {
   region?: string | null
   comprador?: string | null
   terminos_busqueda?: string[] | null
-  intenciones?: ('vida' | 'revision' | 'riesgo' | 'presupuesto' | 'busqueda' | 'dato')[]
+  intenciones?: ('vida' | 'revision' | 'riesgo' | 'presupuesto' | 'busqueda' | 'dato' | 'cliente')[]
+  /** Análisis de cliente: organismo comprador tal como lo escribió la persona. */
+  cliente?: string | null
 }
 export interface PlanConsulta {
   plan: {
     ruta: DecisionRuta
-    accion: 'preguntar_usuario' | 'output_2_fast_path' | 'output_1_vida_proyecto' | 'output_1_simulacion_ofertante' | 'sin_entender'
+    accion: 'preguntar_usuario' | 'output_2_fast_path' | 'output_1_vida_proyecto' | 'output_1_simulacion_ofertante' | 'analisis_cliente' | 'sin_entender'
     pasos: { herramienta: string; motivo: string; argumentos?: Record<string, unknown>; si?: string }[]
     nota?: string
   }
