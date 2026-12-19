@@ -16,6 +16,10 @@ npm run dev                  # http://localhost:5173
 
 Requisitos: Node 22.13 o superior (usa `node:sqlite`) y el entorno del harness en `../.venv`.
 
+- **Windows:** en `.env.local` pon `AGENTE_PYTHON=..\.venv\Scripts\python.exe` (por defecto se busca `../.venv/bin/python`).
+- **Cruce masivo · MOP:** el `.venv` del harness necesita `pip install -e ".[mop]"` y `python -m playwright install chromium`.
+- **Cruce masivo · MINVU:** usa el entorno propio de `../renac-minvu/.venv` (ver `renac-minvu/README.md`).
+
 ## Vistas
 
 | Modo | Vista | Qué muestra |

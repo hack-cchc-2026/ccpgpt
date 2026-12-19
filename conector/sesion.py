@@ -1559,6 +1559,8 @@ class Sesion:
             req = parse_ds75_from_text(texto_ficha)
             elegibilidad_ds75 = evaluar_ds75(perfil_mop, req)
 
+        from agente.reglas.postulacion_mop import url_ficha_mercadopublico
+
         # Obras SERVIU/MINVU: exigen el Registro Nacional de Contratistas MINVU (DS 127), no el DS 75.
         elegibilidad_ds127 = None
         texto_ds127 = json.dumps(ficha, ensure_ascii=False)
@@ -1596,6 +1598,7 @@ class Sesion:
 
         salida = {
             "codigo": codigo,
+            "url_bases": url_ficha_mercadopublico(codigo),
             "ficha": ficha,
             "documentos": apertura.get("documentos") or [],
             "admisibilidad": adm,

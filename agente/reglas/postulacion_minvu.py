@@ -261,4 +261,6 @@ def evaluar_ds127(declaracion: Any, req: dict | None, monto_uf: float | None = N
             "revisar_bases", "Revisar bases", pide_txt, tiene_txt, "la ficha no indica categoría ni monto", tope_txt, tope=mejor_tope
         )
 
-    return _resultado("elegible", "Elegible (MINVU)", pide_txt, tiene_txt, tope_txt, tope=mejor_tope)
+    return _resultado(
+        "elegible", "Coincide con la ficha (MINVU)", pide_txt, tiene_txt, tope_txt, "confirmar en las bases", tope=mejor_tope
+    )

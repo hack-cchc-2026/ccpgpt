@@ -7,7 +7,7 @@ Servidor MCP que consulta el Registro de Contratistas y Consultores del MOP y la
 | Tool | Qué hace |
 |---|---|
 | `verificar_vigencia_mop(rut)` | Consulta [certificadosproveedores.mop.gob.cl](https://certificadosproveedores.mop.gob.cl/) con Playwright, lee el certificado PDF con pypdf y devuelve: registro, vigencia, capacidad económica, especialidades y categorías. |
-| `buscar_licitaciones_activas(palabra_clave, limite)` | Lista licitaciones activas de Mercado Público y las filtra por palabra clave. |
+| `buscar_licitaciones_activas(palabra_clave, limite)` | Lista licitaciones activas de Mercado Público y las filtra por palabra clave. Cada una trae un link [Ver bases] a su ficha. |
 | `ver_detalle_licitacion(codigo)` | Muestra el resumen de una licitación. |
 | `evaluar_licitaciones_para_ofertante(rut, palabra_clave, limite)` | Cruza el perfil MOP del ofertante con los requisitos DS 75 (registro, especialidad y categoría) que detecta en las fichas. No excluye ninguna licitación: marca cada brecha y agrega un link [Ver bases] a la ficha de Mercado Público. |
 | `consultar_bases_licitacion(codigo)` | Devuelve el link directo a la ficha pública de la licitación y el checklist transversal del DS 75 en tres bloques: requisitos previos y habilitantes, sobre de propuesta técnica y sobre de propuesta económica. No descarga ni lee los PDF de las bases, porque Mercado Público los protege con CAPTCHA o login. |

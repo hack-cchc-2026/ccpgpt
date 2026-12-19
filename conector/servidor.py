@@ -625,7 +625,8 @@ PROPIAS = [
          "certificado) con licitaciones activas de obras en Mercado Público (sin requerir ticket "
          "de API). Detecta requisitos DS 75 por regex en cada ficha y clasifica todas sin excluir "
          "ninguna (elegible, brecha de registro/especialidad/categoría, revisar bases, sin "
-         "inscripción MOP)."),
+         "inscripción MOP). Cada licitación trae `url_bases` (ficha oficial en Mercado Público): "
+         "muéstralo siempre como [Ver bases](url_bases), sin acortarlo ni reescribirlo."),
      "inputSchema": {**_OBJ, "properties": {
          "rut": {"type": "string", "description": "RUT de la empresa constructora."},
          "palabra_clave": {"type": ["string", "null"],
@@ -641,7 +642,8 @@ PROPIAS = [
          "Automatiza la preparación del paquete de postulación para una licitación de Mercado "
          "Público: descarga la ficha si falta, abre el caso, genera el checklist de admisibilidad "
          "(garantía de seriedad, anexos exigidos, fechas críticas) y, si se entrega RUT, cruza "
-         "la vigencia MOP y requisitos DS 75 de la ficha."),
+         "la vigencia MOP y requisitos DS 75 de la ficha. Incluye `url_bases`: muéstralo siempre "
+         "como [Ver bases en Mercado Público](url_bases)."),
      "inputSchema": {**_OBJ, "properties": {
          "codigo": {"type": "string", "description": "Código de Mercado Público, ej. 5048-20-O126."},
          "rut": {"type": ["string", "null"], "description": "RUT opcional de la constructora para cruce MOP/DS 75."},

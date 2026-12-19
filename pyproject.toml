@@ -18,6 +18,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=8"]
 bip = ["requests", "polars>=1.0", "pyarrow", "pandas", "numpy", "pyreadr"]   # tool del BIP (docs/bip.md)
+mop = ["playwright", "pypdf"]   # vigencia MOP / DS 75 (agente/reglas/postulacion_mop.py); luego «playwright install chromium»
 notebooks = ["nbformat", "numpy", "pandas", "scikit-learn", "scipy", "statsmodels"]   # notebooks de entrenamiento (modelos/)
 
 # Paquetes en layout plano: sin esto, «pip install -e .» falla con dos paquetes de primer nivel.

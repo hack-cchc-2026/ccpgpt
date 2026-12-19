@@ -5,7 +5,7 @@ import { diasVigenciaCertificado, type DeclaracionMINVU, type PerfilRENAC } from
 /**
  * Estado compartido de la empresa (RUT, certificado vigente MOP y, si la
  * constructora está en el Registro de Contratistas MINVU, su inscripción DS 127).
- * Se guarda una sola vez desde «Mi empresa» (o «Cruce masivo MOP») y alimenta
+ * Se guarda una sola vez desde «Mi empresa» (o «Cruce masivo») y alimenta
  * automáticamente Seguimiento, Explorar y cada Expediente.
  */
 const CLAVE_RUT_LEGADO = 'ccpgpt_rut_empresa'

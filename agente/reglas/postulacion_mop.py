@@ -19,13 +19,21 @@ import json
 import os
 import re
 import sqlite3
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 RAIZ = Path(__file__).resolve().parents[2]
 MOP_PORTAL = "https://certificadosproveedores.mop.gob.cl/"
 CACHE_DB_DEFECTO = RAIZ / "estado" / "mop_vigencia.sqlite"
+FICHA_MP_URL = "https://www.mercadopublico.cl/Procurement/Modules/RFB/DetailsAcquisition.aspx?idLicitacion={}"
+
+
+def url_ficha_mercadopublico(codigo: str) -> str:
+    """URL oficial directa de la ficha (y sus bases) en Mercado Público; igual que mop-vigencia/server.py."""
+    limpio = (codigo or "").strip().upper()
+    return FICHA_MP_URL.format(quote(limpio, safe="-"))
 
 # ---------------------------------------------------------------------------
 # Tablas y patrones de parsing (compatibles con mop-vigencia/server.py)
@@ -61,6 +69,21 @@ _RE_ESPECIALIDAD = re.compile(
     r"(O\.?\s?C\.?|O\.?\s?M\.?|O\.?\s?E\.?|M\.?|E\.?)"
     r"(?![\wÁÉÍÓÚÑáéíóúñ²³])"
 )
+
+# Un código o categoría solo cuenta si cerca (VENTANA_DS75 caracteres) se habla del registro MOP.
+# Evita leer «MURO DE 5 M» como especialidad 5 M o «categoría 1 de suelos» como 1ª categoría.
+# Los códigos O.C./O.M./O.E. son contexto por sí mismos.
+VENTANA_DS75 = 80
+_RE_CONTEXTO_DS75 = re.compile(
+    r"especialidad|registro|contratista|\bMOP\b|obras?\s+(?:mayores|menores)"
+    r"|\bD\.?\s?S\.?\s?(?:N[°º.]?\s?)?75\b|\b\d{1,2}\s?°?\s?O\.?\s?[CME]\.",
+    re.I,
+)
+
+
+def _con_contexto_ds75(texto: str, inicio: int, fin: int) -> bool:
+    return bool(_RE_CONTEXTO_DS75.search(texto[max(0, inicio - VENTANA_DS75): fin + VENTANA_DS75]))
+
 
 _ORDINALES = {
     "primera": "1ra",
@@ -281,23 +304,29 @@ def parse_ds75_from_text(texto: str) -> dict:
         registro = "Consultores"
 
     especialidades: list[str] = []
-    for num, letras in _RE_ESPECIALIDAD.findall(texto):
+    for m_esp in _RE_ESPECIALIDAD.finditer(texto):
+        if not _con_contexto_ds75(texto, m_esp.start(), m_esp.end()):
+            continue
+        num, letras = m_esp.groups()
         letras = re.sub(r"[\s.]", "", letras)
         codigo = f"{int(num)} " + (".".join(letras) + "." if len(letras) > 1 else letras)
         if codigo not in especialidades:
             especialidades.append(codigo)
 
     categoria = None
-    for patron in _RE_CATEGORIA:
-        m = patron.search(texto)
-        if m:
-            m_ord = re.match(r"primera|segunda|tercera|\d", m.group(1), re.I)
-            if m_ord:
-                categoria = _ORDINALES[m_ord.group(0).lower()]
-                sub = next((g for g in m.groups()[1:] if g), None)
-                if categoria == "3ra" and sub:
-                    categoria = f"3ra {sub}"
-                break
+    candidatos = sorted(
+        (m for patron in _RE_CATEGORIA for m in patron.finditer(texto)), key=lambda m: m.start()
+    )
+    for m in candidatos:
+        if not _con_contexto_ds75(texto, m.start(), m.end()):
+            continue
+        m_ord = re.match(r"primera|segunda|tercera|\d", m.group(1), re.I)
+        if m_ord:
+            categoria = _ORDINALES[m_ord.group(0).lower()]
+            sub = next((g for g in m.groups()[1:] if g), None)
+            if categoria == "3ra" and sub:
+                categoria = f"3ra {sub}"
+            break
 
     return {"registro": registro, "especialidades": especialidades, "categoria": categoria}
 
@@ -364,7 +393,8 @@ async def _consultar_portal_mop_async(rut_norm: str) -> dict:
                         """() => {
                             const t = document.body.innerText.toLowerCase();
                             return t.includes('no encontramos inscripciones')
-                                || t.includes('consultar otro rut');
+                                || t.includes('consultar otro rut')
+                                || t.includes('ingrese un rut válido');
                         }""",
                         timeout=25000,
                     )
@@ -393,7 +423,16 @@ async def _consultar_portal_mop_async(rut_norm: str) -> dict:
         return perfil
 
     if "paso 1 de 3" in lower or "ingrese el rut" in lower:
-        perfil["mensaje_error"] = f"Respuesta inesperada del portal MOP para {rut_norm}: no avanzó del Paso 1."
+        if "ingrese un rut válido" in lower:
+            perfil["mensaje_error"] = (
+                f"El portal del MOP no aceptó el RUT {rut_norm} («Ingrese un RUT válido»). "
+                "Revisa que sea el RUT completo de la empresa, con su dígito verificador."
+            )
+        else:
+            perfil["mensaje_error"] = (
+                f"El portal del MOP no avanzó después de ingresar el RUT {rut_norm}: puede estar lento "
+                "o haber cambiado. Reintenta en unos minutos."
+            )
         return perfil
 
     m_nombre = re.search(r"REGISTRO DE CONTRATISTAS Y CONSULTORES (.+?) RUT [\d.]+-[\dkK]", texto)
@@ -590,7 +629,7 @@ def evaluar_ds75(perfil: dict, req: dict | None) -> dict:
     if min(int(r) for r in rangos if r is not None) < rango_req:
         return _resultado("brecha_categoria", "Brecha de categoría", pide_txt, tiene_txt, nota_reg)
 
-    return _resultado("elegible", "Elegible", pide_txt, tiene_txt, nota_reg)
+    return _resultado("elegible", "Coincide con la ficha", pide_txt, tiene_txt, nota_reg, "confirmar en las bases")
 
 
 def _texto_ficha_para_ds75(ficha_dict: dict) -> str:
@@ -677,6 +716,7 @@ def _obtener_requisitos_ds75_ficha(codigo: str, nombre: str, obtener_get: Any = 
     from extractor.red import ErrorRed, get as get_real
 
     get_fn = obtener_get or get_real
+    f = None
     try:
         html = get_fn(ficha_mod.URL.format(codigo))
         f = ficha_mod.leer(html, codigo)
@@ -687,8 +727,29 @@ def _obtener_requisitos_ds75_ficha(codigo: str, nombre: str, obtener_get: Any = 
         origen = "nombre licitación (ficha no disponible)"
 
     req = parse_ds75_from_text(texto)
-    _ds75_cache_put(codigo, nombre, req)
+    # Solo se guarda lo leído de la ficha: si falló (red caída, formato nuevo) se reintenta la próxima vez.
+    if f:
+        _ds75_cache_put(codigo, nombre, req)
     return req, origen
+
+
+def _fecha_cierre_item(item: dict) -> date | None:
+    fechas = item.get("fechas") if isinstance(item.get("fechas"), dict) else {}
+    texto = str(fechas.get("cierre") or item.get("fecha_cierre") or "")
+    try:
+        return date.fromisoformat(texto[:10])
+    except ValueError:
+        return None
+
+
+def _sin_cerradas(resultados: list[dict], hoy: date) -> tuple[list[dict], int]:
+    """Quita las que cerraron antes de hoy (el buscador las sigue listando como «Publicada»).
+
+    Solo se compara la fecha: una que cierra hoy se mantiene, porque la hora no viene. Sin fecha
+    legible no se quita (no hay cómo saberlo).
+    """
+    vigentes = [it for it in resultados if (f := _fecha_cierre_item(it)) is None or f >= hoy]
+    return vigentes, len(resultados) - len(vigentes)
 
 
 def evaluar_licitaciones_para_ofertante(
@@ -718,7 +779,8 @@ def evaluar_licitaciones_para_ofertante(
     kwargs: dict[str, Any] = {
         "estado": "publicada",
         "categoria": "obras",
-        "max_resultados": limite_seguro,
+        # Holgura: las primeras (orden por cierre) suelen ser «Publicada» con el cierre ya pasado.
+        "max_resultados": min(limite_seguro + 10, 40),
     }
     if palabras:
         kwargs["palabras"] = palabras
@@ -737,7 +799,8 @@ def evaluar_licitaciones_para_ofertante(
             "advertencia_ds75": "No se pudo consultar Mercado Público en este momento.",
         }
 
-    resultados = (busq.get("resultados") or [])[:limite_seguro]
+    vigentes, cerradas_omitidas = _sin_cerradas(busq.get("resultados") or [], date.today())
+    resultados = vigentes[:limite_seguro]
     uf_fn = obtener_uf or _uf_del_dia(obtener_get)
     renac: dict[str, Any] = {}
     if minvu is None:
@@ -795,6 +858,7 @@ def evaluar_licitaciones_para_ofertante(
                 "fecha_cierre": fechas.get("cierre") or item.get("fecha_cierre"),
                 "reclamos_pago_12m": item.get("reclamos_pago_12m"),
                 "origen_ds75": origen,
+                "url_bases": url_ficha_mercadopublico(codigo),
                 **ev,
             }
         )
@@ -803,6 +867,7 @@ def evaluar_licitaciones_para_ofertante(
         "perfil_mop": perfil,
         "perfil_renac": renac.get("perfil"),
         "filtros": {"palabra_clave": kw or "obras", "region": region or None, "limite": limite_seguro},
+        "cerradas_omitidas": cerradas_omitidas,
         "resumen": {
             "total": len(evaluadas),
             "elegibles": elegibles,
@@ -811,8 +876,9 @@ def evaluar_licitaciones_para_ofertante(
         },
         "licitaciones": evaluadas,
         "advertencia_ds75": (
-            "Requisitos DS 75 (MOP) y DS 127 (SERVIU/MINVU) detectados por regex sobre la ficha pública de "
-            "Mercado Público; el registro MINVU es el que declaró la empresa. No se excluye ninguna licitación. "
-            "Confirmar siempre en las bases administrativas."
+            "Requisitos DS 75 (MOP) y DS 127 (SERVIU/MINVU) detectados por regex solo en la ficha pública de "
+            "Mercado Público; el registro MINVU es el que declaró la empresa. Las bases (archivos adjuntos) están "
+            "protegidas con CAPTCHA y no se leen: ninguna licitación se marca como «puede postular» y el ofertante "
+            "debe revisar las bases (url_bases). No se excluye ninguna."
         ),
     }

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
   api,
@@ -15,6 +15,7 @@ import {
   tonoClasificacionDS75,
   useProyectosSeguidos,
 } from '../ui/seguimiento.ts'
+import { CruceMinvu } from './CruceMinvu.tsx'
 
 const PALABRAS_RAPIDAS = ['obra', 'pavimentación', 'escuela', 'agua potable', 'edificio', 'puente']
 
@@ -52,7 +53,164 @@ function num(v: unknown): number | null {
   return typeof v === 'number' && Number.isFinite(v) ? v : null
 }
 
+/** Etiqueta visible: lo que se sabe sale de la ficha pública, nunca de las bases (protegidas con CAPTCHA). */
+function etiquetaFicha(c: ClasificacionDS75, etiqueta: string): string {
+  if (c === 'elegible') return 'Coincide con la ficha'
+  if (c === 'revisar_bases') return 'Requisitos solo en las bases'
+  // Las brechas salen de comparar la ficha con tu perfil; «sin inscripción» habla de la empresa, no de la ficha.
+  return c.startsWith('brecha') ? `${etiqueta} (según la ficha)` : etiqueta
+}
+
+/** Respaldo si el backend no envía `url_bases`: misma URL que mop-vigencia (url_ficha_mercadopublico). */
+function urlBasesMP(codigo: string): string {
+  return `https://www.mercadopublico.cl/Procurement/Modules/RFB/DetailsAcquisition.aspx?idLicitacion=${encodeURIComponent(codigo.trim().toUpperCase())}`
+}
+
+const NOMBRE_REQUISITO: Record<string, string> = {
+  garantia_seriedad: 'Garantía de seriedad de la oferta',
+  garantia_fiel_cumplimiento: 'Garantía de fiel cumplimiento',
+  anexos: 'Anexos que hay que entregar',
+  causales_inadmisibilidad: 'Causales de rechazo de la oferta',
+  registro_inscripcion: 'Registro o inscripción exigida',
+  experiencia: 'Experiencia exigida',
+  formato_oferta_economica: 'Formato de la oferta económica',
+}
+
+const AYUDA_REQUISITO: Record<string, string> = {
+  garantia_seriedad: 'Monto, vigencia mínima, glosa y a nombre de quién se emite.',
+  garantia_fiel_cumplimiento: 'Se pide si te adjudicas, para firmar el contrato: monto y vigencia.',
+  anexos: 'Qué formularios y documentos van en cada sobre.',
+  causales_inadmisibilidad: 'Lo que deja tu oferta fuera: plazos, firmas, documentos faltantes.',
+  registro_inscripcion: 'Registro MOP (DS 75), RENAC u otro, con especialidad y categoría.',
+  experiencia: 'Obras similares, montos o metros que debes acreditar.',
+  formato_oferta_economica: 'Formulario, moneda, desglose y si se ingresa en el portal o en un anexo.',
+}
+
+const CATEGORIA_ANEXO: Record<string, string> = {
+  administrativos: 'Administrativos',
+  tecnicos: 'Técnicos',
+  economicos: 'Económicos',
+}
+
+function obj(v: unknown): Record<string, unknown> {
+  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {}
+}
+
+function lista(v: unknown): unknown[] {
+  return Array.isArray(v) ? v : []
+}
+
+/** Un requisito de garantía de la admisibilidad → título, monto/vigencia, glosa y de dónde sale. */
+function describirGarantia(r: Record<string, unknown>) {
+  const exigido = obj(obj(r.ficha).exigido)
+  const minimo = num(exigido.monto_minimo_clp) ?? num(exigido.monto_minimo_clp_referencial) ?? num(r.monto_minimo_clp_segun_bases)
+  const porcentaje = num(exigido.porcentaje) ?? num(r.porcentaje_bases)
+  const montoTexto = [str(exigido.monto_texto), str(exigido.unidad)].filter(Boolean).join(' ')
+  const vigencia = num(r.vigencia_minima_dias_bases)
+  const citas = lista(r.citas_bases).map(obj)
+  const paginas = [...new Set(citas.map((c) => num(c.pagina)).filter((n): n is number => n !== null))]
+  return {
+    titulo: str(r.requisito) || 'Garantía',
+    detalle: [
+      porcentaje !== null ? `${porcentaje} %` : montoTexto || null,
+      minimo ? `mínimo ${montoCorto(minimo)}` : null,
+      str(exigido.vencimiento) ? `Vence: ${fechaCorta(str(exigido.vencimiento))}` : null,
+      vigencia ? `Vigencia mínima: ${vigencia} días` : null,
+    ]
+      .filter(Boolean)
+      .join(' · '),
+    glosa: str(exigido.glosa_exigida),
+    fuente: citas.length
+      ? `En las bases${paginas.length ? ` (pág. ${paginas.join(', ')})` : ''}`
+      : Object.keys(exigido).length
+        ? 'Según la ficha de Mercado Público'
+        : '',
+  }
+}
+
+type Fuente = 'mop' | 'minvu'
+const FUENTES: { id: Fuente; nombre: string; norma: string }[] = [
+  { id: 'mop', nombre: 'MOP', norma: 'DS 75' },
+  { id: 'minvu', nombre: 'MINVU', norma: 'DS 127' },
+]
+const CLAVE_FUENTE = 'ccpgpt:cruce-fuente'
+
+function leerFuente(): Fuente {
+  try {
+    return localStorage.getItem(CLAVE_FUENTE) === 'minvu' ? 'minvu' : 'mop'
+  } catch {
+    return 'mop'
+  }
+}
+
+/** «Cruce masivo»: el mismo cruce de la empresa contra licitaciones, con el registro del MOP o del MINVU. */
 export function Postulacion() {
+  const [fuente, setFuente] = useState<Fuente>(leerFuente)
+  const botones = useRef<(HTMLButtonElement | null)[]>([])
+
+  function elegir(f: Fuente) {
+    setFuente(f)
+    try {
+      localStorage.setItem(CLAVE_FUENTE, f)
+    } catch {
+      /* sin almacenamiento: la elección dura la visita */
+    }
+  }
+
+  // Flechas, Inicio y Fin mueven la elección, como en cualquier grupo de pestañas.
+  function onTecla(e: KeyboardEvent<HTMLDivElement>) {
+    const i = FUENTES.findIndex((f) => f.id === fuente)
+    const siguiente =
+      e.key === 'ArrowRight' ? (i + 1) % FUENTES.length
+        : e.key === 'ArrowLeft' ? (i - 1 + FUENTES.length) % FUENTES.length
+          : e.key === 'Home' ? 0
+            : e.key === 'End' ? FUENTES.length - 1
+              : -1
+    if (siguiente < 0) return
+    e.preventDefault()
+    elegir(FUENTES[siguiente].id)
+    botones.current[siguiente]?.focus()
+  }
+
+  return (
+    <div className="postulacion">
+      <div className="cruce-fuente" role="tablist" aria-label="Registro con el que se cruza" onKeyDown={onTecla}>
+        {FUENTES.map((f, i) => (
+          <button
+            key={f.id}
+            ref={(b) => { botones.current[i] = b }}
+            type="button"
+            role="tab"
+            id={`cruce-tab-${f.id}`}
+            aria-selected={fuente === f.id}
+            aria-controls={`cruce-panel-${f.id}`}
+            tabIndex={fuente === f.id ? 0 : -1}
+            className="pestana"
+            onClick={() => elegir(f.id)}
+          >
+            {f.nombre}
+            <span className="pestana__n">{f.norma}</span>
+          </button>
+        ))}
+      </div>
+      {/* Las dos quedan montadas: cambiar de registro no borra lo ya consultado en el otro. */}
+      {FUENTES.map((f) => (
+        <div
+          key={f.id}
+          id={`cruce-panel-${f.id}`}
+          role="tabpanel"
+          aria-labelledby={`cruce-tab-${f.id}`}
+          hidden={fuente !== f.id}
+          className="postulacion"
+        >
+          {f.id === 'mop' ? <CruceMOP /> : <CruceMinvu />}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function CruceMOP() {
   const navigate = useNavigate()
   const { rut, perfil } = useEmpresaMOP()
   const seguidos = useProyectosSeguidos()
@@ -67,7 +225,6 @@ export function Postulacion() {
   const [evaluacion, setEvaluacion] = useState<ResultadoEvaluacionPostulacion | null>(null)
   const [cargandoEval, setCargandoEval] = useState(false)
   const [errorEval, setErrorEval] = useState<string | null>(null)
-  const [filtroEstado, setFiltroEstado] = useState<'todas' | 'elegible' | 'brecha' | 'revisar'>('todas')
 
   const [codigoDirecto, setCodigoDirecto] = useState('')
   const [paquete, setPaquete] = useState<PaquetePostulacion | null>(null)
@@ -109,7 +266,6 @@ export function Postulacion() {
       setEvaluacion(res)
       guardarPerfilMOP(res.perfil_mop)
       if (res.perfil_renac) guardarDesdeRENAC(res.perfil_renac)
-      setFiltroEstado('todas')
     } catch (err) {
       setErrorEval((err as Error).message)
     } finally {
@@ -163,15 +319,10 @@ export function Postulacion() {
     navigate('/consulta', { state: { promptInicial: prompt } })
   }
 
-  const licitacionesFiltradas: LicitacionEvaluadaMOP[] = (evaluacion?.licitaciones ?? []).filter((l) => {
-    if (filtroEstado === 'todas') return true
-    if (filtroEstado === 'elegible') return l.clasificacion === 'elegible'
-    if (filtroEstado === 'revisar') return l.clasificacion === 'revisar_bases'
-    return l.clasificacion !== 'elegible' && l.clasificacion !== 'revisar_bases'
-  })
+  const licitacionesFiltradas: LicitacionEvaluadaMOP[] = evaluacion?.licitaciones ?? []
 
   return (
-    <div className="postulacion">
+    <>
       <section className="encabezado post-encabezado">
         <div>
           <span className="chat-bienvenida__eyebrow mono">POSTULACIÓN AUTOMATIZADA · MOP + DS 75 + ADMISIBILIDAD</span>
@@ -322,10 +473,10 @@ export function Postulacion() {
       <section className="tarjeta vidrio post-bloque">
         <div className="riesgo__cabeza">
           <div>
-            <h2 className="tarjeta__t">2. Cruce automático con licitaciones activas (DS 75)</h2>
+            <h2 className="tarjeta__t">2. Licitaciones activas y lo que dice su ficha (DS 75)</h2>
             <p className="nota">
-              Busca obras abiertas en Mercado Público en vivo (sin ticket de API) y contrasta registro, especialidad y
-              categoría DS 75 contra el perfil MOP del RUT. Nunca excluye licitaciones: marca cada brecha.
+              Busca obras abiertas en Mercado Público y compara lo que la ficha pública dice de registro, especialidad y
+              categoría con tu certificado MOP. Es un primer filtro: no reemplaza leer las bases. No excluye ninguna licitación.
             </p>
           </div>
         </div>
@@ -364,7 +515,7 @@ export function Postulacion() {
             className="btn btn--primary"
             disabled={!rut.trim() || cargandoEval}
           >
-            {cargandoEval ? 'Cruzando licitaciones…' : 'Evaluar licitaciones activas'}
+            {cargandoEval ? 'Leyendo fichas…' : 'Buscar licitaciones activas'}
           </button>
         </form>
 
@@ -391,45 +542,25 @@ export function Postulacion() {
 
         {evaluacion && (
           <>
-            <div className="post-resumen-kpis">
-              <button
-                type="button"
-                className={`post-kpi${filtroEstado === 'todas' ? ' activo' : ''}`}
-                onClick={() => setFiltroEstado('todas')}
-              >
-                <span>Evaluadas</span>
-                <strong className="mono">{evaluacion.resumen.total}</strong>
-              </button>
-              <button
-                type="button"
-                className={`post-kpi post-kpi--ok${filtroEstado === 'elegible' ? ' activo' : ''}`}
-                onClick={() => setFiltroEstado('elegible')}
-              >
-                <span>Elegibles DS 75</span>
-                <strong className="mono">{evaluacion.resumen.elegibles}</strong>
-              </button>
-              <button
-                type="button"
-                className={`post-kpi post-kpi--alta${filtroEstado === 'brecha' ? ' activo' : ''}`}
-                onClick={() => setFiltroEstado('brecha')}
-              >
-                <span>Con brecha normativa</span>
-                <strong className="mono">{evaluacion.resumen.con_brecha}</strong>
-              </button>
-              <button
-                type="button"
-                className={`post-kpi post-kpi--media${filtroEstado === 'revisar' ? ' activo' : ''}`}
-                onClick={() => setFiltroEstado('revisar')}
-              >
-                <span>Confirmar en bases</span>
-                <strong className="mono">{evaluacion.resumen.revisar_bases}</strong>
-              </button>
-            </div>
+            <p className="nota">
+              {evaluacion.resumen.total === 1 ? '1 licitación encontrada' : `${evaluacion.resumen.total} licitaciones encontradas`}
+            </p>
 
-            <p className="nota">{evaluacion.advertencia_ds75}</p>
+            {(evaluacion.cerradas_omitidas ?? 0) > 0 && (
+              <p className="nota">
+                {evaluacion.cerradas_omitidas === 1
+                  ? 'Se omitió 1 licitación que Mercado Público aún lista como publicada, pero cuyo cierre ya pasó.'
+                  : `Se omitieron ${evaluacion.cerradas_omitidas} licitaciones que Mercado Público aún lista como publicadas, pero cuyo cierre ya pasó.`}
+              </p>
+            )}
+            <p className="aviso aviso--caja">
+              <b>Las bases las revisas tú.</b> Los archivos de las bases están en Mercado Público detrás de un CAPTCHA, así que
+              la app no puede leerlos y solo compara lo que dice la ficha pública. Ninguna licitación queda marcada como «puedes postular»: antes de decidir, abre «Ver
+              bases ↗».
+            </p>
 
             {licitacionesFiltradas.length === 0 ? (
-              <p className="vacio">No hay licitaciones en este filtro.</p>
+              <p className="vacio">No se encontraron licitaciones activas con estos filtros.</p>
             ) : (
               <div className="post-lista">
                 {licitacionesFiltradas.map((lic) => {
@@ -438,7 +569,9 @@ export function Postulacion() {
                     <article key={lic.codigo} className={`post-lic post-lic--${tono}`}>
                       <div className="post-lic__top">
                         <span className="mono post-lic__cod">{lic.codigo}</span>
-                        <span className={`veredicto veredicto--${tono}`}>{lic.etiqueta}</span>
+                        {lic.clasificacion !== 'revisar_bases' && (
+                          <span className={`veredicto veredicto--${tono}`}>{etiquetaFicha(lic.clasificacion, lic.etiqueta)}</span>
+                        )}
                         {lic.monto_estimado_clp ? (
                           <span className="mono post-lic__monto">{montoCorto(lic.monto_estimado_clp)}</span>
                         ) : (
@@ -456,7 +589,7 @@ export function Postulacion() {
                           .filter(Boolean)
                           .join(' · ')}
                       </p>
-                      <p className="post-lic__motivo">{lic.motivo}</p>
+                      {lic.clasificacion !== 'revisar_bases' && <p className="post-lic__motivo">{lic.motivo}</p>}
 
                       {(lic.regimen ||
                         lic.requisitos_ds75.registro ||
@@ -489,6 +622,14 @@ export function Postulacion() {
                       )}
 
                       <div className="post-lic__acciones">
+                        <a
+                          href={lic.url_bases || urlBasesMP(lic.codigo)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="btn btn--primary btn--sm"
+                        >
+                          Ver bases ↗
+                        </a>
                         <button
                           type="button"
                           className={`btn-seguir${codigosSeguidos.has(lic.codigo) ? ' btn-seguir--activo' : ''}`}
@@ -569,7 +710,7 @@ export function Postulacion() {
 
         {paquete && <VistaPaquete paquete={paquete} rut={rut} onAbrirCopiloto={abrirEnCopiloto} />}
       </section>
-    </div>
+    </>
   )
 }
 
@@ -582,13 +723,48 @@ function VistaPaquete({
   rut: string
   onAbrirCopiloto: (prompt: string) => void
 }) {
+  // Forma real del backend (conector/sesion.py preparar_postulacion): la ficha trae `resumen`
+  // y la admisibilidad trae presupuesto, cierre, `requisitos[]` y `advertencias[]`.
   const ficha = paquete.ficha ?? {}
-  const fechas = (ficha.fechas ?? {}) as Record<string, unknown>
+  const resumen = obj(ficha.resumen)
   const adm = paquete.admisibilidad ?? {}
-  const checklist = (adm.checklist ?? {}) as Record<string, unknown>
-  const garantias = Array.isArray(checklist.garantias) ? (checklist.garantias as Record<string, unknown>[]) : []
-  const anexos = Array.isArray(checklist.anexos_exigidos) ? (checklist.anexos_exigidos as unknown[]) : []
-  const avisos = Array.isArray(adm.avisos) ? (adm.avisos as string[]) : []
+  const requisitos = lista(adm.requisitos).map(obj)
+  const requisito = (id: string) => requisitos.find((r) => r.id === id)
+
+  const nombre = str(resumen.nombre) || str(ficha.nombre)
+  const mandante = str(resumen.mandante) || str(ficha.mandante)
+  const lugar = [str(resumen.comuna), str(resumen.region)].filter(Boolean).join(', ')
+  const monto = num(adm.presupuesto_oficial_clp) ?? num(ficha.monto_estimado_clp)
+  const cierre = str(adm.cierre_ofertas) || str(obj(ficha.fechas).cierre_ofertas)
+
+  const garantias = ['garantia_seriedad', 'garantia_fiel_cumplimiento']
+    .map(requisito)
+    .filter((r): r is Record<string, unknown> => Boolean(r?.encontrado))
+    .map(describirGarantia)
+
+  const reqAnexos = requisito('anexos')
+  const anexos = [
+    ...new Set([
+      ...lista(reqAnexos?.anexos_exigidos_n).map((n) => `Anexo ${String(n)}`),
+      ...lista(reqAnexos?.ficha)
+        .map(obj)
+        .map((a) => [CATEGORIA_ANEXO[str(a.categoria)] ?? capitalizar(str(a.categoria)), str(a.texto)].filter(Boolean).join(': ')),
+    ]),
+  ].filter(Boolean)
+
+  // Lo que no se pudo comprobar, como checklist legible. Las advertencias técnicas
+  // («sin bases en la foto», «requisitos sin fuente: ids») se reemplazan por esta lista.
+  const sinBases = lista(obj(adm.fuentes).bases_administrativas).length === 0
+  const porRevisar = requisitos
+    .filter((r) => !r.encontrado)
+    .map((r) => ({
+      id: str(r.id),
+      nombre: NOMBRE_REQUISITO[str(r.id)] ?? (str(r.requisito) || str(r.id)),
+      detalle: AYUDA_REQUISITO[str(r.id)] ?? '',
+    }))
+  const avisos = lista(adm.advertencias)
+    .map(str)
+    .filter((a) => a && !/^Sin bases administrativas en la foto|^Requisitos sin fuente en ficha ni bases/.test(a))
   const ds75 = paquete.elegibilidad_ds75
 
   return (
@@ -596,12 +772,13 @@ function VistaPaquete({
       <div className="post-paquete__cab">
         <div>
           <span className="mono cand-card__cod">{paquete.codigo}</span>
-          <h3>{capitalizar(str(ficha.nombre) || paquete.codigo)}</h3>
+          <h3>{capitalizar(nombre || paquete.codigo)}</h3>
           <p className="nota">
             {[
-              str(ficha.mandante) ? nombrePropio(str(ficha.mandante)) : null,
-              num(ficha.monto_estimado_clp) ? montoCorto(num(ficha.monto_estimado_clp)) : 'Monto no publicado',
-              str(fechas.cierre_ofertas) ? `Cierre: ${fechaCorta(str(fechas.cierre_ofertas), true)}` : null,
+              mandante ? nombrePropio(mandante) : null,
+              lugar || null,
+              monto ? montoCorto(monto) : 'Monto no publicado',
+              cierre ? `Cierre: ${fechaCorta(cierre, true)}` : null,
             ]
               .filter(Boolean)
               .join(' · ')}
@@ -633,17 +810,10 @@ function VistaPaquete({
             <ul className="panel-lista">
               {garantias.map((g, i) => (
                 <li key={i} className="panel-item panel-item--ok">
-                  <b>{str(g.tipo) || 'Garantía'}</b>
-                  <p>
-                    {[
-                      str(g.monto) || (num(g.monto) ? montoCorto(num(g.monto)) : null),
-                      str(g.unidad),
-                      str(g.vencimiento) ? `Vence: ${fechaCorta(str(g.vencimiento))}` : null,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </p>
-                  {str(g.glosa) && <p>Glosa: {str(g.glosa)}</p>}
+                  <b>{g.titulo}</b>
+                  {g.detalle && <p>{g.detalle}</p>}
+                  {g.glosa && <p>Glosa: {g.glosa}</p>}
+                  {g.fuente && <p className="nota">{g.fuente}</p>}
                 </li>
               ))}
             </ul>
@@ -658,7 +828,7 @@ function VistaPaquete({
             <ul className="panel-lista">
               {anexos.slice(0, 10).map((a, i) => (
                 <li key={i} className="panel-item panel-item--ok">
-                  <p>{typeof a === 'string' ? a : JSON.stringify(a)}</p>
+                  <p>{a}</p>
                 </li>
               ))}
             </ul>
@@ -666,16 +836,38 @@ function VistaPaquete({
         </div>
       </div>
 
-      {avisos.length > 0 && (
+      {(porRevisar.length > 0 || avisos.length > 0) && (
         <div className="post-paquete__avisos">
-          <h4>Qué falta por verificar antes de enviar</h4>
-          <ul className="panel-lista">
-            {avisos.map((a, i) => (
-              <li key={i} className="panel-item panel-item--falta">
-                <p>{a}</p>
-              </li>
-            ))}
-          </ul>
+          <h4>Revisa en las bases antes de enviar</h4>
+          {porRevisar.length > 0 && (
+            <>
+              <p className="nota">
+                {sinBases
+                  ? 'Las bases están en Mercado Público detrás de un CAPTCHA, así que estos puntos no se pudieron comprobar. Búscalos en las bases:'
+                  : 'Estos puntos no aparecen ni en la ficha ni en las bases descargadas. Confírmalos a mano:'}
+              </p>
+              <ul className="post-checklist">
+                {porRevisar.map((r) => (
+                  <li key={r.id}>
+                    <span className="post-checklist__caja" aria-hidden="true" />
+                    <span>
+                      <b>{r.nombre}</b>
+                      {r.detalle && <span className="post-checklist__detalle">{r.detalle}</span>}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {avisos.length > 0 && (
+            <ul className="panel-lista">
+              {avisos.map((a, i) => (
+                <li key={i} className="panel-item panel-item--falta">
+                  <p>{a}</p>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
 
@@ -683,6 +875,14 @@ function VistaPaquete({
         <Link to={`/proyecto/${encodeURIComponent(paquete.codigo)}?paso=postulacion`} className="btn btn--secondary btn--sm">
           Abrir en Expediente →
         </Link>
+        <a
+          href={paquete.url_bases || urlBasesMP(paquete.codigo)}
+          target="_blank"
+          rel="noreferrer"
+          className="btn btn--secondary btn--sm"
+        >
+          Ver bases en Mercado Público ↗
+        </a>
         <button
           type="button"
           className="btn btn--primary btn--sm"

@@ -24,6 +24,9 @@ export const ETIQUETAS_HERRAMIENTA: Record<string, string> = {
   docs_leer_pagina: 'Leyendo las bases',
   itemizado_ver: 'Revisando las partidas del presupuesto',
   mop_vigencia_verificar: 'Revisando tu inscripción en el registro del MOP',
+  verificar_renac_minvu: 'Revisando tu inscripción en el RENAC del MINVU',
+  buscar_licitaciones_minvu: 'Buscando licitaciones del MINVU',
+  evaluar_licitaciones_minvu: 'Viendo qué licitaciones del MINVU calzan con tu RENAC',
   postulacion_evaluar_ofertante: 'Viendo a qué licitaciones puedes postular',
   postulacion_preparar: 'Preparando los documentos para postular',
   competidores_analizar: 'Revisando cómo ofertan tus competidores',
@@ -34,7 +37,7 @@ export const ETIQUETAS_HERRAMIENTA: Record<string, string> = {
 }
 
 export function etiquetaHerramienta(nombre: string): string {
-  return ETIQUETAS_HERRAMIENTA[nombre.replace(/^mcp__ccpgpt__/, '')] ?? 'Trabajando en tu consulta'
+  return ETIQUETAS_HERRAMIENTA[nombre.replace(/^mcp__(ccpgpt|renac)__/, '')] ?? 'Trabajando en tu consulta'
 }
 
 /** Lo que se le muestra a la persona como resultado de un paso: sin mensajes técnicos de error ni textos genéricos. */
