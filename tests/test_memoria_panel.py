@@ -147,3 +147,35 @@ def test_charla_nueva_recibe_el_indice_de_las_anteriores_y_se_puede_borrar():
     assert memoria.chat_recientes(excepto="chat-a") == []
     assert memoria.chat_borrar("chat-a") is True
     assert memoria.chat_ver("chat-a") is None and memoria.chat_listar() == []
+
+
+def _charla(sesion, titulo, respuesta, codigo=None):
+    memoria.chat_guardar_sesion(sesion, "claude-code")
+    memoria.chat_guardar_mensaje(sesion, "usuario", titulo)
+    memoria.chat_guardar_mensaje(sesion, "asistente", respuesta + (f" Licitación {codigo}." if codigo else ""), estado="listo")
+
+
+def test_buscar_charlas_sin_tildes_y_por_licitacion():
+    _charla("a", "Comisaría de Calama", "El precio recomendado es $1.123 M.", "1151-5-LR26")
+    _charla("b", "Escuela de Angol", "Faltan las bases técnicas.", "2751-2-LE26")
+    assert {c["sesion_id"] for c in memoria.chat_listar()} == {"a", "b"}
+    r = memoria.chat_listar(buscar="comisaria")
+    assert [c["sesion_id"] for c in r] == ["a"]
+    r = memoria.chat_listar(buscar="TECNICAS")
+    assert [c["sesion_id"] for c in r] == ["b"] and "bases técnicas" in r[0]["fragmento"]
+    assert [c["sesion_id"] for c in memoria.chat_listar(codigo="2751-2-le26")] == ["b"]
+    assert memoria.chat_listar(buscar="no aparece") == []
+
+
+def test_renombrar_y_archivar_charlas():
+    _charla("a", "pregunta larga del usuario", "respuesta")
+    assert memoria.chat_renombrar("a", "  Visita a terreno  ")
+    memoria.chat_guardar_mensaje("a", "usuario", "otra pregunta")  # un mensaje nuevo no pisa el nombre
+    assert memoria.chat_listar()[0]["titulo"] == "Visita a terreno"
+    with pytest.raises(ValueError):
+        memoria.chat_renombrar("a", "   ")
+    assert memoria.chat_archivar("a")
+    assert memoria.chat_listar() == []
+    assert [c["sesion_id"] for c in memoria.chat_listar(archivadas=True)] == ["a"]
+    assert memoria.chat_recientes()  # archivada sigue en la memoria del agente
+    assert memoria.chat_archivar("a", False) and memoria.chat_listar()[0]["archivada_en"] is None

@@ -52,6 +52,15 @@ def _carpetas_fotos() -> list[Path]:
     return extra + ([elegida] if elegida else []) + [RAIZ / "fotos", RAIZ / "evals" / "casos"]
 
 
+
+def _que_bajar(foto: dict, carpeta: Path) -> dict:
+    """Qué anexos bajar y cómo reconocerlos (extractor/documentos.py), para que el agente se lo diga a la persona."""
+    from extractor.documentos import que_bajar
+    try:
+        return que_bajar(foto, carpeta)
+    except (OSError, ValueError, KeyError):
+        return {}
+
 class ErrorConector(Exception):
     """Error esperado: el mensaje dice qué hacer."""
 
@@ -280,6 +289,59 @@ class Sesion:
         f = self.db.execute("SELECT valor FROM conector WHERE clave=?", (clave,)).fetchone()
         return f[0] if f else None
 
+    def _que_bajar_si_faltan(self, carpeta: Path) -> dict:
+        lic = json.loads((carpeta / "licitacion.json").read_text(encoding="utf-8"))
+        return {} if lic.get("documentos") else {"que_bajar": _que_bajar(lic, carpeta)}
+
+    def oportunidad(self, codigo: str | None, decision: str | None = "en_estudio", motivo: str | None = None) -> dict:
+        """Deja la licitación en la cartera de la empresa (Oportunidades y Panel de control del panel web),
+        con su estado de seguimiento. Lo guarda en la misma memoria que usa el panel (estado/memoria.sqlite)."""
+        import importlib.util
+        codigo = (codigo or self._leer("caso") or "").strip().upper()
+        decision = (decision or "en_estudio").strip()
+        spec = importlib.util.spec_from_file_location("ccpgpt_memoria", RAIZ / "frontend" / "servidor" / "memoria.py")
+        memoria = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(memoria)
+        try:
+            memoria.seguir(codigo, decision, motivo)
+        except ValueError as e:
+            raise ErrorConector(str(e)) from None
+        textos = {"en_estudio": "en estudio", "postular": "decidida: postular", "no_postular": "decidida: no postular",
+                  "postulada": "oferta presentada"}
+        return {"codigo": codigo, "decision": decision, "motivo": motivo,
+                "donde_se_ve": "Oportunidades y Panel de control del panel web",
+                "mensaje": f"{codigo} quedó en tu cartera como «{textos[decision]}». La puedes cambiar ahí mismo."}
+
+    def foro(self, codigo: str | None = None, buscar: str | None = None) -> dict:
+        """Preguntas y respuestas del foro de la licitación (vienen en los datos OCDS ya descargados)."""
+        from extractor.documentos import _enquiries, plano
+        codigo = (codigo or self._leer("caso") or "").strip().upper()
+        fotos = self.fotos()
+        if codigo not in fotos:
+            raise ErrorConector(f"No hay foto local de {codigo or 'ninguna licitación'}. Descárgala con "
+                                "licitacion_descargar.")
+        todas = sorted(_enquiries(fotos[codigo]), key=lambda q: q.get("date") or "")
+        filas = [{"n": i, "fecha_pregunta": (q.get("date") or "")[:10] or None,
+                  "pregunta": q.get("description") or q.get("title"),
+                  "respuesta": q.get("answer"),
+                  "fecha_respuesta": (q.get("dateAnswered") or "")[:10] or None}
+                 for i, q in enumerate(todas, 1)]
+        if buscar:
+            palabras = plano(buscar).split()
+            filas = [f for f in filas
+                     if all(w in plano(f"{f['pregunta'] or ''} {f['respuesta'] or ''}") for w in palabras)]
+        return _sin_pii({
+            "codigo": codigo,
+            "total_preguntas": len(todas),
+            "respondidas": sum(1 for q in todas if q.get("answer")),
+            "mostradas": len(filas),
+            "preguntas": filas,
+            "nota": ("Las respuestas del foro aclaran o cambian las bases: contrasta cada hallazgo con ellas y "
+                     "cita la fuente como «foro, pregunta N». Estos son todos los documentos del foro; no "
+                     "están entre los adjuntos." if todas else
+                     "Esta licitación no tiene preguntas en el foro, o los datos OCDS no las traen."),
+        })
+
     def abrir(self, codigo: str, modo: str | None = None) -> dict:
         if not isinstance(codigo, str):
             raise ErrorConector("«codigo» debe ser el código de la licitación, como texto.")
@@ -322,6 +384,7 @@ class Sesion:
             "ingesta": resumen_f0 or "ya indexada",
             "candidatos": candidatos,
             "hallazgos_registrados": len(self.registro.hallazgos(codigo)),
+            **self._que_bajar_si_faltan(carpeta),
             "instrucciones_del_modo": SYSTEM_MODO[modo],
             "siguiente_paso": (
                 "Resuelve cada candidato abierto (hallazgo_registrar o candidato_descartar) y "
@@ -368,10 +431,11 @@ class Sesion:
                 "tiempo_ms": foto.get("tiempo_extraccion_ms"),
                 "adjuntos": (foto.get("adjuntos") or {}).get("estado"),
                 "carpeta": str(self.dir_descargas / codigo),
+                **({} if foto.get("documentos") else {"que_bajar": _que_bajar(foto, self.dir_descargas / codigo)}),
                 "siguiente_paso": (
                     "Abre la licitación con caso_abrir. Las bases y EETT (adjuntos) no se bajan "
-                    "solas: Mercado Público pide un CAPTCHA. Si el usuario las quiere, que corra "
-                    f"«python -m extractor adjuntos {codigo}» con la extensión ccpgpt de Chrome.")}
+                    "solas: Mercado Público pide un CAPTCHA que resuelve la persona con el botón "
+                    "«Traer las bases». Dile qué documentos bajar con lo que trae que_bajar.")}
 
     # --- Proyectos de inversión: BIP + Mercado Público + SEIA ---------------------------
     def _consulta_de_licitacion_abierta(self) -> str:

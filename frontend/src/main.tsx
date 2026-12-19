@@ -15,6 +15,8 @@ import { FichaLicitacion } from './vistas/Licitacion.tsx'
 import { Oferta } from './vistas/Oferta.tsx'
 import { PerfilVista } from './vistas/Perfil.tsx'
 import { Postulacion } from './vistas/Postulacion.tsx'
+import { PanelControl } from './vistas/PanelControl.tsx'
+import { Charlas } from './vistas/Charlas.tsx'
 import { Presupuesto } from './vistas/Presupuesto.tsx'
 import { RiesgoCaso } from './vistas/Riesgo.tsx'
 import { Consulta } from './vistas/Consulta.tsx'
@@ -32,6 +34,7 @@ const GRUPOS: { titulo: string; items: Herramienta[] }[] = [
   {
     titulo: 'Herramientas',
     items: [
+      { to: '/panel', icono: 'panel', texto: 'Panel de control', activa: (r) => r === '/panel' },
       { to: '/', icono: 'bandeja', texto: 'Oportunidades', activa: (r) => r === '/' || r.startsWith('/caso') || r.startsWith('/licitacion') },
       { to: '/postulacion', icono: 'postulacion', texto: 'Postulación', activa: (r) => r === '/postulacion', tour: 'postulacion-nav' },
     ],
@@ -46,10 +49,14 @@ const GRUPOS: { titulo: string; items: Herramienta[] }[] = [
 ]
 const CLAVE_COMPACTA = 'ccpgpt:lateral-compacta'
 
-/** Conversaciones guardadas en la memoria del agente, siempre a mano bajo el copiloto. */
+/**
+ * Las 4 charlas más recientes, solo mientras estás en el copiloto: fuera de él la barra queda limpia.
+ * El resto se encuentra en «Todas las charlas» (buscador, por fecha y por licitación).
+ */
 function ChatsLateral({ enChat }: { enChat: boolean }) {
-  const chats = useChatsRecientes(6)
+  const chats = useChatsRecientes(4)
   const actual = useChatActual()
+  const { pathname } = useLocation()
   const ir = useNavigate()
   return (
     <ul className="lateral__chats" aria-label="Conversaciones guardadas">
@@ -67,6 +74,9 @@ function ChatsLateral({ enChat }: { enChat: boolean }) {
           </button>
         </li>
       ))}
+      <li>
+        <Link to="/charlas" className="lateral__chat lateral__chat--todas" aria-current={pathname === '/charlas' ? 'page' : undefined}>Todas las charlas →</Link>
+      </li>
     </ul>
   )
 }
@@ -122,7 +132,7 @@ function Shell() {
           <nav className="lateral__nav" aria-label="Secciones">
             <p className="lateral__grupo"><span className="lateral__texto">Copiloto</span></p>
             <div className="lateral__fila">
-              {item('/consulta', 'consulta', 'Pregúntale al agente', enChat, 'consulta-nav')}
+              {item('/consulta', 'consulta', 'Pregúntale al agente', enChat || (compacta && pathname === '/charlas'), 'consulta-nav')}
               {compacta && (
                 <button type="button" className="lateral__nueva" title="Nueva charla" aria-label="Nueva charla"
                   onClick={() => { abrirChat(null); ir('/consulta') }}>
@@ -130,7 +140,7 @@ function Shell() {
                 </button>
               )}
             </div>
-            {!compacta && <ChatsLateral enChat={enChat} />}
+            {!compacta && (enChat || pathname === '/charlas') && <ChatsLateral enChat={enChat} />}
             {GRUPOS.map((g) => (
               <div key={g.titulo} className="lateral__seccion">
                 <p className="lateral__grupo"><span className="lateral__texto">{g.titulo}</span></p>
@@ -188,6 +198,8 @@ createRoot(document.getElementById('root')!).render(
           <Route path="conectar" element={<ConectarIA />} />
           <Route path="consulta" element={null} />
           <Route path="postulacion" element={<Postulacion />} />
+          <Route path="panel" element={<PanelControl />} />
+          <Route path="charlas" element={<Charlas />} />
           <Route path="licitacion/:codigo" element={<FichaLicitacion />} />
           <Route path="caso/:caso" element={<CasoLayout />}>
             <Route index element={<HallazgosGlass />} />

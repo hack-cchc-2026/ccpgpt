@@ -30,6 +30,16 @@ REQUERIDOS = {h["name"]: [c for c in h["input_schema"].get("required", []) if c 
 MAX_PAGINAS_POR_LLAMADA = 10
 
 
+def _nombre_doc(d: dict) -> str | None:
+    """Nombre original del archivo, sin el «7-» que le antepone el zip de Mercado Público y sin datos personales."""
+    import re
+    from agente.ingesta.pii import TablaPII, borrar_pii
+    nombre = d.get("nombre_original")
+    if not nombre:
+        return None
+    return borrar_pii(re.sub(r"^\d{1,3}-", "", nombre).replace("_", " "), TablaPII())
+
+
 def _json(obj) -> str:
     return json.dumps(obj, ensure_ascii=False)
 
@@ -198,7 +208,9 @@ class Herramientas:
                             "clausulas": lic.get("clausulas", []),
                             "reclamos_pago_12m": lic.get("reclamos_pago_12m"),
                             "demandas_tdcp": lic.get("demandas_tdcp")},
-            "documentos": {"documentos": [{"doc_id": d["doc_id"], "tipo": d["tipo"]}
+            # el nombre con que el mandante subió el archivo dice qué es cada «otro» (sin datos personales)
+            "documentos": {"documentos": [{"doc_id": d["doc_id"], "tipo": d["tipo"],
+                                           "nombre": _nombre_doc(d)}
                                           for d in lic.get("documentos") or []],
                            "adjuntos": lic.get("adjuntos")},
             "fuentes": {"fuentes": [{k: f.get(k) for k in ("fuente", "url", "estado", "http",

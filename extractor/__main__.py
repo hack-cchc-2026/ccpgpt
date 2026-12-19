@@ -49,7 +49,10 @@ def main(argv=None) -> int:
     ah = sub.add_parser("adjuntos", help="Abre el listado de anexos y registra lo que descargues")
     ah.add_argument("codigo")
     ah.add_argument("--descargas", type=Path, default=Path.home() / "Downloads")
-    ah.add_argument("--timeout", type=int, default=600, help="Segundos de espera (10 min)")
+    ah.add_argument("--timeout", type=int, default=1800, help="Segundos de espera (30 min)")
+    ah.add_argument("--desde", type=float, default=None,
+                    help="Epoch: las descargas de Mercado Público llegadas desde entonces cuentan como nuevas "
+                         "(para un segundo intento cuando la primera espera ya había terminado)")
     ah.add_argument("--archivos", type=Path, nargs="+",
                     help="Importa estos archivos ya descargados, sin abrir ni esperar")
     ah.add_argument("--dir", type=Path, default=DIR_FOTOS)
@@ -81,28 +84,48 @@ def main(argv=None) -> int:
 
     if a.orden == "adjuntos":
         codigo = a.codigo.strip().upper()
+
+        def registrar(archivos) -> bool:
+            try:
+                r = adj.importar(codigo, archivos, a.dir)
+            except (FileNotFoundError, ValueError) as e:
+                print(f"No se pudo importar: {e}", file=sys.stderr)
+                return False
+            for d in r["registrados"]:
+                print(f"  {d['doc_id']}  {d['tipo']:<22} {d['nombre_original']}")
+            for o in r["omitidos"]:
+                print(f"  omitido  {o['archivo']}: {o['motivo']}")
+            for aviso in r.get("avisos", []):
+                print(f"  ojo: {aviso}")
+            return True
+
         if a.archivos:
-            nuevos = a.archivos
-        else:
-            antes = adj._foto_actual(a.descargas)
-            adj.abrir_listado(a.dir / codigo, guia=a.guia)
-            print(adj.INSTRUCCIONES.format(codigo=codigo, descargas=a.descargas, quieto=20,
-                                           timeout=a.timeout), flush=True)
-            nuevos = adj.esperar_descargas(
-                a.descargas, antes, a.timeout,
-                avisar=lambda p: print(f"  llegó {p.name}", flush=True))
-            if not nuevos:
-                print("No llegó ninguna descarga.")
-                return 1
-        try:
-            r = adj.importar(codigo, nuevos, a.dir)
-        except (FileNotFoundError, ValueError) as e:
-            print(f"No se pudo importar: {e}", file=sys.stderr)
+            return 0 if registrar(a.archivos) else 1
+        antes = adj._foto_actual(a.descargas)
+        if a.desde:
+            antes = adj.sin_recientes(antes, a.desde)
+        adj.abrir_listado(a.dir / codigo, guia=a.guia)
+        print(adj.INSTRUCCIONES.format(codigo=codigo, descargas=a.descargas, quieto=20, minutos=a.timeout // 60,
+                                       timeout=a.timeout), flush=True)
+        guia = adj.guia_texto(a.dir / codigo)
+        if guia:
+            print(guia, flush=True)
+        nuevos = adj.esperar_descargas(a.descargas, antes, a.timeout,
+                                       avisar=lambda p: print(f"  llegó {p.name}", flush=True))
+        if not nuevos:
+            print("No llegó ninguna descarga. Si la bajas más tarde, pulsa «Traer las bases» otra vez: "
+                  "tomo lo que haya llegado desde este intento.")
             return 1
-        for d in r["registrados"]:
-            print(f"  {d['doc_id']}  {d['tipo']:<22} {d['nombre_original']}")
-        for o in r["omitidos"]:
-            print(f"  omitido  {o['archivo']}: {o['motivo']}")
+        # Mercado Público baja hasta ~20 MB por vez: la extensión reparte los documentos en tandas, y
+        # cada tanda pide escribir otro código. Se registra cada tanda y se sigue atento a la siguiente.
+        while nuevos:
+            if not registrar(nuevos):
+                return 1
+            antes = adj._foto_actual(a.descargas)
+            print(f"Si te queda otra tanda, bájala ahora: sigo atento {adj.ESPERA_TANDA_S // 60} minutos.", flush=True)
+            nuevos = adj.esperar_descargas(a.descargas, antes, adj.ESPERA_TANDA_S,
+                                           avisar=lambda p: print(f"  llegó {p.name}", flush=True))
+        print("Listo.")
         return 0
 
     if a.orden == "adjuntar":

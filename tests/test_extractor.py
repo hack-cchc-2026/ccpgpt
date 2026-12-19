@@ -190,7 +190,7 @@ def test_de_codigo_a_lo_que_lee_el_llm(fotos):
                          "documentos", "fuentes", "avisos"}
     assert todo["avisos"] == ["fechas.adjudicacion: ficha 2027-03-31T18:00 / OCDS 2027-02-01T18:00"]
     assert todo["evaluacion"]["criterios"][4]["nombre"] == "OFERTA ECONÓMICA"
-    assert todo["documentos"]["documentos"] == [{"doc_id": "ET-01", "tipo": "eett"}]
+    assert todo["documentos"]["documentos"] == [{"doc_id": "ET-01", "tipo": "eett", "nombre": "ET-01.pdf"}]
     solo = json.loads(h("licitacion_ver", {"seccion": "evaluacion"}))
     assert set(solo) == {"codigo", "fecha_descarga", "fuente", "evaluacion", "avisos"}
     assert json.loads(h("docs_buscar", {"consulta": "hormigón", "doc_id": None,

@@ -422,6 +422,9 @@ def main() -> None:
                                                               e.get("cliente"))
         elif e.get("accion") == "bip":
             out = _bip(e)
+        elif e.get("accion") == "panel":
+            import panel_control
+            out = panel_control.armar()
         elif e.get("accion") == "mop_vigencia":
             from agente.reglas.postulacion_mop import verificar_vigencia_mop
             out = verificar_vigencia_mop(str(e.get("rut") or ""), forzar_recarga=bool(e.get("forzar_recarga", False)))

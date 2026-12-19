@@ -19,18 +19,13 @@ import webbrowser
 import zipfile
 from pathlib import Path
 
+from extractor import documentos as docs
 from extractor.foto import EXTENSION_POR_DEFECTO, EXTENSIONES, adjuntar
-from extractor.normalizar import comparable
 
 BASE_ANEXOS = "https://www.mercadopublico.cl/Procurement/Modules/Attachment/"
 PARCIALES = {".crdownload", ".download", ".part", ".tmp"}
 MAX_BYTES_ZIP = 200_000_000
-REGLAS = [                                     # orden importa: la primera que calza gana
-    ("itemizado", r"ITEMIZADO|PRESUPUESTO OFICIAL|CUBICACION|FORMULARIO.*PRECIO"),
-    ("laminas", r"LAMINA|PLANO"),
-    ("eett", r"ESPECIFICACION|EETT|E E T T|BASES TECNICAS|TERMINOS DE REFERENCIA|\bTDR\b"),
-    ("bases_administrativas", r"BASES ADMINISTRATIVAS|BASES ADM|\bBAE\b|\bBAG\b|^BASES\b"),
-]
+ESPERA_TANDA_S = 180          # entre una tanda y la siguiente: escribir otro código y descargar
 
 
 def url_listado(html_ficha: str) -> str | None:
@@ -44,11 +39,8 @@ def url_listado(html_ficha: str) -> str | None:
 
 
 def clasificar(nombre: str) -> str:
-    plano = comparable(re.sub(r"[_\-.]+", " ", Path(nombre).stem))
-    for tipo, patron in REGLAS:
-        if re.search(patron, plano):
-            return tipo
-    return "otro"
+    """Tipo de documento en la foto, con las reglas compartidas con la extensión (extension-chrome/reglas.js)."""
+    return docs.clasificar(nombre).tipo_foto
 
 
 INSTRUCCIONES = """\
@@ -57,17 +49,48 @@ te guía sola. Si no la tienes:
   1. Marca «Seleccionar Todos» (abajo a la derecha de la tabla).
   2. Escribe el texto de la imagen en el campo «Ingrese el texto de la imagen».
   3. Pulsa el botón azul «Descargar seleccionados». No pulses Enter: Enter baja solo el primer archivo.
+Mercado Público baja hasta ~20 MB por vez: si la licitación pesa más, la extensión marca solo lo
+importante y lo reparte en tandas; repite los pasos 2 y 3 en cada una.
 Yo tomo lo que llegue a {descargas} y lo registro. Termino {quieto} s después de la última descarga
-(o a los {timeout} s si no llega nada)."""
+(o a los {minutos} minutos si no llega nada)."""
 
 
 def _admite(tipo: str, ext: str) -> bool:
     return ext in EXTENSIONES.get(tipo, EXTENSION_POR_DEFECTO)
 
 
+def _convertir_doc(ruta: Path, destino: Path) -> Path | None:
+    """Pasa un Word antiguo (.doc) a .docx con textutil (viene con macOS) o LibreOffice si está.
+    Mercado Público trae así los formatos de la oferta (declaración jurada, oferta económica)."""
+    import subprocess
+    salida = Path(tempfile.mkdtemp(dir=destino)) / (ruta.stem + ".docx")
+    if shutil.which("textutil"):
+        orden = ["textutil", "-convert", "docx", "-output", str(salida), str(ruta)]
+    elif shutil.which("soffice"):
+        orden = ["soffice", "--headless", "--convert-to", "docx", "--outdir", str(salida.parent), str(ruta)]
+    else:
+        return None
+    try:
+        subprocess.run(orden, capture_output=True, timeout=120, check=True)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return salida if salida.is_file() and salida.stat().st_size > 0 else None
+
+
 def _foto_actual(carpeta: Path) -> dict[Path, int]:
     return {p: p.stat().st_size for p in carpeta.iterdir()
             if p.is_file() and not p.name.startswith(".")}
+
+
+# Nombre del zip que entrega «Descargar seleccionados» en Mercado Público
+ZIP_MERCADO_PUBLICO = re.compile(r"Licitaciones_\d{8,}( ?\(\d+\))?\.zip", re.I)
+
+
+def sin_recientes(antes: dict[Path, int], desde: float) -> dict[Path, int]:
+    """Quita de la foto inicial los zips de Mercado Público llegados desde `desde` (epoch), para que cuenten
+    como nuevos. Solo esos zips: cualquier otra descarga reciente no es de la licitación."""
+    return {p: s for p, s in antes.items()
+            if not (ZIP_MERCADO_PUBLICO.fullmatch(p.name) and p.stat().st_mtime >= desde)}
 
 
 def esperar_descargas(carpeta: Path, antes: dict[Path, int], timeout_s: int = 600,
@@ -94,6 +117,78 @@ def esperar_descargas(carpeta: Path, antes: dict[Path, int], timeout_s: int = 60
     return sorted(p for p in vistos if p.suffix.lower() not in PARCIALES)
 
 
+# Comprimidos que no son .zip: los abre bsdtar (libarchive), que viene con macOS y con Windows 10+.
+OTROS_COMPRIMIDOS = {".rar", ".7z"}
+COMPRIMIDOS = {".zip"} | OTROS_COMPRIMIDOS
+
+
+def _bsdtar() -> str | None:
+    return shutil.which("bsdtar") or (shutil.which("tar") if _tar_es_libarchive() else None)
+
+
+def _tar_es_libarchive() -> bool:
+    import subprocess
+    tar = shutil.which("tar")
+    try:
+        return bool(tar) and "libarchive" in subprocess.run([tar, "--version"], capture_output=True,
+                                                             text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _desde_bsdtar(ruta: Path, destino: Path) -> tuple[list[Path], list[dict]]:
+    """Abre un .rar o .7z con bsdtar, con los mismos cuidados que un zip: tamaño total, sin rutas, sin enlaces."""
+    import subprocess
+    tar = _bsdtar()
+    if not tar:
+        return [], [{"archivo": ruta.name, "motivo": f"{ruta.suffix.lower()} no se puede abrir en este "
+                     "computador; descomprímelo y registra lo que salga con «adjuntar»"}]
+    try:
+        lista = subprocess.run([tar, "-tvf", str(ruta)], capture_output=True, text=True, timeout=120)
+        if lista.returncode != 0:
+            raise ValueError(lista.stderr.strip()[:120])
+        total = 0
+        for linea in lista.stdout.splitlines():
+            campos = linea.split()
+            if len(campos) < 5 or not campos[4].isdigit():
+                raise ValueError("listado inesperado")
+            total += int(campos[4])
+        if total > MAX_BYTES_ZIP:
+            return [], [{"archivo": ruta.name, "motivo": "comprimido demasiado grande"}]
+        caja = Path(tempfile.mkdtemp(dir=destino))
+        # bsdtar por defecto rechaza rutas absolutas y «..»; -o no restaura dueños
+        r = subprocess.run([tar, "-xof", str(ruta), "-C", str(caja)], capture_output=True, text=True, timeout=300)
+        if r.returncode != 0:
+            raise ValueError(r.stderr.strip()[:120])
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        return [], [{"archivo": ruta.name, "motivo": f"{ruta.suffix.lower()} ilegible ({e or type(e).__name__})"}]
+    sacados, plana = [], Path(tempfile.mkdtemp(dir=destino))
+    for i, f in enumerate(sorted(p for p in caja.rglob("*") if p.is_file() and not p.is_symlink())):
+        if f.name.startswith(".") or "__MACOSX" in f.parts:
+            continue
+        salida = plana / f"{i:03d}_{f.name}"                    # sin rutas, como en un zip
+        f.replace(salida)
+        sacados.append(salida)
+    return sacados, []
+
+
+def _abrir(ruta: Path, destino: Path, nivel: int = 0) -> tuple[list[tuple[Path, str]], list[dict]]:
+    """Saca el contenido de un comprimido; los comprimidos que vienen dentro (el zip de Mercado Público
+    suele traer .rar) se abren una vez más. Devuelve (ruta, nombre original) de cada archivo."""
+    sacados, omitidos = (_desde_zip if ruta.suffix.lower() == ".zip" else _desde_bsdtar)(ruta, destino)
+    salida = []
+    for s in sacados:
+        nombre = s.name.split("_", 1)[1]
+        ficha = docs.clasificar(nombre)
+        if nivel == 0 and Path(nombre).suffix.lower() in COMPRIMIDOS and not ficha.descartado and not ficha.partido:
+            dentro, om = _abrir(s, destino, nivel + 1)
+            salida += dentro
+            omitidos += om
+        else:
+            salida.append((s, nombre))
+    return salida, omitidos
+
+
 def _desde_zip(zip_ruta: Path, destino: Path) -> tuple[list[Path], list[dict]]:
     try:
         return _extraer_zip(zip_ruta, destino)
@@ -113,7 +208,7 @@ def _extraer_zip(zip_ruta: Path, destino: Path) -> tuple[list[Path], list[dict]]
             nombre = Path(info.filename).name                  # sin rutas: nada de ../
             if not nombre or nombre.startswith("."):
                 continue
-            salida = destino / f"{i:03d}_{nombre}"
+            salida = Path(tempfile.mkdtemp(dir=destino)) / f"{i:03d}_{nombre}"
             with z.open(info) as fuente, open(salida, "wb") as f:
                 shutil.copyfileobj(fuente, f)
             sacados.append(salida)
@@ -128,17 +223,34 @@ def importar(codigo: str, archivos: list[Path], dir_fotos: Path) -> dict:
     registrados, omitidos = [], []
     with tempfile.TemporaryDirectory() as tmp:
         pendientes = []
+        # el .zip que cierra un zip partido (Planos.z01 + Planos.zip) no se abre solo: va como una parte más
+        partidos = {f.grupo for f in map(docs.clasificar, (Path(x).name for x in archivos)) if f.partido}
         for a in map(Path, archivos):
-            if a.suffix.lower() == ".zip":
-                sacados, om = _desde_zip(a, Path(tmp))
-                pendientes += [(s, s.name.split("_", 1)[1]) for s in sacados]
+            ficha = docs.clasificar(a.name)
+            if (a.suffix.lower() in COMPRIMIDOS and docs.plano(a.stem) not in partidos
+                    and not ficha.partido and not ficha.descartado):
+                sacados, om = _abrir(a, Path(tmp))
+                pendientes += sacados
                 omitidos += om
             else:
                 pendientes.append((a, a.name))
-        for ruta, nombre in pendientes:
-            tipo, ext = clasificar(nombre), Path(nombre).suffix.lower()
+        fichas = docs.unir_partidos([docs.clasificar(nombre) for _, nombre in pendientes])
+        for (ruta, nombre), ficha in zip(pendientes, fichas):
+            if ficha.descartado:
+                omitidos.append({"archivo": nombre, "tipo": ficha.categoria, "motivo": ficha.descartado})
+                continue
+            if ficha.partido:
+                omitidos.append({"archivo": nombre, "tipo": ficha.categoria, "motivo":
+                                 "parte de un comprimido partido en varios archivos: únelo con tu programa de "
+                                 "compresión y registra lo que salga con «adjuntar»"})
+                continue
+            tipo, ext = ficha.tipo_foto, Path(nombre).suffix.lower()
             if ext in (".xlsx", ".csv") and tipo != "itemizado":
                 tipo = "itemizado"          # una planilla de la licitación es el itemizado (A08-12)
+            if ext == ".doc" and not _admite(tipo, ext):
+                convertido = _convertir_doc(ruta, Path(tmp))
+                if convertido:
+                    ruta, ext = convertido, ".docx"
             if not _admite(tipo, ext):
                 motivo = (
                     ".xls antiguo no se puede leer directamente; guárdalo como .xlsx o .csv y "
@@ -151,7 +263,46 @@ def importar(codigo: str, archivos: list[Path], dir_fotos: Path) -> dict:
                 continue
             registrados.append(adjuntar(codigo, ruta, tipo, dir_fotos, nombre_original=nombre,
                                         origen="descarga_humana_captcha"))
-    return {"registrados": registrados, "omitidos": omitidos}
+    # las partes que llegaron en una tanda anterior ya están en la foto
+    import json
+    try:
+        previos = json.loads((Path(dir_fotos) / codigo.strip().upper() / "licitacion.json").read_text(encoding="utf-8"))
+        anteriores = [docs.clasificar(d.get("nombre_original") or d["archivo"]) for d in previos.get("documentos", [])]
+    except (OSError, ValueError, KeyError):
+        anteriores = []
+    vistos = {(f.grupo, f.parte) for f in fichas}
+    fichas = fichas + [f for f in anteriores if (f.grupo, f.parte) not in vistos]
+    avisos = [f"Falta {'la parte' if len(g['faltan']) == 1 else 'las partes'} "
+              f"{', '.join(map(str, g['faltan']))} de «{g['documento'].capitalize()}»: llegó "
+              f"{', '.join(map(str, g['tiene']))}. Bájala en otra tanda."
+              for g in docs.grupos_incompletos(fichas)]
+    # lo esencial (bases, EETT, itemizado) que ya está en la foto, contando esta tanda y las anteriores
+    esenciales = {f.categoria for f in fichas if f.prioridad == 1 and not f.descartado and not f.partido} - {"aclaraciones"}
+    faltan = [c["texto"].lower() for c in sorted(docs.reglas()["categorias"], key=lambda c: c["orden"])
+              if c["prioridad"] == 1 and c["id"] != "aclaraciones" and c["id"] not in esenciales]
+    if faltan:
+        avisos.append(f"Todavía no llega: {', '.join(faltan)}. Lo que se bajó no los trae: en el listado "
+                      "marca esos archivos (por su nombre) y descárgalos en otra tanda.")
+    return {"registrados": registrados, "omitidos": omitidos, "avisos": avisos}
+
+
+def guia_texto(dir_foto: Path) -> str:
+    """Qué bajar, en pocas líneas, para mostrarlo al abrir el listado (sale en el panel de «Traer las bases»)."""
+    import json
+    try:
+        foto = json.loads((Path(dir_foto) / "licitacion.json").read_text(encoding="utf-8"))
+        q = docs.que_bajar(foto, Path(dir_foto))
+    except (OSError, ValueError, KeyError):
+        return ""
+    lineas = ["Qué bajar, en este orden:"]
+    lineas += [f"  {i}. {c['documento']}: {c['suele_llamarse']}" for i, c in enumerate(q["bajar_primero"], 1)]
+    if q["nombrados_en_el_foro"]:
+        lineas.append(f"  El foro de esta licitación nombra: {', '.join(q['nombrados_en_el_foro'])}.")
+    if q["formatos_que_pide_la_oferta"]:
+        lineas.append(f"  La oferta pide estos formatos: {', '.join(q['formatos_que_pide_la_oferta'])}.")
+    lineas.append(f"  Si cabe: {', '.join(c['documento'].lower() for c in q['si_cabe'])}.")
+    lineas.append(f"  No bajes: {q['no_bajar'][0].lower()}{q['no_bajar'][1:]}")
+    return "\n".join(lineas)
 
 
 def abrir_listado(dir_foto: Path, abrir=webbrowser.open, guia: bool = False) -> str:

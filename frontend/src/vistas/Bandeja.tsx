@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { api, usePeticion, type Licitacion, type SemaforoM7, type Severidad } from '../api.ts'
+import { api, usePeticion, type DecisionSeguimiento, type Licitacion, type SemaforoM7, type Severidad } from '../api.ts'
+import { DECISIONES } from './PanelControl.tsx'
 import { casosIlustrativos } from '../datos/ilustrativos.ts'
 import { mercado, ofertasSegunMonto } from '../datos/mercado.ts'
 import { capitalizar, cierreRelativo, diasHasta, nombrePropio, fechaCorta, formatoFecha, montoCorto, regionCorta } from '../formato.ts'
@@ -174,6 +175,16 @@ function Oportunidades() {
   const { datos: reales } = usePeticion(api.casos)
   const [filtro, setFiltro] = useState<(typeof FILTROS)[number]['id']>('todas')
   const [region, setRegion] = useState('')
+  // decisión de seguimiento de cada licitación (la guarda el Panel de control o el copiloto con oportunidad_guardar)
+  // y las que el agente revisó aunque no haya encontrado hallazgos (revisión terminada en la memoria)
+  const [cartera, setCartera] = useState<Record<string, DecisionSeguimiento>>({})
+  const [revisadasSinHallazgos, setRevisadasSinHallazgos] = useState<Set<string>>(new Set())
+  useEffect(() => {
+    api.panel().then((p) => {
+      setCartera(Object.fromEntries(p.cartera.filter((f) => f.seguimiento).map((f) => [f.codigo, f.seguimiento!.decision])))
+      setRevisadasSinHallazgos(new Set(p.cartera.filter((f) => !f.hallazgos.total && f.revision?.estado === 'listo').map((f) => f.codigo)))
+    }).catch(() => {})
+  }, [])
 
   const realesOfertante: Oportunidad[] = (reales ?? [])
     // los casos de evals (C01) se revisan igual en la app de ofertante (A10-17)
@@ -214,7 +225,7 @@ function Oportunidades() {
   const pasaFiltro = (o: Oportunidad, id: string) => {
     if (id === 'semana') { const c = cierreRelativo(o.cierre); return c.urgente && !c.pasado }
     // Solo cuentan las revisiones reales del agente: los hallazgos de un ejemplo son de muestra.
-    if (id === 'revisadas') return !!o.revisada && !o.ficticia
+    if (id === 'revisadas') return (!!o.revisada && !o.ficticia) || revisadasSinHallazgos.has(o.codigo)
     return true
   }
   const enRegion = todas.filter((o) => !region || o.region === region)
@@ -310,6 +321,11 @@ function Oportunidades() {
                   <tr key={o.clave} className="fila" onClick={() => navegar(o.ruta)}>
                     <td>
                       <Link to={o.ruta} className="obra" onClick={(e) => e.stopPropagation()}>{capitalizar(o.nombre)}</Link>
+                      {cartera[o.codigo] && (
+                        <span className={`cartera-chip cartera-chip--${cartera[o.codigo]}`} title="Está en tu cartera (Panel de control)">
+                          {DECISIONES.find((d) => d.id === cartera[o.codigo])?.texto}
+                        </span>
+                      )}
                       <span className="obra__sub">
                         {nombrePropio(o.organismo)}{o.lugar && ` · ${o.lugar}`}
                         {o.ficticia && <span title="Datos ficticios para la demostración"> · ficticia</span>}
@@ -328,7 +344,8 @@ function Oportunidades() {
                         <span className="sevs">
                           {(['alta', 'media', 'baja'] as Severidad[]).filter((s) => o.revisada?.[s]).map((s) => <Sev key={s} s={s} texto={String(o.revisada?.[s])} />)}
                         </span>
-                      ) : <span className="tenue">Sin revisar</span>}
+                      ) : revisadasSinHallazgos.has(o.codigo) ? <span className="tenue">Sin hallazgos</span>
+                        : <span className="tenue">Sin revisar</span>}
                     </td>
                   </tr>
                 )
