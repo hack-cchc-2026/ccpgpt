@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { api, type HistoriaBIP } from '../api.ts'
-import { capitalizar, montoCorto } from '../formato.ts'
+import { capitalizar, fechaCorta, montoCorto } from '../formato.ts'
 import { escribirMemoria, leerMemoria, unaVez, useMemoria } from '../ui/memoria.ts'
 
 /**
@@ -85,6 +85,7 @@ export function HistoriaProyecto({ consulta, onCargada }: { consulta: string; on
           {res.fuente?.url ? <a href={res.fuente.url} target="_blank" rel="noreferrer">BIP oficial (CKAN)</a> : 'BIP'}
           {res.fuente?.corte && <>, corte {corteLegible(res.fuente.corte)}</>}
           {res.fuente?.actualizado_ahora && ' · recién traído'}
+          {res.guardada_en && <> · guardada el {fechaCorta(res.guardada_en)}</>}
         </span>
       </div>
       {(res.fuente?.avisos ?? []).map((a) => <p key={a} className="aviso aviso--caja">{a}</p>)}

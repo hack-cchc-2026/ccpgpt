@@ -6,6 +6,9 @@ Lee un JSON por stdin y escribe otro por stdout. No modifica los motores: solo l
     {"accion": "bip", "consulta": "nombre de la obra o código BIP"}
     {"accion": "semaforo", "items": [{codigo, monto, moneda, organismo}, ...]}
     {"accion": "evaluar", codigo, monto, moneda, organismo, publicacion, nombre, ...supuestos}
+
+Lo que produce (consultas, respuestas, riesgo, preguntas del foro, historia del BIP) queda en la memoria del
+agente (memoria.py → estado/memoria.sqlite).
 """
 from __future__ import annotations
 
@@ -14,6 +17,7 @@ import re
 import sys
 from datetime import date
 
+import memoria
 from agente.reglas.presupuesto import actualizar_presupuesto_global
 from agente.reglas.riesgo_hibrido import evaluar_desierta_m7, evaluar_riesgo_hibrido
 
@@ -76,13 +80,17 @@ def _evaluar(e: dict) -> dict:
         n_iteraciones=2000,
     )
     res.pop("mercado_vivo", None)
-    return {
+    salida = {
         "monto_publicado_clp": monto,
         "division": division,
         "rezago_meses": rezago,
         "presupuesto_al_presente": presente,
         **res,
     }
+    supuestos = {k: e.get(k) for k in ("monto", "oferta_pct", "costo_pct", "plazo_meses", "tipo_contrato", "reajuste",
+                                       "competidores", "margen_meta", "rezago_meses", "division")}
+    memoria.guardar_riesgo(e["codigo"], supuestos, salida)
+    return salida
 
 
 # Tipos de obra y palabras de infraestructura: un pedido sin código debe nombrar al menos una,
@@ -273,6 +281,19 @@ def _bip(e: dict) -> dict:
     except ImportError as err:
         raise ValueError(f"La herramienta del BIP no está instalada ({err}).") from err
 
+    # Memoria: si ya se consultó con el corte vigente, se devuelve guardada. Con un corte nuevo del CKAN, se
+    # vuelve a consultar (revisar_corte pregunta al CKAN a lo más una vez al día y nunca descarga).
+    if not e.get("forzar"):
+        try:
+            from bip.bip_tool import revisar_corte
+            corte = revisar_corte() or {}
+            vigente = corte.get("corte_publicado") or corte.get("corte_local")
+        except Exception:  # sin red o sin base: se consulta normalmente
+            vigente = None
+        guardada = memoria.historia_guardada(consulta, str(vigente)) if vigente else None
+        if guardada:
+            return guardada
+
     # rastrear trae del CKAN el último corte oficial si falta o si hay uno nuevo.
     try:
         r = rastrear(consulta, mercado_publico=bool(e.get("mercado_publico", True)))
@@ -305,6 +326,7 @@ def _bip(e: dict) -> dict:
     salida["errores_mercado_publico"] = mp.get("errores") or []
     salida["seia_declarado"] = (r.get("seia") or {}).get("declarado_en_bip")
     salida["linea_de_tiempo"] = r.get("linea_de_tiempo") or []
+    memoria.guardar_historia(consulta, salida)
     return salida
 
 
@@ -326,6 +348,11 @@ def _preguntas_foro(e: dict) -> dict:
     hallazgos = [h for h in (e.get("hallazgos") or []) if isinstance(h, dict) and h.get("id")][:20]
     if not hallazgos:
         raise ValueError("No hay hallazgos que convertir en preguntas.")
+    caso = str(e.get("caso") or "")
+    # Memoria: las preguntas ya redactadas para esta licitación no se le vuelven a pedir a la IA.
+    guardadas = memoria.preguntas_foro(caso) if caso else {}
+    if guardadas and not e.get("forzar") and all(str(h["id"]) in guardadas for h in hallazgos):
+        return {"preguntas": {str(h["id"]): guardadas[str(h["id"])] for h in hallazgos}, "cliente": None, "guardadas": True}
     datos = json.dumps(hallazgos, ensure_ascii=False)[:20000]
     try:
         texto = clientes_cli.preguntar(str(e.get("cliente") or ""), SISTEMA_FORO, f"Hallazgos (JSON):\n{datos}")
@@ -341,7 +368,38 @@ def _preguntas_foro(e: dict) -> dict:
                  if isinstance(x, dict) and str(x.get("id")) in validos and str(x.get("pregunta") or "").strip()}
     if not preguntas:
         raise ValueError("La IA no devolvió preguntas que se puedan usar.")
-    return {"preguntas": preguntas, "cliente": clientes_cli.CLIENTES.get(e.get("cliente"), {}).get("nombre")}
+    nombre = clientes_cli.CLIENTES.get(e.get("cliente"), {}).get("nombre")
+    if caso:
+        memoria.guardar_preguntas_foro(caso, preguntas, nombre or "ia")
+    return {"preguntas": preguntas, "cliente": nombre}
+
+
+def _responder(e: dict) -> dict:
+    """La IA de la empresa responde con los datos encontrados y con lo que el agente ya sabe de la licitación."""
+    import clientes_cli
+    pregunta = (e.get("pregunta") or "").strip()
+    if not pregunta:
+        raise ValueError("Falta la pregunta.")
+    cliente = str(e.get("cliente") or "")
+    contexto = str(e.get("contexto") or "")
+    nombre = clientes_cli.CLIENTES.get(cliente, {}).get("nombre")
+    if not e.get("forzar"):
+        guardada = memoria.respuesta_guardada(cliente, pregunta, contexto)
+        if guardada:
+            return {"respuesta": guardada["texto"], "cliente": nombre, "guardada_en": guardada["creada_en"]}
+    recuerdo = memoria.para_la_ia(e.get("codigo_mp"))
+    datos = contexto[:30000]
+    if recuerdo:
+        datos += ("\n\nLo que ya trabajó el agente en esta licitación (memoria; úsalo si sirve y di que es de una "
+                  "revisión anterior, con su fecha):\n" + json.dumps(recuerdo, ensure_ascii=False, default=str)[:12000])
+    try:
+        texto = clientes_cli.preguntar(cliente, SISTEMA_RESPUESTA,
+                                       f"Pregunta de la constructora:\n{pregunta}\n\nDatos encontrados (JSON):\n{datos}")
+    except clientes_cli.ErrorCliente as err:
+        raise ValueError(f"La IA no respondió: {err}") from err
+    texto = texto.strip()
+    memoria.guardar_respuesta(cliente, pregunta, contexto, texto, e.get("consulta_id"), e.get("codigo_mp"))
+    return {"respuesta": texto, "cliente": nombre, "con_memoria": bool(recuerdo)}
 
 
 def main() -> None:
@@ -350,16 +408,7 @@ def main() -> None:
         if e.get("accion") == "preparar_revision":
             out = _preparar_revision(str(e.get("codigo") or "").strip().upper())
         elif e.get("accion") == "responder":
-            import clientes_cli
-            pregunta = (e.get("pregunta") or "").strip()
-            if not pregunta:
-                raise ValueError("Falta la pregunta.")
-            try:
-                texto = clientes_cli.preguntar(str(e.get("cliente") or ""), SISTEMA_RESPUESTA,
-                                               f"Pregunta de la constructora:\n{pregunta}\n\nDatos encontrados (JSON):\n{str(e.get('contexto') or '')[:30000]}")
-            except clientes_cli.ErrorCliente as err:
-                raise ValueError(f"La IA no respondió: {err}") from err
-            out = {"respuesta": texto.strip(), "cliente": clientes_cli.CLIENTES.get(e.get("cliente"), {}).get("nombre")}
+            out = _responder(e)
         elif e.get("accion") == "preguntas_foro":
             out = _preguntas_foro(e)
         elif e.get("accion") == "clis":
@@ -367,6 +416,10 @@ def main() -> None:
             out = clientes_cli.listar()
         elif e.get("accion") == "enrutar":
             out = _enrutar(e)
+            if (out.get("plan") or {}).get("ruta") and not (out["plan"]["ruta"].get("necesita_aclaracion")):
+                out["consulta_id"] = memoria.guardar_consulta((e.get("prompt") or "").strip(),
+                                                              [str(a) for a in (e.get("aclaraciones") or [])], out,
+                                                              e.get("cliente"))
         elif e.get("accion") == "bip":
             out = _bip(e)
         elif e.get("accion") == "semaforo":

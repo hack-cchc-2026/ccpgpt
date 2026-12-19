@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { api, type CliIA, type DecisionRuta, type HistoriaBIP, type PreparacionRevision, type ResultadoRiesgo, type TrabajoRevision, type EntradaRiesgo, type PlanConsulta } from '../api.ts'
+import { api, type CliIA, type DecisionRuta, type HistoriaBIP, type PreparacionRevision, type ResultadoRiesgo, type TrabajoRevision, type EntradaRiesgo, type PlanConsulta, type MemoriaLicitacion } from '../api.ts'
 import { casosIlustrativos } from '../datos/ilustrativos.ts'
 import { mercado } from '../datos/mercado.ts'
 import { capitalizar, fechaCorta, montoCorto, nombrePropio } from '../formato.ts'
@@ -374,7 +374,7 @@ function Resultado({ plan, ruta, elegida, onElegir, pregunta, ia }: { plan: Plan
   return (
     <>
       {ia && !pideRevision && (listo || leerMemoria(`respuesta:${claveRespuesta}`) != null) && (
-        <Respuesta clave={claveRespuesta} ia={ia} pregunta={pregunta} contexto={contexto} />
+        <Respuesta clave={claveRespuesta} ia={ia} pregunta={pregunta} contexto={contexto} codigoMP={obra && !obra.ficticia ? obra.codigo : null} consultaId={plan.consulta_id} />
       )}
       {ia && !pideRevision && codigoRevision && (
         <div className="revision-oferta">
@@ -382,7 +382,7 @@ function Resultado({ plan, ruta, elegida, onElegir, pregunta, ia }: { plan: Plan
           <button className="btn btn--secondary btn--sm" onClick={() => setARevision(true)}>Revisar las bases</button>
         </div>
       )}
-      {pideRevision && codigoRevision && ia && <RevisionBases key={codigoRevision} codigo={codigoRevision} ia={ia} pedido={pregunta} />}
+      {pideRevision && codigoRevision && ia && <RevisionBases key={codigoRevision} codigo={codigoRevision} ia={ia} pedido={pregunta} consultaId={plan.consulta_id} />}
 
       <section className="tarjeta vidrio entendi">
         <div className="riesgo__cabeza">
@@ -662,15 +662,20 @@ function LoginIA({ cli, onListo, compacto }: { cli: CliIA; onListo: () => void; 
 }
 
 /** La IA de la empresa redacta la respuesta a la pregunta con los datos que encontró el agente. */
-function Respuesta({ clave, ia, pregunta, contexto }: { clave: string; ia: CliIA; pregunta: string; contexto: string }) {
-  // La respuesta queda en la memoria: si cambias de menú mientras se escribe, al volver sigue ahí.
+function Respuesta({ clave, ia, pregunta, contexto, codigoMP, consultaId }: { clave: string; ia: CliIA; pregunta: string; contexto: string; codigoMP: string | null; consultaId?: number }) {
+  // La respuesta queda en la memoria de la sesión (cambiar de menú no la borra) y en la memoria del agente
+  // (estado/memoria.sqlite): la misma pregunta con los mismos datos no se le vuelve a pedir a la IA.
   const [texto] = useMemoria<string | null>(`respuesta:${clave}`, null)
+  const [meta] = useMemoria<{ guardada_en?: string; con_memoria?: boolean } | null>(`respuesta-meta:${clave}`, null)
   const [error] = useMemoria<string | null>(`respuesta-error:${clave}`, null, { volatil: true })
-  useEffect(() => {
-    if (texto != null) return
-    unaVez(`respuesta:${clave}`, () => api.responderIA(ia.id, pregunta, contexto))
-      .then((r) => escribirMemoria(`respuesta:${clave}`, r.respuesta))
+  const pedir = useCallback((forzar: boolean) => {
+    if (forzar) { escribirMemoria(`respuesta:${clave}`, null); escribirMemoria(`respuesta-error:${clave}`, null) }
+    unaVez(`respuesta:${clave}:${forzar}`, () => api.responderIA(ia.id, pregunta, contexto, { codigo_mp: codigoMP, consulta_id: consultaId, forzar }))
+      .then((r) => { escribirMemoria(`respuesta-meta:${clave}`, { guardada_en: r.guardada_en, con_memoria: r.con_memoria }); escribirMemoria(`respuesta:${clave}`, r.respuesta) })
       .catch((e: Error) => escribirMemoria(`respuesta-error:${clave}`, e.message))
+  }, [clave, ia.id, pregunta, contexto, codigoMP, consultaId])
+  useEffect(() => {
+    if (texto == null) pedir(false)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clave])
   return (
@@ -683,6 +688,13 @@ function Respuesta({ clave, ia, pregunta, contexto }: { clave: string; ia: CliIA
         : texto == null ? <p className="tenue">{ia.nombre} está escribiendo la respuesta con lo que encontró el agente…</p>
         : texto.split(/\n{2,}/).map((p, i) => <p key={i} className="texto respuesta-ia__p">{p}</p>)}
       {texto && <p className="nota">Redactada solo con los datos de abajo, con los supuestos por defecto del análisis de riesgo. La decisión de postular es de tu empresa.</p>}
+      {texto && meta?.con_memoria && <p className="nota">Tuvo en cuenta lo que el agente ya había trabajado en esta licitación (revisiones, decisiones y riesgo).</p>}
+      {texto && meta?.guardada_en && (
+        <p className="nota">
+          Respuesta guardada del {fechaCorta(meta.guardada_en, true)}: la misma pregunta con los mismos datos.{' '}
+          <button type="button" className="enlace" onClick={() => pedir(true)}>Volver a preguntarle a {ia.nombre}</button>
+        </p>
+      )}
     </section>
   )
 }
@@ -695,12 +707,22 @@ const PASO_REVISION: Record<string, string> = {
 }
 
 /** Revisión de bases: ficha → la persona trae las bases (CAPTCHA) → la IA de la empresa revisa con el conector. */
-function RevisionBases({ codigo, ia, pedido }: { codigo: string; ia: CliIA; pedido: string }) {
+function RevisionBases({ codigo, ia, pedido, consultaId }: { codigo: string; ia: CliIA; pedido: string; consultaId?: number }) {
   const [prep, setPrep] = useMemoria<PreparacionRevision | null>(`revision:${codigo}:prep`, null)
   const [error, setError] = useMemoria<string | null>(`revision:${codigo}:error`, null, { volatil: true })
   const [anexos, setAnexos] = useMemoria<TrabajoRevision | null>(`revision:${codigo}:anexos`, null)
   const [revId, setRevId] = useMemoria<string | null>(`revision:${codigo}:id`, null)
   const [rev, setRev] = useMemoria<TrabajoRevision | null>(`revision:${codigo}:estado`, null)
+  // Memoria del agente: si esta licitación ya se revisó antes, se muestra esa revisión en vez de empezar de cero.
+  const [anterior, setAnterior] = useState<MemoriaLicitacion['revisiones'][number] | null>(null)
+  useEffect(() => {
+    if (revId) return
+    let vigente = true
+    api.memoriaLicitacion(codigo)
+      .then((m) => { if (vigente) setAnterior(m.revisiones.find((r) => r.estado === 'listo') ?? null) })
+      .catch(() => {})
+    return () => { vigente = false }
+  }, [codigo, revId])
 
   const preparar = useCallback(() => {
     unaVez(`revision:${codigo}:prep`, () => api.prepararRevision(codigo)).then((p) => { setPrep(p); setError(null) }).catch((e: Error) => setError(e.message))
@@ -735,7 +757,8 @@ function RevisionBases({ codigo, ia, pedido }: { codigo: string; ia: CliIA; pedi
 
   async function revisar() {
     setRev(null)
-    try { const r = await api.lanzarRevision(ia.id, codigo, pedido, conBases); setRevId(r.id) }
+    setAnterior(null)
+    try { const r = await api.lanzarRevision(ia.id, codigo, pedido, conBases, consultaId); setRevId(r.id) }
     catch (e) { setError((e as Error).message) }
   }
 
@@ -774,9 +797,23 @@ function RevisionBases({ codigo, ia, pedido }: { codigo: string; ia: CliIA; pedi
             </>
           )}
         </li>
-        <li className={rev?.estado === 'listo' ? 'hecho' : revId ? 'actual' : ''}>
+        <li className={rev?.estado === 'listo' || (!revId && anterior) ? 'hecho' : revId ? 'actual' : ''}>
           <b>Revisión del agente</b>
-          {!revId ? (
+          {!revId && anterior ? (
+            <>
+              <span className="nota">
+                Ya la revisó {anterior.ia_cliente === 'codex' ? 'ChatGPT' : 'Claude'} el {fechaCorta(anterior.iniciada_en, true)}
+                {anterior.con_bases ? ' con las bases' : ' solo con la ficha'}
+                {anterior.hallazgos.length > 0 && ` · ${anterior.hallazgos.length} hallazgo${anterior.hallazgos.length === 1 ? '' : 's'}`}.
+                {' '}Quedó guardada en la memoria del agente.
+              </span>
+              <span className="output__acciones">
+                <button type="button" className="btn btn--secondary btn--sm" onClick={revisar} disabled={esperandoAnexos}>
+                  {conBases && !anterior.con_bases ? `Revisar ahora con las bases` : `Revisar de nuevo con ${ia.nombre}`}
+                </button>
+              </span>
+            </>
+          ) : !revId ? (
             <>
               <span className="nota">
                 {conBases
@@ -806,6 +843,14 @@ function RevisionBases({ codigo, ia, pedido }: { codigo: string; ia: CliIA; pedi
         <div className="aviso--caja">
           <p>La revisión no terminó bien. {rev.lineas.at(-1)}</p>
           <button type="button" className="btn btn--secondary btn--sm" onClick={revisar}>Reintentar</button>
+        </div>
+      )}
+      {!revId && anterior?.resumen && (
+        <div className="revision__resumen">
+          {anterior.resumen.split(/\n{2,}/).map((p, i) => <p key={i} className="texto respuesta-ia__p">{p}</p>)}
+          <div className="output__acciones">
+            <Link to={`/caso/${codigo}`} className="btn btn--primary btn--sm">{anterior.hallazgos.length ? 'Ver hallazgos y aprobarlos' : 'Abrir la licitación'}</Link>
+          </div>
         </div>
       )}
       {rev?.estado === 'listo' && rev.resumen && (

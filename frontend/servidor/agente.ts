@@ -456,8 +456,11 @@ export function crearPuente(opciones: Opciones) {
     ].filter(Boolean).join('\n')
   }
 
-  function lanzarRevision(cliente: string, codigo: string, pedido: string, conBases: boolean): string {
+  function lanzarRevision(cliente: string, codigo: string, pedido: string, conBases: boolean, consultaId: number | null): string {
     const id = `rev-${Date.now()}`
+    // Memoria del agente: la revisión queda guardada desde que parte, con sus pasos, resumen y hallazgos.
+    correrMemoria({ op: 'iniciar_revision', revision_id: id, codigo_mp: codigo, ia_cliente: cliente, pedido, con_bases: conBases, consulta_id: consultaId })
+      .catch((e) => console.warn('[memoria] no se guardó el inicio de la revisión:', e))
     const prompt = promptRevision(codigo, pedido, conBases)
     const servidor = { command: opciones.python, args: ['-m', 'conector'], env: { PYTHONPATH: opciones.raiz } }
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ccpgpt-revision-'))
@@ -510,11 +513,37 @@ export function crearPuente(opciones: Opciones) {
       fs.rmSync(tmp, { recursive: true, force: true })
       tr.resumen = ultimoTexto.trim() || null
       tr.estado = c === 0 && tr.resumen ? 'listo' : 'error'
+      correrMemoria({
+        op: 'terminar_revision', revision_id: id, estado: tr.estado, resumen: tr.resumen,
+        error: tr.estado === 'error' ? (tr.lineas.at(-1) ?? 'La revisión no terminó bien.') : null,
+        segundos: Math.round((Date.now() - tr.inicio) / 1000), pasos: tr.pasos,
+      }).catch((e) => console.warn('[memoria] no se guardó el cierre de la revisión:', e))
     })
     return id
   }
 
   const vistaTrabajo = (tr: Trabajo) => ({ estado: tr.estado, lineas: tr.lineas.slice(-12), pasos: tr.pasos, resumen: tr.resumen, segundos: Math.round((Date.now() - tr.inicio) / 1000) })
+
+  /** Memoria del agente (memoria.py → estado/memoria.sqlite): lee y guarda lo que produce el panel. */
+  function correrMemoria(entrada: Record<string, unknown>): Promise<any> {
+    return new Promise((resolver, rechazar) => {
+      const p = spawn(opciones.python, [path.join(import.meta.dirname, 'memoria.py')], { cwd: opciones.raiz })
+      let out = ''
+      let err = ''
+      const reloj = setTimeout(() => p.kill(), 20_000)
+      p.stdout.on('data', (d) => (out += d))
+      p.stderr.on('data', (d) => (err += d))
+      p.on('error', rechazar)
+      p.on('close', (codigo) => {
+        clearTimeout(reloj)
+        if (codigo !== 0) return rechazar(new Error(err.trim().split('\n').at(-1) || `memoria terminó con ${codigo}`))
+        try { resolver(JSON.parse(out)) } catch (e) { rechazar(e) }
+      })
+      p.stdin.end(JSON.stringify(entrada))
+    })
+  }
+  // Al arrancar, una revisión que quedó «corriendo» ya no tiene proceso: queda como error.
+  correrMemoria({ op: 'cerrar_huerfanas' }).catch(() => {})
 
   function correrRiesgo(entrada: unknown, limiteMs = 30_000): Promise<unknown> {
     return new Promise((resolver, rechazar) => {
@@ -596,16 +625,16 @@ export function crearPuente(opciones: Opciones) {
 
       // POST /api/ia/responder {cliente, pregunta, contexto}: la IA de la empresa redacta la respuesta
       if (req.method === 'POST' && partes[1] === 'ia' && partes[2] === 'responder') {
-        const { cliente, pregunta, contexto } = await leerCuerpo(req)
-        const r = await correrRiesgo({ accion: 'responder', cliente, pregunta, contexto }, 120_000)
+        const { cliente, pregunta, contexto, codigo_mp, consulta_id, forzar } = await leerCuerpo(req)
+        const r = await correrRiesgo({ accion: 'responder', cliente, pregunta, contexto, codigo_mp, consulta_id, forzar }, 120_000)
         const conError = r && typeof r === 'object' && 'error' in r
         return json(res, conError ? 422 : 200, r)
       }
 
       // POST /api/ia/foro {cliente, hallazgos:[{id,doc,pagina,cita,explicacion}]}: preguntas formales para el foro
       if (req.method === 'POST' && partes[1] === 'ia' && partes[2] === 'foro') {
-        const { cliente, hallazgos } = await leerCuerpo(req)
-        const r = await correrRiesgo({ accion: 'preguntas_foro', cliente, hallazgos }, 120_000)
+        const { cliente, hallazgos, caso, forzar } = await leerCuerpo(req)
+        const r = await correrRiesgo({ accion: 'preguntas_foro', cliente, hallazgos, caso, forzar }, 120_000)
         const conError = r && typeof r === 'object' && 'error' in r
         return json(res, conError ? 422 : 200, r)
       }
@@ -631,16 +660,42 @@ export function crearPuente(opciones: Opciones) {
       }
       // POST /api/revision {cliente, codigo, pedido, con_bases}: lanza la revisión del agente
       if (req.method === 'POST' && partes[1] === 'revision' && partes.length === 2) {
-        const { cliente, codigo, pedido, con_bases } = await leerCuerpo(req)
+        const { cliente, codigo, pedido, con_bases, consulta_id } = await leerCuerpo(req)
         const c = String(codigo ?? '').toUpperCase()
         if (!/^[0-9A-Z-]{5,30}$/.test(c)) return json(res, 400, { error: 'Código inválido.' })
         if (!['claude-code', 'codex'].includes(String(cliente))) return json(res, 400, { error: 'Elige Claude o ChatGPT (Codex).' })
-        return json(res, 200, { id: lanzarRevision(String(cliente), c, String(pedido ?? ''), !!con_bases) })
+        return json(res, 200, { id: lanzarRevision(String(cliente), c, String(pedido ?? ''), !!con_bases, typeof consulta_id === 'number' ? consulta_id : null) })
       }
       // GET /api/revision/:id
       if (req.method === 'GET' && partes[1] === 'revision' && partes.length === 3) {
         const tr = revisiones.get(partes[2])
-        return json(res, tr ? 200 : 404, tr ? vistaTrabajo(tr) : { error: 'No encontré esa revisión.' })
+        if (tr) return json(res, 200, vistaTrabajo(tr))
+        // El panel se reinició: lo que quedó de la revisión está en la memoria del agente.
+        const m = await correrMemoria({ op: 'ver_revision', revision_id: partes[2] })
+        if (m.error) return json(res, 404, m)
+        return json(res, 200, { estado: m.estado, lineas: m.error ? [m.error] : [], pasos: m.pasos, resumen: m.resumen, segundos: m.segundos ?? 0 })
+      }
+
+      // GET /api/memoria/licitacion/:codigo: lo que el agente ya trabajó en esa licitación
+      if (req.method === 'GET' && partes[1] === 'memoria' && partes[2] === 'licitacion' && partes.length === 4) {
+        const c = decodeURIComponent(partes[3]).toUpperCase()
+        if (!/^[0-9A-Z-]{1,40}$/.test(c)) return json(res, 400, { error: 'Código inválido.' })
+        return json(res, 200, await correrMemoria({ op: 'licitacion', codigo_mp: c }))
+      }
+      // POST /api/memoria/decisiones/importar {decisiones}: las que estaban en el navegador, una vez
+      if (req.method === 'POST' && partes[1] === 'memoria' && partes[2] === 'decisiones' && partes[3] === 'importar') {
+        const { decisiones } = await leerCuerpo(req)
+        return json(res, 200, await correrMemoria({ op: 'importar_decisiones', decisiones }))
+      }
+      // GET|PUT /api/memoria/decisiones/:caso  (PUT {hallazgo_id, decision | null})
+      if (partes[1] === 'memoria' && partes[2] === 'decisiones' && partes.length === 4 && (req.method === 'GET' || req.method === 'PUT')) {
+        const caso = decodeURIComponent(partes[3])
+        if (!/^[0-9A-Za-z-]{1,40}$/.test(caso)) return json(res, 400, { error: 'Caso inválido.' })
+        if (req.method === 'GET') return json(res, 200, await correrMemoria({ op: 'decisiones', codigo_mp: caso }))
+        const { hallazgo_id, decision } = await leerCuerpo(req)
+        if (!esTexto(hallazgo_id) || !hallazgo_id) return json(res, 400, { error: 'Falta el hallazgo.' })
+        const r = await correrMemoria({ op: 'decidir', codigo_mp: caso, hallazgo_id, decision: decision ?? null })
+        return json(res, r.error ? 422 : 200, r)
       }
 
       // GET /api/ia/clis: apps de IA con línea de comandos y sesión iniciada (sin clave de API)
@@ -650,9 +705,9 @@ export function crearPuente(opciones: Opciones) {
 
       // POST /api/bip {consulta}: vida del proyecto (BIP + Mercado Público + SEIA)
       if (req.method === 'POST' && partes[1] === 'bip' && partes.length === 2) {
-        const { consulta } = await leerCuerpo(req)
+        const { consulta, forzar } = await leerCuerpo(req)
         // la primera vez, o cuando el CKAN publica un corte nuevo (~330 MB), la tool lo baja e indexa: puede tardar minutos
-        const r = await correrRiesgo({ accion: 'bip', consulta }, 15 * 60_000)
+        const r = await correrRiesgo({ accion: 'bip', consulta, forzar }, 15 * 60_000)
         const conError = r && typeof r === 'object' && 'error' in r
         return json(res, conError ? 422 : 200, r)
       }

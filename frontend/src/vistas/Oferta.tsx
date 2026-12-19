@@ -47,7 +47,7 @@ export function Oferta() {
     escribirMemoria(`${claveForo}:error`, null)
     unaVez(claveForo, () => api.preguntasForo(ia.id, base.map((h) => ({
       id: h.hallazgo_id, doc: h.doc_id, pagina: h.pagina, cita: h.cita_textual, explicacion: de(h.hallazgo_id)?.texto_editado ?? h.explicacion,
-    }))))
+    })), caso))
       .then((r) => escribirMemoria(claveForo, r.preguntas))
       .catch((e: Error) => escribirMemoria(`${claveForo}:error`, e.message))
     // eslint-disable-next-line react-hooks/exhaustive-deps

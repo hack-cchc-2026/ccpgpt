@@ -1,0 +1,412 @@
+"""Memoria del agente: lo que el panel produce y que antes se perdía (docs/mer-memoria-agente.drawio).
+
+Base propia del panel en estado/memoria.sqlite (git la ignora). No toca estado/conector.sqlite, que es del
+conector: solo lo lee para saber qué hallazgos registró cada revisión. Se une a él por el código de Mercado
+Público (= caso_id del conector) y por hallazgo_id.
+
+Se usa como módulo desde puente_motor.py y como programa desde el servidor del panel:
+
+    echo '{"op": "licitacion", "codigo_mp": "1048-93-LR26"}' | python memoria.py
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import sqlite3
+import sys
+import unicodedata
+from contextlib import closing
+from datetime import datetime
+from pathlib import Path
+
+RAIZ = Path(__file__).resolve().parents[2]
+CONECTOR = RAIZ / "estado" / "conector.sqlite"
+
+ESQUEMA = """
+CREATE TABLE IF NOT EXISTS consulta (
+  consulta_id      INTEGER PRIMARY KEY AUTOINCREMENT,
+  pedido           TEXT NOT NULL,
+  aclaraciones_json TEXT NOT NULL DEFAULT '[]',
+  condicion        TEXT,
+  intencion        TEXT,
+  interpretado_por TEXT,
+  ia_cliente       TEXT,
+  codigo_mp        TEXT,
+  codigo_bip       TEXT,
+  creada_en        TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS respuesta (
+  respuesta_id    INTEGER PRIMARY KEY AUTOINCREMENT,
+  consulta_id     INTEGER REFERENCES consulta(consulta_id),
+  ia_cliente      TEXT NOT NULL,
+  pregunta        TEXT NOT NULL,
+  codigo_mp       TEXT,
+  texto           TEXT NOT NULL,
+  contexto_sha256 TEXT NOT NULL,
+  creada_en       TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS respuesta_clave ON respuesta(ia_cliente, contexto_sha256);
+CREATE TABLE IF NOT EXISTS revision (
+  revision_id TEXT PRIMARY KEY,
+  codigo_mp   TEXT NOT NULL,
+  consulta_id INTEGER REFERENCES consulta(consulta_id),
+  ia_cliente  TEXT NOT NULL,
+  pedido      TEXT,
+  con_bases   INTEGER NOT NULL DEFAULT 0,
+  estado      TEXT NOT NULL CHECK (estado IN ('corriendo', 'listo', 'error')),
+  resumen     TEXT,
+  error       TEXT,
+  iniciada_en TEXT NOT NULL,
+  segundos    INTEGER,
+  -- hallazgos que el caso ya tenía al partir: no son de esta revisión
+  hallazgos_previos_json TEXT NOT NULL DEFAULT '[]'
+);
+CREATE INDEX IF NOT EXISTS revision_codigo ON revision(codigo_mp, iniciada_en);
+CREATE TABLE IF NOT EXISTS paso_revision (
+  revision_id TEXT NOT NULL REFERENCES revision(revision_id) ON DELETE CASCADE,
+  orden       INTEGER NOT NULL,
+  herramienta TEXT NOT NULL,
+  detalle     TEXT,
+  PRIMARY KEY (revision_id, orden)
+);
+-- Qué revisión registró cada hallazgo del conector (la tabla hallazgos es del conector y no se altera).
+CREATE TABLE IF NOT EXISTS revision_hallazgo (
+  codigo_mp   TEXT NOT NULL,
+  hallazgo_id TEXT NOT NULL,
+  revision_id TEXT NOT NULL REFERENCES revision(revision_id) ON DELETE CASCADE,
+  PRIMARY KEY (codigo_mp, hallazgo_id)
+);
+CREATE TABLE IF NOT EXISTS empresa (
+  empresa_id      INTEGER PRIMARY KEY AUTOINCREMENT,
+  nombre          TEXT NOT NULL,
+  experiencia_json TEXT,
+  registros_json  TEXT,
+  capital_clp     INTEGER,
+  actualizada_en  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS analisis_riesgo (
+  analisis_id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  codigo_mp            TEXT NOT NULL,
+  empresa_id           INTEGER REFERENCES empresa(empresa_id),
+  supuestos_sha256     TEXT NOT NULL,
+  supuestos_json       TEXT NOT NULL,
+  semaforo             TEXT,
+  prob_desierta        REAL,
+  margen_esperado_pct  REAL,
+  margen_p10_pct       REAL,
+  margen_p90_pct       REAL,
+  prob_perdida_pct     REAL,
+  precio_recomendado_clp INTEGER,
+  resultado_json       TEXT NOT NULL,
+  creado_en            TEXT NOT NULL,
+  UNIQUE (codigo_mp, supuestos_sha256)
+);
+CREATE TABLE IF NOT EXISTS decision (
+  codigo_mp    TEXT NOT NULL,
+  hallazgo_id  TEXT NOT NULL,
+  tipo         TEXT NOT NULL CHECK (tipo IN ('aprobado', 'editado', 'descartado')),
+  texto_editado TEXT,
+  motivo       TEXT,
+  rol          TEXT,
+  decidida_en  TEXT NOT NULL,
+  PRIMARY KEY (codigo_mp, hallazgo_id)
+);
+CREATE TABLE IF NOT EXISTS pregunta_foro (
+  codigo_mp     TEXT NOT NULL,
+  hallazgo_id   TEXT NOT NULL,
+  texto         TEXT NOT NULL,
+  redactada_por TEXT NOT NULL,
+  creada_en     TEXT NOT NULL,
+  PRIMARY KEY (codigo_mp, hallazgo_id)
+);
+-- Historia del proyecto: el resultado vale para un corte del BIP; con un corte nuevo se vuelve a consultar.
+CREATE TABLE IF NOT EXISTS proyecto_bip (
+  consulta_norm TEXT NOT NULL,
+  corte         TEXT NOT NULL,
+  codigo_bip    TEXT,
+  nombre        TEXT,
+  region        TEXT,
+  etapa_actual  TEXT,
+  fuente_url    TEXT,
+  avisos_json   TEXT NOT NULL DEFAULT '[]',
+  historia_json TEXT NOT NULL,
+  consultado_en TEXT NOT NULL,
+  PRIMARY KEY (consulta_norm, corte)
+);
+"""
+
+
+def ruta_base() -> Path:
+    return Path(os.environ.get("CCPGPT_MEMORIA") or RAIZ / "estado" / "memoria.sqlite")
+
+
+def conectar() -> sqlite3.Connection:
+    ruta = ruta_base()
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    c = sqlite3.connect(ruta, timeout=10)
+    c.row_factory = sqlite3.Row
+    c.execute("PRAGMA foreign_keys = ON")
+    c.execute("PRAGMA journal_mode = WAL")
+    c.executescript(ESQUEMA)
+    return c
+
+
+def ahora() -> str:
+    return datetime.now().isoformat(timespec="seconds")
+
+
+def sha(texto: str) -> str:
+    return hashlib.sha256(texto.encode()).hexdigest()
+
+
+def normalizar(s: str) -> str:
+    s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode().lower()
+    return " ".join(s.split())
+
+
+def _codigo(c: str | None) -> str | None:
+    c = (c or "").strip().upper()
+    return c or None
+
+
+# ------------------------------------------------------------------ consultas y respuestas
+def guardar_consulta(pedido: str, aclaraciones: list[str], plan: dict, ia_cliente: str | None) -> int:
+    ruta = (plan.get("plan") or {}).get("ruta") or {}
+    with closing(conectar()) as c, c:
+        cur = c.execute(
+            "INSERT INTO consulta (pedido, aclaraciones_json, condicion, intencion, interpretado_por, ia_cliente,"
+            " codigo_mp, codigo_bip, creada_en) VALUES (?,?,?,?,?,?,?,?,?)",
+            (pedido, json.dumps(aclaraciones, ensure_ascii=False), ruta.get("condicion"), plan.get("intencion"),
+             plan.get("interpretado_por"), ia_cliente, _codigo(ruta.get("codigo_mp")), ruta.get("codigo_bip"), ahora()))
+        return int(cur.lastrowid)
+
+
+def respuesta_guardada(ia_cliente: str, pregunta: str, contexto: str) -> dict | None:
+    with closing(conectar()) as c:
+        r = c.execute("SELECT texto, creada_en FROM respuesta WHERE ia_cliente = ? AND contexto_sha256 = ?"
+                      " ORDER BY respuesta_id DESC LIMIT 1", (ia_cliente, sha(pregunta + "\n" + contexto))).fetchone()
+    return dict(r) if r else None
+
+
+def guardar_respuesta(ia_cliente: str, pregunta: str, contexto: str, texto: str,
+                      consulta_id: int | None = None, codigo_mp: str | None = None) -> None:
+    with closing(conectar()) as c, c:
+        if consulta_id and not c.execute("SELECT 1 FROM consulta WHERE consulta_id = ?", (consulta_id,)).fetchone():
+            consulta_id = None
+        c.execute("INSERT INTO respuesta (consulta_id, ia_cliente, pregunta, codigo_mp, texto, contexto_sha256, creada_en)"
+                  " VALUES (?,?,?,?,?,?,?)",
+                  (consulta_id, ia_cliente, pregunta, _codigo(codigo_mp), texto, sha(pregunta + "\n" + contexto), ahora()))
+
+
+# ------------------------------------------------------------------ revisiones de bases
+def iniciar_revision(revision_id: str, codigo_mp: str, ia_cliente: str, pedido: str, con_bases: bool,
+                     consulta_id: int | None = None) -> None:
+    with closing(conectar()) as c, c:
+        if consulta_id and not c.execute("SELECT 1 FROM consulta WHERE consulta_id = ?", (consulta_id,)).fetchone():
+            consulta_id = None
+        previos = _hallazgos_del_conector(_codigo(codigo_mp) or "")
+        c.execute("INSERT OR REPLACE INTO revision (revision_id, codigo_mp, consulta_id, ia_cliente, pedido, con_bases,"
+                  " estado, iniciada_en, hallazgos_previos_json) VALUES (?,?,?,?,?,?, 'corriendo', ?, ?)",
+                  (revision_id, _codigo(codigo_mp), consulta_id, ia_cliente, pedido, int(con_bases), ahora(), json.dumps(previos)))
+
+
+def _hallazgos_del_conector(codigo_mp: str) -> list[str]:
+    if not CONECTOR.exists():
+        return []
+    with closing(sqlite3.connect(f"file:{CONECTOR}?mode=ro", uri=True, timeout=10)) as c:
+        return [r[0] for r in c.execute("SELECT hallazgo_id FROM hallazgos WHERE caso_id = ?", (codigo_mp,))]
+
+
+def terminar_revision(revision_id: str, estado: str, resumen: str | None, error: str | None, segundos: int,
+                      pasos: list[dict]) -> dict:
+    """Cierra la revisión, guarda sus pasos y le atribuye los hallazgos nuevos del conector."""
+    with closing(conectar()) as c, c:
+        fila = c.execute("SELECT codigo_mp, hallazgos_previos_json FROM revision WHERE revision_id = ?", (revision_id,)).fetchone()
+        if not fila:
+            raise ValueError(f"No existe la revisión {revision_id}.")
+        codigo = fila["codigo_mp"]
+        c.execute("UPDATE revision SET estado = ?, resumen = ?, error = ?, segundos = ? WHERE revision_id = ?",
+                  (estado, resumen, error, segundos, revision_id))
+        c.execute("DELETE FROM paso_revision WHERE revision_id = ?", (revision_id,))
+        c.executemany("INSERT INTO paso_revision (revision_id, orden, herramienta, detalle) VALUES (?,?,?,?)",
+                      [(revision_id, i, str(p.get("herramienta") or ""), None if p.get("detalle") is None else str(p["detalle"])[:200])
+                       for i, p in enumerate(pasos or [])])
+        # Son de esta revisión los hallazgos que aparecieron mientras corría (y que ninguna otra se atribuyó).
+        previos = set(json.loads(fila["hallazgos_previos_json"] or "[]"))
+        nuevos = 0
+        for h in [x for x in _hallazgos_del_conector(codigo) if x not in previos]:
+            nuevos += c.execute("INSERT OR IGNORE INTO revision_hallazgo (codigo_mp, hallazgo_id, revision_id) VALUES (?,?,?)",
+                                (codigo, h, revision_id)).rowcount
+    return {"revision_id": revision_id, "hallazgos_nuevos": nuevos}
+
+
+def _vista_revision(c: sqlite3.Connection, r: sqlite3.Row) -> dict:
+    pasos = [dict(p) for p in c.execute("SELECT herramienta, detalle FROM paso_revision WHERE revision_id = ? ORDER BY orden",
+                                        (r["revision_id"],))]
+    hallazgos = [x[0] for x in c.execute("SELECT hallazgo_id FROM revision_hallazgo WHERE revision_id = ? ORDER BY hallazgo_id",
+                                         (r["revision_id"],))]
+    vista = {**dict(r), "con_bases": bool(r["con_bases"]), "pasos": pasos, "hallazgos": hallazgos}
+    vista.pop("hallazgos_previos_json", None)
+    return vista
+
+
+def ver_revision(revision_id: str) -> dict | None:
+    with closing(conectar()) as c:
+        r = c.execute("SELECT * FROM revision WHERE revision_id = ?", (revision_id,)).fetchone()
+        return _vista_revision(c, r) if r else None
+
+
+def cerrar_huerfanas() -> int:
+    """Al arrancar el panel, una revisión que quedó «corriendo» ya no tiene proceso: se marca como error."""
+    with closing(conectar()) as c, c:
+        return c.execute("UPDATE revision SET estado = 'error', error = 'El panel se reinició mientras corría.'"
+                         " WHERE estado = 'corriendo'").rowcount
+
+
+# ------------------------------------------------------------------ riesgo, decisiones y foro
+def guardar_riesgo(codigo_mp: str, supuestos: dict, resultado: dict) -> None:
+    sup = json.dumps(supuestos, ensure_ascii=False, sort_keys=True)
+    mc = resultado.get("monte_carlo_oferta") or {}
+    rec = (resultado.get("recomendaciones_precio") or {}).get("optimo_valor_esperado") or {}
+    with closing(conectar()) as c, c:
+        c.execute(
+            "INSERT OR REPLACE INTO analisis_riesgo (codigo_mp, supuestos_sha256, supuestos_json, semaforo, prob_desierta,"
+            " margen_esperado_pct, margen_p10_pct, margen_p90_pct, prob_perdida_pct, precio_recomendado_clp, resultado_json, creado_en)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            (_codigo(codigo_mp), sha(sup), sup, resultado.get("semaforo_integrado"),
+             (resultado.get("desierta_m7") or {}).get("probabilidad"), mc.get("margen_esperado_pct"),
+             mc.get("margen_p10_pct"), mc.get("margen_p90_pct"), mc.get("prob_perdida_pct"),
+             rec.get("oferta_clp"), json.dumps(resultado, ensure_ascii=False, default=str), ahora()))
+
+
+def decisiones(codigo_mp: str) -> dict:
+    with closing(conectar()) as c:
+        return {r["hallazgo_id"]: {"tipo": r["tipo"], "texto_editado": r["texto_editado"], "motivo": r["motivo"],
+                                   "rol": r["rol"], "fecha": r["decidida_en"]}
+                for r in c.execute("SELECT * FROM decision WHERE codigo_mp = ?", (_codigo(codigo_mp),))}
+
+
+def decidir(codigo_mp: str, hallazgo_id: str, d: dict | None) -> None:
+    with closing(conectar()) as c, c:
+        if d is None:
+            c.execute("DELETE FROM decision WHERE codigo_mp = ? AND hallazgo_id = ?", (_codigo(codigo_mp), hallazgo_id))
+            return
+        if d.get("tipo") not in ("aprobado", "editado", "descartado"):
+            raise ValueError("La decisión debe ser aprobado, editado o descartado.")
+        c.execute("INSERT OR REPLACE INTO decision VALUES (?,?,?,?,?,?,?)",
+                  (_codigo(codigo_mp), hallazgo_id, d["tipo"], d.get("texto_editado"), d.get("motivo"), d.get("rol"),
+                   d.get("fecha") or ahora()))
+
+
+def preguntas_foro(codigo_mp: str) -> dict:
+    with closing(conectar()) as c:
+        return {r["hallazgo_id"]: r["texto"] for r in
+                c.execute("SELECT hallazgo_id, texto FROM pregunta_foro WHERE codigo_mp = ?", (_codigo(codigo_mp),))}
+
+
+def guardar_preguntas_foro(codigo_mp: str, preguntas: dict[str, str], redactada_por: str) -> None:
+    with closing(conectar()) as c, c:
+        c.executemany("INSERT OR REPLACE INTO pregunta_foro VALUES (?,?,?,?,?)",
+                      [(_codigo(codigo_mp), h, t, redactada_por, ahora()) for h, t in preguntas.items()])
+
+
+# ------------------------------------------------------------------ historia del proyecto (BIP)
+def historia_guardada(consulta: str, corte: str) -> dict | None:
+    with closing(conectar()) as c:
+        r = c.execute("SELECT historia_json, consultado_en FROM proyecto_bip WHERE consulta_norm = ? AND corte = ?",
+                      (normalizar(consulta), corte)).fetchone()
+    if not r:
+        return None
+    return {**json.loads(r["historia_json"]), "guardada_en": r["consultado_en"]}
+
+
+def guardar_historia(consulta: str, historia: dict) -> None:
+    fuente = historia.get("fuente") or {}
+    corte = fuente.get("corte")
+    if historia.get("estado") != "ok" or not corte:
+        return  # solo se guarda una historia completa y de un corte conocido
+    p = historia.get("proyecto") or {}
+    with closing(conectar()) as c, c:
+        c.execute("INSERT OR REPLACE INTO proyecto_bip VALUES (?,?,?,?,?,?,?,?,?,?)",
+                  (normalizar(consulta), str(corte), p.get("codigo_bip"), p.get("nombre"), p.get("region"),
+                   p.get("etapa_actual"), fuente.get("url"), json.dumps(fuente.get("avisos") or [], ensure_ascii=False),
+                   json.dumps(historia, ensure_ascii=False, default=str), ahora()))
+
+
+# ------------------------------------------------------------------ lo que el agente ya sabe de una licitación
+def licitacion(codigo_mp: str) -> dict:
+    codigo = _codigo(codigo_mp)
+    with closing(conectar()) as c:
+        revs = [_vista_revision(c, r) for r in
+                c.execute("SELECT * FROM revision WHERE codigo_mp = ? ORDER BY iniciada_en DESC LIMIT 10", (codigo,))]
+        riesgo = c.execute("SELECT semaforo, prob_desierta, margen_esperado_pct, prob_perdida_pct, precio_recomendado_clp,"
+                           " supuestos_json, creado_en FROM analisis_riesgo WHERE codigo_mp = ? ORDER BY creado_en DESC LIMIT 1",
+                           (codigo,)).fetchone()
+        respuestas = [dict(r) for r in c.execute(
+            "SELECT pregunta, texto, ia_cliente, creada_en FROM respuesta WHERE codigo_mp = ? ORDER BY respuesta_id DESC LIMIT 5",
+            (codigo,))]
+    return {"codigo_mp": codigo, "revisiones": revs, "ultimo_riesgo": dict(riesgo) if riesgo else None,
+            "respuestas": respuestas, "decisiones": decisiones(codigo), "preguntas_foro": preguntas_foro(codigo)}
+
+
+def para_la_ia(codigo_mp: str | None) -> dict | None:
+    """Resumen breve de lo ya trabajado en esta licitación, para que la IA lo recuerde al responder."""
+    if not codigo_mp:
+        return None
+    m = licitacion(codigo_mp)
+    listas = [r for r in m["revisiones"] if r["estado"] == "listo"]
+    if not (listas or m["ultimo_riesgo"] or m["decisiones"] or m["respuestas"]):
+        return None
+    return {
+        "revisiones_anteriores": [{"fecha": r["iniciada_en"], "con_bases": r["con_bases"], "resumen": (r["resumen"] or "")[:1500],
+                                   "hallazgos": r["hallazgos"]} for r in listas[:2]],
+        "decisiones_de_la_empresa_sobre_hallazgos": m["decisiones"],
+        "ultimo_analisis_de_riesgo": m["ultimo_riesgo"] and {k: v for k, v in m["ultimo_riesgo"].items() if k != "supuestos_json"},
+        "preguntas_anteriores": [{"fecha": r["creada_en"], "pregunta": r["pregunta"]} for r in m["respuestas"][:3]],
+    }
+
+
+# ------------------------------------------------------------------ programa (stdin → stdout)
+def ejecutar(e: dict) -> object:
+    op = e.get("op")
+    if op == "licitacion":
+        return licitacion(str(e.get("codigo_mp") or ""))
+    if op == "decisiones":
+        return decisiones(str(e.get("codigo_mp") or ""))
+    if op == "decidir":
+        decidir(str(e.get("codigo_mp") or ""), str(e.get("hallazgo_id") or ""), e.get("decision"))
+        return {"ok": True}
+    if op == "importar_decisiones":  # las que estaban en el navegador (localStorage), una vez
+        n = 0
+        for clave, d in (e.get("decisiones") or {}).items():
+            caso, _, hid = str(clave).partition("/")
+            if caso and hid and isinstance(d, dict) and d.get("tipo") in ("aprobado", "editado", "descartado"):
+                if hid not in decisiones(caso):
+                    decidir(caso, hid, d)
+                    n += 1
+        return {"importadas": n}
+    if op == "iniciar_revision":
+        iniciar_revision(str(e["revision_id"]), str(e["codigo_mp"]), str(e["ia_cliente"]), str(e.get("pedido") or ""),
+                         bool(e.get("con_bases")), e.get("consulta_id"))
+        return {"ok": True}
+    if op == "terminar_revision":
+        return terminar_revision(str(e["revision_id"]), str(e["estado"]), e.get("resumen"), e.get("error"),
+                                 int(e.get("segundos") or 0), e.get("pasos") or [])
+    if op == "ver_revision":
+        return ver_revision(str(e.get("revision_id") or "")) or {"error": "No encontré esa revisión."}
+    if op == "cerrar_huerfanas":
+        return {"cerradas": cerrar_huerfanas()}
+    raise ValueError(f"Operación de memoria desconocida: {op}")
+
+
+def main() -> None:
+    try:
+        salida = ejecutar(json.load(sys.stdin))
+    except (ValueError, KeyError) as err:
+        salida = {"error": str(err)}
+    print(json.dumps(salida, ensure_ascii=False, default=str))
+
+
+if __name__ == "__main__":
+    main()
