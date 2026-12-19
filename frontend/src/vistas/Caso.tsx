@@ -20,19 +20,36 @@ export function CasoLayout() {
   if (!licitacion) {
     return <p className="tenue">{reales ? 'No encontramos esta licitación.' : 'Cargando…'}</p>
   }
-  return <Marco key={caso} caso={caso} licitacion={licitacion} ilustrativos={ilustrativo?.hallazgos} />
+  return (
+    <Marco
+      key={caso}
+      caso={caso}
+      licitacion={licitacion}
+      origen={real?.origen}
+      iniciales={real?.hallazgos}
+      ilustrativos={ilustrativo?.hallazgos}
+    />
+  )
 }
 
-function Marco({ caso, licitacion, ilustrativos }: { caso: string; licitacion: Licitacion; ilustrativos?: Hallazgo[] }) {
+function Marco({ caso, licitacion, origen, iniciales, ilustrativos }: {
+  caso: string
+  licitacion: Licitacion
+  origen?: 'evals' | 'conector'
+  iniciales?: Hallazgo[]
+  ilustrativos?: Hallazgo[]
+}) {
   const { perfil } = useOutletContext<Ctx>()
   const { pathname } = useLocation()
   const corrida = useCorrida(caso)
   const decisiones = useDecisiones(caso)
   const esReal = !ilustrativos
-  const hallazgos = esReal ? corrida.hallazgos : ilustrativos
+  const hallazgos = esReal
+    ? (corrida.hallazgos.length > 0 || corrida.estado !== 'inactiva' ? corrida.hallazgos : (iniciales ?? []))
+    : ilustrativos
   const revisados = hallazgos.filter((h) => decisiones.de(h.hallazgo_id)).length
 
-  const ctx: CasoCtx = { perfil, caso, licitacion, esReal, hallazgos, corrida, decisiones }
+  const ctx: CasoCtx = { perfil, caso, licitacion, esReal, origen, hallazgos, corrida, decisiones }
   const base = `/caso/${caso}`
 
   return (

@@ -25,7 +25,10 @@ export interface Licitacion {
 export interface CasoReal {
   caso: string
   modo: Perfil | null
+  origen?: 'evals' | 'conector'
   licitacion: Licitacion
+  hallazgos?: Hallazgo[]
+  candidatos?: Candidato[]
 }
 
 export interface Paso {
@@ -93,7 +96,7 @@ async function pedir<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  config: () => pedir<{ modos: ModoCliente[]; modulos: string[] }>('/api/config'),
+  config: () => pedir<{ modos: ModoCliente[]; modulos: string[]; tiene_grabaciones?: boolean }>('/api/config'),
   casos: () => pedir<CasoReal[]>('/api/casos'),
   urlDocumento: (caso: string, archivo: string) => `/api/casos/${caso}/docs/${encodeURIComponent(archivo)}`,
   lanzar: (caso: string, modulo: string, cliente: ModoCliente) =>

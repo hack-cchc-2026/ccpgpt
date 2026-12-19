@@ -15,7 +15,7 @@ const MODOS: Record<ModoCliente, string> = { vivo: 'En vivo', repetir: 'Grabado'
 const ROL = 'Revisor técnico'
 
 export function HallazgosGlass() {
-  const { perfil, caso, licitacion, esReal, hallazgos, corrida, decisiones: { de, decidir } } = useCaso()
+  const { perfil, caso, licitacion, esReal, origen, hallazgos, corrida, decisiones: { de, decidir } } = useCaso()
 
   // la selección por defecto es el primer hallazgo; el visor sigue a la selección salvo que el usuario navegue
   const [sel, setSel] = useState<string | null>(null)
@@ -31,7 +31,13 @@ export function HallazgosGlass() {
     <>
       <div className="hallazgos-grid">
         <div className="columna" data-tour="hallazgos">
-          {esReal ? (
+          {esReal && origen === 'conector' ? (
+            <p className="aviso">
+              {hallazgos.length > 0
+                ? 'Hallazgos registrados por el conector MCP (verificados con F4). Aprueba, edita o descarta cada uno.'
+                : 'Licitación descargada desde Mercado Público por el conector MCP. Revísala en tu IA con caso_abrir y recarga esta vista para aprobar sus hallazgos.'}
+            </p>
+          ) : esReal ? (
             <BarraAgente corrida={corrida} onLanzar={() => { setSel(null); setVisorManual(null) }} />
           ) : (
             <p className="aviso">Hallazgos de ejemplo: esta licitación no pasa por el agente.</p>
@@ -51,7 +57,7 @@ export function HallazgosGlass() {
             ),
           )}
 
-          {esReal && corrida.estado === 'inactiva' && (
+          {esReal && origen !== 'conector' && corrida.estado === 'inactiva' && (
             <p className="aviso">Al revisar, el agente cruza bases, especificaciones e itemizado. Cada inconsistencia aparece aquí con su cita, y la abres en el documento a la derecha.</p>
           )}
           {esReal && corrida.estado === 'terminada' && hallazgos.length === 0 && (
@@ -83,7 +89,13 @@ export function HallazgosGlass() {
 /* Una sola línea de estado. La actividad paso a paso está a un clic, abierta mientras el agente trabaja. */
 function BarraAgente({ corrida, onLanzar }: { corrida: ReturnType<typeof useCorrida>; onLanzar: () => void }) {
   const { datos: config } = usePeticion(api.config)
+  const modosDisponibles = config?.modos ?? ['vivo']
   const [modo, setModo] = useState<ModoCliente>(corrida.cliente ?? 'vivo')
+  useEffect(() => {
+    if (config?.modos?.length && !config.modos.includes(modo)) {
+      setModo(config.modos[0])
+    }
+  }, [config, modo])
   const [verActividad, setVerActividad] = useState<boolean | null>(null)
   const ocupado = corrida.estado === 'corriendo' || corrida.estado === 'iniciando'
   const abierta = verActividad ?? ocupado
@@ -126,7 +138,7 @@ function BarraAgente({ corrida, onLanzar }: { corrida: ReturnType<typeof useCorr
           )}
           {!ocupado && (
             <select className="selector" value={modo} onChange={(e) => setModo(e.target.value as ModoCliente)} aria-label="Modo de ejecución">
-              {(config?.modos ?? ['vivo', 'repetir']).map((m) => <option key={m} value={m}>{MODOS[m]}</option>)}
+              {modosDisponibles.map((m) => <option key={m} value={m}>{MODOS[m]}</option>)}
             </select>
           )}
           {ocupado ? (

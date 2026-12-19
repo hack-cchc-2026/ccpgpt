@@ -53,7 +53,16 @@ function BandejaMandante() {
   const navegar = useNavigate()
   const { datos: reales } = usePeticion(api.casos)
   const filas: Fila[] = [
-    ...(reales ?? []).filter((c) => c.modo !== 'ofertante').map((c) => ({ caso: c.caso, licitacion: c.licitacion, estado: 'listo' as Estado, real: true })),
+    ...(reales ?? []).filter((c) => c.modo !== 'ofertante').map((c) => {
+      const hs = c.hallazgos ?? []
+      return {
+        caso: c.caso,
+        licitacion: c.licitacion,
+        estado: (hs.length > 0 ? 'espera' : 'listo') as Estado,
+        severidades: hs.length > 0 ? contarSeveridades(hs) : undefined,
+        real: true,
+      }
+    }),
     ...casosIlustrativos.filter((c) => c.modo === 'mandante').map((c) => ({
       caso: c.caso, licitacion: c.licitacion, estado: 'espera' as Estado, severidades: contarSeveridades(c.hallazgos), real: false,
     })),
@@ -162,16 +171,38 @@ const FILTROS = [
 
 function Oportunidades() {
   const navegar = useNavigate()
+  const { datos: reales } = usePeticion(api.casos)
   const [filtro, setFiltro] = useState<(typeof FILTROS)[number]['id']>('todas')
   const [region, setRegion] = useState('')
 
+  const realesOfertante: Oportunidad[] = (reales ?? [])
+    .filter((c) => c.modo !== 'mandante')
+    .map((c) => {
+      const hs = c.hallazgos ?? []
+      const licObj = c.licitacion as Licitacion & { comuna?: string | null; region?: string | null }
+      return {
+        clave: c.caso,
+        ruta: `/caso/${c.caso}`,
+        nombre: c.licitacion.nombre,
+        codigo: c.licitacion.codigo,
+        organismo: c.licitacion.mandante ?? '—',
+        lugar: licObj.comuna ?? null,
+        region: licObj.region ?? null,
+        monto: c.licitacion.monto_estimado_clp,
+        cierre: c.licitacion.fechas?.cierre_ofertas ?? null,
+        revisada: hs.length > 0 ? contarSeveridades(hs) : undefined,
+      }
+    })
+  const codigosReales = new Set(realesOfertante.map((o) => o.codigo))
+
   const todas: Oportunidad[] = [
+    ...realesOfertante,
     ...casosIlustrativos.filter((c) => c.modo === 'ofertante').map((c) => ({
       clave: c.caso, ruta: `/caso/${c.caso}`, nombre: c.licitacion.nombre, codigo: c.licitacion.codigo,
       organismo: c.licitacion.mandante, lugar: null, region: null, monto: c.licitacion.monto_estimado_clp,
       cierre: c.licitacion.fechas.cierre_ofertas ?? null, revisada: contarSeveridades(c.hallazgos), ficticia: true,
     })),
-    ...mercado.abiertas.map((f) => ({
+    ...mercado.abiertas.filter((f) => !codigosReales.has(f.codigo)).map((f) => ({
       clave: f.codigo, ruta: `/licitacion/${f.codigo}`, nombre: f.nombre, codigo: f.codigo,
       organismo: f.organismo ?? '—', lugar: f.comuna, region: f.region,
       monto: f.moneda === 'CLP' ? f.monto_estimado : null, cierre: f.fechas.cierre,

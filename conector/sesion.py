@@ -106,6 +106,7 @@ class Sesion:
             self._guardar(f"firma:{codigo}", firma)
         self._guardar("caso", codigo)
         self._guardar("modo", modo)
+        self._guardar(f"modo:{codigo}", modo)
         h = self.herramientas()
         ficha = json.loads(h("licitacion_ver", {"seccion": "resumen"}))
         candidatos = self._candidatos(codigo)
