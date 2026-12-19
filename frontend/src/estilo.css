@@ -443,3 +443,83 @@ button.ranking__fila:hover, button.ranking__fila.activo { background: color-mix(
 }
 .grafico__t--suave { opacity: .75; }
 .mapa { gap: 34px; margin-bottom: 30px; }
+
+/* ================================================================ movimiento
+   Tokens del kit (public/assets/motion/motion.css): --m-ease-enter para lo que entra, --m-ease-io para lo que
+   viaja de un lugar a otro, --m-slide para indicadores. Todo es transform u opacity.
+   Qué se mueve y por qué:
+   · la página al cambiar de sección o pestaña (evita el salto brusco), escalonada 40 ms;
+   · el selector de modo y el subrayado de pestañas viajan (consistencia espacial);
+   · los pasos y hallazgos que llegan durante la corrida del agente (indicación de estado);
+   · el hallazgo que se abre y la decisión que se toma (respuesta a la acción);
+   · las barras y puntos de los gráficos crecen una vez al aparecer (explican de dónde sale la forma). */
+
+@keyframes entrar { from { opacity: 0; transform: translateY(8px); } }
+@keyframes entrar-corto { from { opacity: 0; transform: translateY(4px); } }
+@keyframes abrir { from { opacity: 0; transform: translateY(6px) scale(.985); } }
+@keyframes aparecer { from { opacity: 0; transform: scale(.96); } }
+@keyframes crecer-y { from { opacity: 0; transform: scaleY(.4); } }
+@keyframes crecer-x { from { opacity: 0; transform: scaleX(.4); } }
+@keyframes desvanecer { from { opacity: 0; } }
+
+/* página: el contenedor no tiene caja; sus hijos entran escalonados */
+.pagina { display: contents; }
+.pagina > * { animation: entrar 260ms var(--m-ease-enter) backwards; }
+.pagina > :nth-child(2) { animation-delay: 40ms; }
+.pagina > :nth-child(3) { animation-delay: 80ms; }
+.pagina > :nth-child(n + 4) { animation-delay: 120ms; }
+
+/* selector de modo: una cápsula que viaja entre las dos opciones */
+.modo { position: relative; display: grid; grid-template-columns: 1fr 1fr; }
+.modo button { position: relative; z-index: 1; }
+.modo button[aria-checked="true"] { background: none; box-shadow: none; }
+.modo__pista { position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc(50% - 3px); border-radius: 999px;
+  background: linear-gradient(180deg, color-mix(in oklab, var(--ink) 16%, transparent), color-mix(in oklab, var(--ink) 8%, transparent));
+  box-shadow: inset 0 1px 0 color-mix(in oklab, white 20%, transparent), 0 4px 12px -4px rgb(0 0 0 / .7);
+  transition: transform var(--m-slide) var(--m-ease-io); }
+.modo__pista[data-lado="ofertante"] { transform: translateX(100%); }
+
+/* pestañas del caso: el subrayado viaja (1 px de ancho escalado al de la pestaña) */
+.pestanas-pagina { position: relative; }
+.pestanas-pagina .pestana[aria-current="page"]::after { content: none; }
+.pestanas-pagina__ind { position: absolute; left: 0; bottom: -1px; width: 1px; height: 2px; background: var(--modo); transform-origin: left; pointer-events: none; }
+.pestanas-pagina__ind.listo { transition: transform var(--m-slide) var(--m-ease-io); }
+
+/* progreso de revisión: escala, no ancho */
+.progreso__barra span { width: 100%; transform-origin: left; transition: transform 300ms var(--m-ease-io); }
+
+/* corrida del agente: lo que llega, entra */
+.paso { animation: entrar-corto 200ms var(--m-ease-enter) backwards; }
+.fila-hallazgo { animation: entrar-corto 220ms var(--m-ease-enter) backwards; }
+.hallazgo { animation: abrir 220ms var(--m-ease-enter) backwards; }
+.acciones .decision { display: inline-block; animation: aparecer 180ms var(--m-ease-enter) backwards; }
+.acciones--form { animation: entrar-corto 180ms var(--m-ease-enter) backwards; }
+
+/* gráficos: crecen una vez desde su base, en orden */
+.histo__barras > span:not(.histo__marca) { transform-origin: bottom; animation: crecer-y 380ms var(--m-ease-enter) backwards; animation-delay: calc(var(--i, 0) * 14ms); }
+.columnas__barra { transform-origin: bottom; animation: crecer-y 380ms var(--m-ease-enter) backwards; animation-delay: calc(var(--i, 0) * 24ms); }
+.ranking__pista span { transform-origin: left; animation: crecer-x 380ms var(--m-ease-enter) backwards; transition: background-color 200ms var(--m-ease); }
+.ranking li:nth-child(2) .ranking__pista span { animation-delay: 30ms; }
+.ranking li:nth-child(3) .ranking__pista span { animation-delay: 60ms; }
+.ranking li:nth-child(n + 4) .ranking__pista span { animation-delay: 90ms; }
+.histo__marca, .grafico svg, .paletas__punto, .paletas__palo { animation: desvanecer 320ms var(--m-ease-enter) 160ms backwards; }
+.mapa__marca { animation: desvanecer 260ms var(--m-ease-enter) 120ms backwards; }
+
+/* hover solo con puntero fino: en pantallas táctiles no queda pegado */
+@media (hover: none) {
+  .fila-hallazgo:hover { transform: none; }
+  .grafico g:hover .grafico__punto { transform: none; filter: none; }
+  .mapa__marca:hover { transform: translateX(-50%); }
+}
+
+/* movimiento reducido: solo opacidad, nada viaja ni escala */
+@media (prefers-reduced-motion: reduce) {
+  .pagina > *, .paso, .fila-hallazgo, .hallazgo, .acciones .decision, .acciones--form,
+  .histo__barras > span:not(.histo__marca), .columnas__barra, .ranking__pista span { animation-name: desvanecer; }
+  .modo__pista, .pestanas-pagina__ind.listo, .progreso__barra span { transition: none; }
+  .fila-hallazgo:hover, .grafico g:hover .grafico__punto { transform: none; }
+  .fondo::before { transition: none; }
+}
+.documento__acciones { margin-left: auto; display: flex; gap: 8px; }
+.documento__cab .documento__acciones .btn { margin-left: 0; }
+.encabezado h1 { hyphens: manual; text-wrap: balance; }

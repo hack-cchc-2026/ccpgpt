@@ -1,34 +1,21 @@
 import { Link } from 'react-router-dom'
 import { ETIQUETA_TIPO } from '../formato.ts'
+import { htmlInforme, imprimirInforme } from '../informe/imprimible.ts'
 import { Sev } from '../ui/comunes.tsx'
 import { useCaso } from '../ui/contexto.ts'
 
 /** Borrador del informe del mandante: solo lo que el revisor aprobó. */
 export function Informe() {
-  const { caso, licitacion, hallazgos, decisiones: { de } } = useCaso()
+  const { caso, licitacion, esReal, hallazgos, decisiones: { de } } = useCaso()
   const aprobados = hallazgos.filter((h) => { const t = de(h.hallazgo_id)?.tipo; return t === 'aprobado' || t === 'editado' })
   const descartados = hallazgos.filter((h) => de(h.hallazgo_id)?.tipo === 'descartado')
   const pendientes = hallazgos.length - aprobados.length - descartados.length
 
-  const exportar = () => {
-    const md = [
-      `# Informe de revisión · ${licitacion.nombre}`,
-      `${licitacion.codigo} · ${licitacion.mandante}`,
-      '',
-      ...aprobados.flatMap((h, i) => [
-        `## ${i + 1}. ${ETIQUETA_TIPO[h.tipo] ?? h.tipo} (severidad ${h.severidad})`,
-        de(h.hallazgo_id)?.texto_editado ?? h.explicacion,
-        '',
-        `> «${h.cita_textual}» (${h.doc_id}, pág. ${h.pagina})`,
-        '',
-      ]),
-      `Revisado por: ${de(aprobados[0]?.hallazgo_id ?? '')?.rol ?? 'Revisor técnico'}`,
-    ].join('\n')
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(new Blob([md], { type: 'text/markdown' }))
-    a.download = `informe-${licitacion.codigo}.md`
-    a.click()
-    URL.revokeObjectURL(a.href)
+  const datos = { licitacion, aprobados, descartados, pendientes, de, verificadas: esReal, ficticia: !esReal }
+  const verPrevia = () => {
+    const url = URL.createObjectURL(new Blob([htmlInforme(datos)], { type: 'text/html' }))
+    window.open(url, '_blank', 'noopener')
+    setTimeout(() => URL.revokeObjectURL(url), 60_000)
   }
 
   if (hallazgos.length === 0) {
@@ -45,7 +32,10 @@ export function Informe() {
             {pendientes > 0 && <> · <Link to={`/caso/${caso}`} className="enlace-texto">{pendientes} sin decidir</Link></>}
           </p>
         </div>
-        <button className="btn btn--primary btn--sm" disabled={aprobados.length === 0} onClick={exportar}>Exportar</button>
+        <div className="documento__acciones">
+          <button className="btn btn--secondary btn--sm" disabled={aprobados.length === 0} onClick={verPrevia}>Vista previa</button>
+          <button className="btn btn--primary btn--sm" disabled={aprobados.length === 0} onClick={() => imprimirInforme(datos)}>Descargar PDF</button>
+        </div>
       </header>
 
       {aprobados.length === 0 ? (

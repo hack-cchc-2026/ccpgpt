@@ -69,6 +69,7 @@ function Shell() {
               {sinAgente ? 'Agente desconectado' : 'Agente conectado'}
             </span>
             <div className="modo" role="radiogroup" aria-label="Modo de trabajo">
+              <span className="modo__pista" data-lado={perfil} aria-hidden />
               {(['mandante', 'ofertante'] as const).map((p) => (
                 <button key={p} role="radio" aria-checked={perfil === p} onClick={() => cambiarModo(p)}>
                   {p === 'mandante' ? 'Mandante' : 'Ofertante'}
@@ -77,7 +78,9 @@ function Shell() {
             </div>
           </header>
           <div className="contenido" role="main">
-            <Outlet context={{ perfil } satisfies Ctx} />
+            <div className="pagina" key={pathname.split('/').slice(0, 3).join('/')}>
+              <Outlet context={{ perfil } satisfies Ctx} />
+            </div>
           </div>
         </div>
       </div>

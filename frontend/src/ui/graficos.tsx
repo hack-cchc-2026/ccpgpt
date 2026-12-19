@@ -3,7 +3,7 @@
  * Regla de color: un elemento destacado en el tono del modo (--modo) y el contexto en gris.
  * Gris #707279 y los dos tonos de modo validados contra la superficie oscura (contraste ≥ 3:1, ΔE ≥ 23).
  */
-import { useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { ICONO_SEV } from '../formato.ts'
 import type { Hallazgo } from '../api.ts'
@@ -200,7 +200,7 @@ export function Columnas({ datos, destacada, unidad }: { datos: { etiqueta: stri
       {datos.map((d, i) => (
         <div key={d.etiqueta} className="columnas__c" {...enlazar(<Punta valor={`${d.n} obras`} texto={unidad(d)} />)}>
           <span className="columnas__v">{i === destacada ? d.n : ''}</span>
-          <span className="columnas__barra" style={{ height: `${(d.n / max) * 100}%`, background: i === destacada ? 'var(--modo)' : GRIS }} />
+          <span className="columnas__barra" style={{ height: `${(d.n / max) * 100}%`, background: i === destacada ? 'var(--modo)' : GRIS, '--i': i } as CSSProperties} />
           <span className="columnas__t">{d.etiqueta}</span>
         </div>
       ))}

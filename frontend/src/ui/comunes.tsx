@@ -1,4 +1,5 @@
-import { NavLink } from 'react-router-dom'
+import { useLayoutEffect, useRef, useState } from 'react'
+import { NavLink, useLocation } from 'react-router-dom'
 import type { Perfil, Severidad } from '../api.ts'
 import type { Decision } from '../decisiones.ts'
 import { ICONO_SEV, signoPct } from '../formato.ts'
@@ -23,11 +24,26 @@ export function EtiquetaDecision({ d, largo, perfil = 'mandante' }: { d: Decisio
 
 /** Pestañas de una página: navegación dentro del caso, sin duplicarla en la barra lateral. */
 export function Pestanas({ items }: { items: { to: string; texto: string; fin?: boolean }[] }) {
+  const nav = useRef<HTMLElement>(null)
+  const { pathname } = useLocation()
+  const [ind, setInd] = useState<{ x: number; w: number; listo: boolean } | null>(null)
+  // el subrayado viaja de una pestaña a otra: mide la activa y se mueve con transform
+  useLayoutEffect(() => {
+    const medir = () => {
+      const a = nav.current?.querySelector<HTMLElement>('.pestana.active')
+      if (a) setInd((prev) => ({ x: a.offsetLeft, w: a.offsetWidth, listo: prev !== null }))
+    }
+    medir()
+    const o = new ResizeObserver(medir)
+    if (nav.current) o.observe(nav.current)
+    return () => o.disconnect()
+  }, [pathname])
   return (
-    <nav className="pestanas-pagina" aria-label="Secciones del caso">
+    <nav className="pestanas-pagina" aria-label="Secciones del caso" ref={nav}>
       {items.map((i) => (
         <NavLink key={i.to} to={i.to} end={i.fin} className="pestana">{i.texto}</NavLink>
       ))}
+      {ind && <span className={`pestanas-pagina__ind ${ind.listo ? 'listo' : ''}`} aria-hidden style={{ transform: `translateX(${ind.x}px) scaleX(${ind.w})` }} />}
     </nav>
   )
 }
@@ -46,7 +62,7 @@ export function Histograma({ valores, marca, etiquetaMarca }: { valores: number[
     <figure className="histo" aria-label={`Distribución de ${valores.length} obras`}>
       <div className="histo__barras">
         {cuentas.map((n, i) => (
-          <span key={cubetas[i]} className={cubetas[i] + paso <= 0 ? 'bajo' : ''} style={{ height: `${(n / tope) * 100}%` }}
+          <span key={cubetas[i]} className={cubetas[i] + paso <= 0 ? 'bajo' : ''} style={{ height: `${(n / tope) * 100}%`, '--i': i } as React.CSSProperties}
             title={`${cubetas[i]} a ${cubetas[i] + paso} %: ${n} obras`} />
         ))}
         {marca != null && (
