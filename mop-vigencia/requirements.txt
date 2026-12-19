@@ -1,0 +1,5 @@
+mcp[cli]<2
+playwright
+pypdf
+requests
+python-dotenv
