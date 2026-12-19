@@ -15,6 +15,7 @@ Motor determinista y sin red:
 from __future__ import annotations
 
 import json
+import math
 import re
 import unicodedata
 from decimal import Decimal, ROUND_HALF_UP
@@ -113,6 +114,20 @@ def _q_dec(valor: Decimal, decimales: int = 4) -> float:
     return float(valor.quantize(q, rounding=ROUND_HALF_UP))
 
 
+def _validar_numero_finito(nombre: str, valor: int | float | Decimal) -> Decimal:
+    if isinstance(valor, bool):
+        raise ValueError(f"{nombre} debe ser numérico, no booleano.")
+    if isinstance(valor, float) and not math.isfinite(valor):
+        raise ValueError(f"{nombre} debe ser un número finito.")
+    try:
+        d = Decimal(str(valor))
+    except Exception as e:
+        raise ValueError(f"{nombre} no es un número válido: {valor!r}.") from e
+    if not d.is_finite():
+        raise ValueError(f"{nombre} debe ser un número finito.")
+    return d
+
+
 @lru_cache(maxsize=2)
 def cargar_ipmic(ruta: Path = RUTA_IPMIC) -> dict:
     if not ruta.exists():
@@ -147,25 +162,31 @@ def normalizar_anio_mes(fecha: str) -> tuple[str, list[str]]:
     limpio = fecha.strip()
     avisos: list[str] = []
 
-    m_iso = re.match(r"^(\d{4})-(\d{1,2})(?:-\d{1,2})?", limpio)
+    m_iso = re.fullmatch(
+        r"(\d{4})-(\d{1,2})(?:-\d{1,2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?)?",
+        limpio,
+    )
     if m_iso:
         a, m = int(m_iso.group(1)), int(m_iso.group(2))
         if 1 <= m <= 12:
             return f"{a:04d}-{m:02d}", avisos
 
-    m_lat = re.match(r"^(?:(\d{1,2})[-/])?(\d{1,2})[-/](\d{4})$", limpio)
+    m_lat = re.fullmatch(r"(?:(\d{1,2})[-/])?(\d{1,2})[-/](\d{4})", limpio)
     if m_lat:
         a, m = int(m_lat.group(3)), int(m_lat.group(2))
         if 1 <= m <= 12:
             return f"{a:04d}-{m:02d}", avisos
 
-    m_es = _RE_MES_ANIO.search(_norm(limpio))
+    m_es = re.fullmatch(
+        rf"(?:de\s+)?(?P<mes>{_MES_NOMBRES_RE})\.?\s*(?:de\s+|del\s+|[-/]\s*)?(?P<anio>20(?:1[7-9]|2[0-6]))",
+        _norm(limpio),
+    )
     if m_es:
         m = MESES_ES[m_es.group("mes").lower()]
         a = int(m_es.group("anio"))
         return f"{a:04d}-{m:02d}", avisos
 
-    m_anio = re.match(r"^(\d{4})$", limpio)
+    m_anio = re.fullmatch(r"(\d{4})", limpio)
     if m_anio:
         a = int(m_anio.group(1))
         avisos.append(f"Solo se indicó el año {a}; se usó junio ({a}-06) como mes base.")
@@ -178,13 +199,22 @@ def normalizar_anio_mes(fecha: str) -> tuple[str, list[str]]:
 
 
 def detectar_division(nombre: str, mandante: str = "", descripcion: str = "") -> tuple[str, str]:
-    t = _norm(f"{nombre} {mandante} {descripcion}")
+    t_obra = _norm(f"{nombre} {descripcion}")
+    t_todo = _norm(f"{nombre} {mandante} {descripcion}")
+
+    # Instalaciones y actividades especializadas (prioridad si el objeto principal de la obra es uno de estos)
+    kw_esp = (
+        "instalacion electrica", "alumbrado", "fotovoltaico", "fotovoltaica", "luminaria",
+        "luminarias", "climatizacion", "caldera", "calderas", "ascensor", "ascensores",
+        "demarcacion vial", "senaletica", "pintura exterior", "pintura interior",
+        "mantencion electrica", "mantencion sanitaria", "telecomunicaciones", "paneles solares",
+    )
     kw_civil = (
-        "puente", "viaducto", "pasarela", "camino", "ruta", "calzada", "calzadas",
+        "puente", "viaducto", "pasarela", "camino", "calzada", "calzadas",
         "paviment", "asfalto", "vialidad", "hidraulic", "portuari", "aeropuerto",
         "aerodromo", "alcantarillado", "agua potable", "apr", "ssr", "embalse",
         "canal", "defensa fluvial", "cauce", "muelle", "caleta", "rampa", "borde costero",
-        "colector", "aguas lluvias", "obra civil", "obras civiles",
+        "colector", "aguas lluvias", "obra civil", "obras civiles", "conservacion global",
     )
     kw_edif = (
         "escuela", "liceo", "colegio", "hospital", "cesfam", "cecosf", "edificio",
@@ -192,18 +222,15 @@ def detectar_division(nombre: str, mandante: str = "", descripcion: str = "") ->
         "gimnasio", "estadio", "teatro", "museo", "sede social", "centro comunitario",
         "recinto educacional", "dependencias",
     )
-    kw_esp = (
-        "instalacion electrica", "alumbrado publico", "climatizacion", "ascensor",
-        "demarcacion vial", "senaletica", "pintura exterior", "mantencion electrica",
-        "mantencion sanitaria", "telecomunicaciones",
-    )
 
-    if any(k in t for k in kw_civil):
-        return "42", "Construcción de obras de ingeniería civil"
-    if any(k in t for k in kw_edif):
-        return "41", "Construcción de edificios"
-    if any(k in t for k in kw_esp):
+    if any(k in t_obra for k in kw_esp):
         return "43", "Actividades especializadas de construcción"
+    if any(k in t_todo for k in kw_civil):
+        return "42", "Construcción de obras de ingeniería civil"
+    if any(k in t_todo for k in kw_edif):
+        return "41", "Construcción de edificios"
+    if "ruta " in t_obra:
+        return "42", "Construcción de obras de ingeniería civil"
     return "42", "Construcción de obras de ingeniería civil"
 
 
@@ -492,16 +519,23 @@ def extraer_datos_presupuesto(indice, caso_id: str) -> dict:
         razon = Decimal(str(total_itemizado)) / Decimal(str(monto_ficha))
         razon_f = _q_dec(razon, 4)
         nota_iva = None
+        nota_brecha = None
         if 0.82 <= razon_f <= 0.86:
             nota_iva = "Itemizado equivale a ~1/1,19 del monto de ficha (posible itemizado neto vs ficha con IVA)."
         elif 1.17 <= razon_f <= 1.21:
             nota_iva = "Itemizado equivale a ~1,19 del monto de ficha (posible itemizado con IVA vs ficha neta)."
+        elif abs(razon_f - 1.0) > 0.25:
+            nota_brecha = (
+                f"El total del itemizado equivale a {razon_f:.2f}x del monto estimado en ficha; "
+                "revisar si faltan partidas, gastos generales/utilidades o IVA."
+            )
         cuadratura = {
             "monto_ficha_clp": int(monto_ficha),
             "total_itemizado_clp": _q_clp(total_itemizado),
             "diferencia_clp": _q_clp(total_itemizado - Decimal(str(monto_ficha))),
             "razon_itemizado_sobre_ficha": razon_f,
             "nota_iva": nota_iva,
+            "nota_brecha": nota_brecha,
         }
 
     fechas_doc = extraer_fecha_base_documentos(indice, caso_id, fecha_publicacion=fecha_pub)
@@ -540,7 +574,7 @@ def actualizar_presupuesto_global(
     ipmic: dict | None = None,
 ) -> dict:
     datos = ipmic or cargar_ipmic()
-    monto_d = Decimal(str(monto_clp))
+    monto_d = _validar_numero_finito("monto_clp", monto_clp)
     if monto_d <= 0:
         raise ValueError("El monto del presupuesto debe ser mayor a cero.")
 
@@ -569,6 +603,12 @@ def actualizar_presupuesto_global(
     actualizado = monto_d * factor
     delta = actualizado - monto_d
     delta_pct = (factor - Decimal(1)) * Decimal(100)
+    meses_desf = meses_entre(idx_base["anio_mes_usado"], idx_dest["anio_mes_usado"])
+    if meses_desf < 0:
+        avisos.append(
+            f"La fecha base ({idx_base['anio_mes_usado']}) es posterior a la fecha destino "
+            f"({idx_dest['anio_mes_usado']}); se aplicó deflactación hacia atrás."
+        )
 
     return {
         "modo": "global",
@@ -581,7 +621,7 @@ def actualizar_presupuesto_global(
         "fecha_base_usada": idx_base["anio_mes_usado"],
         "fecha_destino_solicitada": ym_dest,
         "fecha_destino_usada": idx_dest["anio_mes_usado"],
-        "meses_desfase": meses_entre(idx_base["anio_mes_usado"], idx_dest["anio_mes_usado"]),
+        "meses_desfase": meses_desf,
         "serie": {
             "nivel": idx_dest["nivel"],
             "codigo": idx_dest["codigo_serie"],
@@ -623,8 +663,10 @@ def actualizar_itemizado(
     n_por_division = 0
 
     for p in partidas:
-        cant = Decimal(str(p["cantidad"]))
-        pu = Decimal(str(p["precio_unitario"]))
+        cant = _validar_numero_finito("cantidad", p["cantidad"])
+        pu = _validar_numero_finito("precio_unitario", p["precio_unitario"])
+        if cant < 0 or pu < 0:
+            raise ValueError(f"La partida {p.get('codigo')} tiene cantidad o precio unitario negativo.")
         tot_orig = cant * pu
         clasif = p.get("clasificacion_ipmic") or clasificar_partida_ipmic(
             p["descripcion"], division_defecto=division, ipmic=datos
@@ -632,8 +674,10 @@ def actualizar_itemizado(
         grp = clasif["codigo_serie"] if clasif["nivel"] == "grupo" else None
         div = division if grp is None else None
 
+        # Calcular factor con monto de referencia (permite partidas en $0 o cantidad 0 sin fallar)
         res = actualizar_presupuesto_global(
-            tot_orig, ym_base, ym_dest, division=div or division, grupo=grp, ipmic=datos
+            tot_orig if tot_orig > 0 else Decimal(1),
+            ym_base, ym_dest, division=div or division, grupo=grp, ipmic=datos,
         )
         avisos.extend(res["avisos"])
 
@@ -687,7 +731,9 @@ def actualizar_itemizado(
             },
         })
 
-    factor_compuesto = (total_act / total_orig) if total_orig > 0 else Decimal(1)
+    if total_orig <= 0:
+        raise ValueError("El total del itemizado es cero; no hay montos positivos para actualizar.")
+    factor_compuesto = total_act / total_orig
     delta_total = total_act - total_orig
     delta_pct_total = (factor_compuesto - Decimal(1)) * Decimal(100)
 
@@ -876,6 +922,10 @@ def actualizar_presupuesto_caso(
     plazo_meses: int = 12,
     ipmic: dict | None = None,
 ) -> dict:
+    if rezago_meses_defecto < 0:
+        raise ValueError("rezago_meses_defecto no puede ser negativo.")
+    if plazo_meses < 1 or plazo_meses > 120:
+        raise ValueError("plazo_meses debe estar entre 1 y 120 meses.")
     datos_ipmic = ipmic or cargar_ipmic()
     extraccion = extraer_datos_presupuesto(indice, caso_id)
     div_cod = extraccion["division_ipmic"]["codigo"]

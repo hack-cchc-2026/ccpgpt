@@ -36,6 +36,15 @@ GRILLA_RAZONES_DEFECTO = (0.88, 0.92, 0.96, 1.00, 1.05, 1.10, 1.15)
 
 # --- Utilidades estadísticas (biblioteca estándar) --------------------------------------
 
+def _validar_finito(nombre: str, valor: int | float) -> float:
+    if isinstance(valor, bool) or not isinstance(valor, (int, float)):
+        raise ValueError(f"{nombre} debe ser numérico.")
+    f = float(valor)
+    if not math.isfinite(f):
+        raise ValueError(f"{nombre} debe ser un número finito.")
+    return f
+
+
 def _percentil(ordenados: list[float], p: float) -> float:
     if not ordenados:
         return 0.0
@@ -257,6 +266,7 @@ def _generar_escenarios_base(
     n_iteraciones: int,
     semilla: int,
     ipmic: dict,
+    tasa_financiera_anual_pct: float | None = None,
 ) -> tuple[list[dict], dict[str, str]]:
     """Pre-genera N escenarios correlacionados (Common Random Numbers para toda la grilla)."""
     if tipo_contrato not in TIPOS_CONTRATO:
@@ -268,7 +278,14 @@ def _generar_escenarios_base(
 
     n_ventanas = len(ventanas)
     frac_no_cubierta = (1.0 - cobertura_reajuste) if reajuste_polinomico else 1.0
-    factor_plazo_extra = max(1.0, plazo_meses / 24.0) if plazo_meses > 24 else 1.0
+
+    # Para plazos > 24 meses, componer bloques históricos independientes (evita extrapolar
+    # linealmente un único shock de 24m a 5-10 años y preserva correlación intra-bloque).
+    n_bloques_24 = max(1, plazo_meses // 24) if plazo_meses > 24 else 1
+    resto_meses = (plazo_meses % 24) if plazo_meses > 24 else 0
+    ventanas_resto: list[dict[str, float]] = []
+    if resto_meses > 0:
+        ventanas_resto, _ = _construir_ventanas_ine(pesos_canasta, resto_meses, ipmic)
 
     # Parámetros editables por defecto de desvío de ejecución y extensión de plazo
     # Suma alzada asume mayor riesgo de cantidades/productividad que precios unitarios.
@@ -277,22 +294,33 @@ def _generar_escenarios_base(
     else:
         desvio_tri = (-0.02, 0.005, 0.065)
 
-    # Extensión de plazo no compensada (meses extra) × costo indirecto/financiero mensual (~1,2% del costo/mes)
+    # Extensión de plazo no compensada (meses extra) × costo indirecto/financiero mensual.
+    # Si llega tasa financiera real (TPM + spread), combina 0,5% GG + costo financiero mensual real.
     atraso_meses_tri = (0.0, 0.8, 4.0)
-    tasa_gg_mensual = 0.012
+    tasa_gg_mensual = (
+        0.005 + (float(tasa_financiera_anual_pct) / 100.0) / 12.0
+        if tasa_financiera_anual_pct is not None
+        else 0.012
+    )
 
     escenarios: list[dict] = []
     claves = list(pesos_canasta)
 
     for _ in range(n_iteraciones):
-        v = ventanas[rng.randrange(n_ventanas)]
+        bloques = [ventanas[rng.randrange(n_ventanas)] for _ in range(n_bloques_24)]
+        bloque_resto = ventanas_resto[rng.randrange(len(ventanas_resto))] if ventanas_resto else None
         alza_mat_total = 0.0
         contrib_mat: dict[str, float] = {}
 
         for clave in claves:
             w = pesos_canasta[clave]
-            # Variación real del grupo INE en la ventana + pequeño ruido continuo idiosincrático
-            var_grupo = v[clave] * factor_plazo_extra + rng.gauss(0.0, 0.012)
+            # Composición multiplicativa exacta entre bloques + pequeño ruido continuo
+            acum = 1.0
+            for b in bloques:
+                acum *= (1.0 + b[clave])
+            if bloque_resto is not None:
+                acum *= (1.0 + bloque_resto[clave])
+            var_grupo = (acum - 1.0) + rng.gauss(0.0, 0.012)
             # Exposición promedio durante ejecución (0,5 curva S) × peso materiales × parte no cubierta
             impacto_pct = w * peso_materiales * 0.5 * var_grupo * frac_no_cubierta
             contrib_mat[clave] = impacto_pct
@@ -408,7 +436,7 @@ def evaluar_riesgo_hibrido(
     reajuste_polinomico: bool = False,
     cobertura_reajuste: float = 0.80,
     peso_materiales: float = 0.55,
-    n_competidores: int = 5,
+    n_competidores: int | None = None,
     margen_meta_pct: float = 8.0,
     tipo_mandante: str | None = None,
     mandante: str | None = None,
@@ -416,13 +444,62 @@ def evaluar_riesgo_hibrido(
     n_iteraciones: int = 3000,
     semilla: int = 20261219,
     ipmic: dict | None = None,
+    datos_mercado: dict | None = None,
 ) -> dict:
     """Combina M7 (desierta) + Monte Carlo correlacionado (INE) + P(ganar) -> Valor Esperado."""
+    presupuesto_actualizado_clp = _validar_finito("presupuesto_actualizado_clp", presupuesto_actualizado_clp)
+    costo_sobre_presupuesto_ratio = _validar_finito("costo_sobre_presupuesto_ratio", costo_sobre_presupuesto_ratio)
+    peso_materiales = _validar_finito("peso_materiales", peso_materiales)
+    cobertura_reajuste = _validar_finito("cobertura_reajuste", cobertura_reajuste)
+    margen_meta_pct = _validar_finito("margen_meta_pct", margen_meta_pct)
+    if oferta_clp is not None:
+        oferta_clp = _validar_finito("oferta_clp", oferta_clp)
+    if costo_estimado_clp is not None:
+        costo_estimado_clp = _validar_finito("costo_estimado_clp", costo_estimado_clp)
+    if costo_ofertar_clp is not None:
+        costo_ofertar_clp = _validar_finito("costo_ofertar_clp", costo_ofertar_clp)
+    if isinstance(plazo_meses, bool) or not (1 <= int(plazo_meses) <= 120):
+        raise ValueError("plazo_meses debe estar entre 1 y 120 meses.")
+    if isinstance(n_iteraciones, bool) or not (100 <= int(n_iteraciones) <= 20_000):
+        raise ValueError("n_iteraciones debe estar entre 100 y 20.000.")
     if presupuesto_actualizado_clp <= 0:
         raise ValueError("presupuesto_actualizado_clp debe ser mayor a cero.")
+    if not (0.0 <= peso_materiales <= 1.0):
+        raise ValueError("peso_materiales debe estar entre 0 y 1.")
+    if not (0.0 <= cobertura_reajuste <= 1.0):
+        raise ValueError("cobertura_reajuste debe estar entre 0 y 1.")
+    if costo_sobre_presupuesto_ratio <= 0:
+        raise ValueError("costo_sobre_presupuesto_ratio debe ser mayor a cero.")
+    if oferta_clp is not None and oferta_clp <= 0:
+        raise ValueError("oferta_clp debe ser mayor a cero.")
+    if costo_estimado_clp is not None and costo_estimado_clp <= 0:
+        raise ValueError("costo_estimado_clp debe ser mayor a cero.")
+    if costo_ofertar_clp is not None and costo_ofertar_clp < 0:
+        raise ValueError("costo_ofertar_clp no puede ser negativo.")
+    if n_competidores is not None and (isinstance(n_competidores, bool) or int(n_competidores) < 1):
+        raise ValueError("n_competidores debe ser al menos 1.")
 
     datos_ipmic = ipmic or cargar_ipmic()
-    canasta = pesos_canasta or {f"division:{division}": 1.0}
+    canasta_raw = pesos_canasta or {f"division:{division}": 1.0}
+    if any(float(v) < 0 for v in canasta_raw.values()):
+        raise ValueError("Los pesos de pesos_canasta no pueden ser negativos.")
+    suma_pesos = sum(float(v) for v in canasta_raw.values())
+    if suma_pesos <= 0:
+        raise ValueError("La suma de pesos de pesos_canasta debe ser mayor a cero.")
+    canasta = {k: round(float(v) / suma_pesos, 6) for k, v in canasta_raw.items() if float(v) > 0}
+
+    # Si llegan datos de mercado en vivo, aprovechar competencia mediana real y TPM real
+    origen_competencia = "parametro_usuario" if n_competidores is not None else "defecto"
+    n_comp_efectivo = int(n_competidores) if n_competidores is not None else 5
+    tasa_fin_anual = None
+    if datos_mercado:
+        comp_res = (datos_mercado.get("comparables_recientes") or {}).get("resumen") or {}
+        if n_competidores is None and comp_res.get("competencia_mediana_oferentes"):
+            n_comp_efectivo = int(comp_res["competencia_mediana_oferentes"])
+            origen_competencia = "comparables_mercado_publico"
+        fin_ref = (datos_mercado.get("macro") or {}).get("costo_financiero_referencia") or {}
+        if fin_ref.get("tasa_anual_estimada_pct") is not None:
+            tasa_fin_anual = float(fin_ref["tasa_anual_estimada_pct"])
 
     costo_base = (
         float(costo_estimado_clp)
@@ -433,7 +510,7 @@ def evaluar_riesgo_hibrido(
     costo_estudiar = (
         float(costo_ofertar_clp)
         if costo_ofertar_clp is not None
-        else max(1_500_000.0, min(15_000_000.0, float(presupuesto_actualizado_clp) * 0.005))
+        else max(150_000.0, min(15_000_000.0, float(presupuesto_actualizado_clp) * 0.005))
     )
 
     # 1. Semáforo de desierta (M7 real)
@@ -457,6 +534,7 @@ def evaluar_riesgo_hibrido(
         n_iteraciones=n_iteraciones,
         semilla=semilla,
         ipmic=datos_ipmic,
+        tasa_financiera_anual_pct=tasa_fin_anual,
     )
 
     # 3. Evaluación detallada en la oferta objetivo (con Tornado Spearman completo)
@@ -469,11 +547,12 @@ def evaluar_riesgo_hibrido(
         incluir_tornado=True,
     )
     razon_obj = oferta_eval / presupuesto_actualizado_clp
-    ganar_obj = estimar_prob_ganar(razon_obj, n_competidores=n_competidores, tipo_contrato=tipo_contrato)
+    ganar_obj = estimar_prob_ganar(razon_obj, n_competidores=n_comp_efectivo, tipo_contrato=tipo_contrato)
     ve_obj = ganar_obj["prob_ganar"] * (1.0 - p_desierta) * mc_objetivo["margen_esperado_clp"] - costo_estudiar
 
     # 4. Curva de Valor Esperado sobre la grilla de precios candidatos
-    razones = sorted({*GRILLA_RAZONES_DEFECTO, round(razon_obj, 4)})
+    grilla_extra = (1.20, 1.25) if (costo_base / presupuesto_actualizado_clp) > 0.98 else ()
+    razones = sorted({*GRILLA_RAZONES_DEFECTO, *grilla_extra, round(razon_obj, 4)})
     curva: list[dict] = []
     for r in razones:
         p_of = presupuesto_actualizado_clp * r
@@ -485,7 +564,7 @@ def evaluar_riesgo_hibrido(
             margen_meta_pct=margen_meta_pct,
             incluir_tornado=False,
         )
-        pg = estimar_prob_ganar(r, n_competidores=n_competidores, tipo_contrato=tipo_contrato)
+        pg = estimar_prob_ganar(r, n_competidores=n_comp_efectivo, tipo_contrato=tipo_contrato)
         ve = pg["prob_ganar"] * (1.0 - p_desierta) * mc["margen_esperado_clp"] - costo_estudiar
         curva.append({
             "razon_sobre_presupuesto_actualizado": round(r, 4),
@@ -516,6 +595,13 @@ def evaluar_riesgo_hibrido(
     advertencias = [desierta_m7["advertencia_monto"]]
     if ganar_obj["advertencia"]:
         advertencias.append(ganar_obj["advertencia"])
+    if datos_mercado and origen_competencia == "comparables_mercado_publico":
+        n_muestra = ((datos_mercado.get("comparables_recientes") or {}).get("resumen") or {}).get("n_con_competencia", 0)
+        if 0 < n_muestra < 3:
+            advertencias.append(
+                f"Competencia estimada con pocos comparables recientes (n={n_muestra}); "
+                "ajusta n_competidores si conoces mejor el mercado local."
+            )
     advertencias.append(
         "Los desvíos de ejecución/productividad y extensión de plazo son supuestos editables "
         "hasta calibrar con datos reales de ejecución (modificaciones MOP o historial propio)."
@@ -535,11 +621,14 @@ def evaluar_riesgo_hibrido(
             "reajuste_polinomico": reajuste_polinomico,
             "cobertura_reajuste": cobertura_reajuste if reajuste_polinomico else 0.0,
             "peso_materiales": peso_materiales,
-            "n_competidores_esperados": n_competidores,
+            "n_competidores_esperados": n_comp_efectivo,
+            "origen_competencia": origen_competencia,
+            "tasa_financiera_anual_pct": tasa_fin_anual,
             "n_iteraciones": n_iteraciones,
             "semilla": semilla,
             "canasta_ine": canasta,
         },
+        "mercado_vivo": datos_mercado,
         "desierta_m7": desierta_m7,
         "probabilidad_ganar": ganar_obj,
         "monte_carlo_oferta": mc_objetivo,
@@ -572,10 +661,11 @@ def evaluar_riesgo_hibrido_caso(
     reajuste_polinomico: bool = False,
     cobertura_reajuste: float = 0.80,
     peso_materiales: float = 0.55,
-    n_competidores: int = 5,
+    n_competidores: int | None = None,
     margen_meta_pct: float = 8.0,
     n_iteraciones: int = 3000,
     semilla: int = 20261219,
+    datos_mercado: dict | None = None,
 ) -> dict:
     """Pipeline completo sobre una licitación indexada: Presupuesto al Presente → M7 + Monte Carlo."""
     pres = actualizar_presupuesto_caso(
@@ -615,6 +705,7 @@ def evaluar_riesgo_hibrido_caso(
         moneda=lic.get("moneda") or "CLP",
         n_iteraciones=n_iteraciones,
         semilla=semilla,
+        datos_mercado=datos_mercado,
     )
 
     return {

@@ -167,4 +167,90 @@ def test_mcp_riesgo_hibrido_evaluar_abierto_y_directo():
             assert d2["calculo_id"] in sesion.registro.calculos("C01", [d2["calculo_id"]])
             assert len(d2["monte_carlo_oferta"]["tornado_spearman"]) >= 4
 
+            # Error limpio si pasa n_iteraciones=0 (no silenciado por fallback)
+            r_err = await c.call_tool("riesgo_hibrido_evaluar", {"n_iteraciones": 0})
+            assert r_err.is_error and "n_iteraciones" in r_err.content[0].text
+
     asyncio.run(correr())
+
+
+def test_hibrido_licitacion_pequena_normaliza_canasta_y_valida_entradas():
+    # Licitación pequeña ($4M): costo de ofertar no puede ser $1,5M
+    peq = evaluar_riesgo_hibrido(
+        presupuesto_actualizado_clp=4_000_000,
+        codigo="1388974-34-L126",
+        pesos_canasta={"grupo:95": 60, "grupo:99": 40},  # sin normalizar -> debe normalizar a 0.6/0.4
+        n_iteraciones=500,
+    )
+    assert peq["parametros_simulacion"]["costo_ofertar_clp"] == 150_000
+    assert peq["parametros_simulacion"]["canasta_ine"] == {"grupo:95": 0.6, "grupo:99": 0.4}
+
+    # Cuando costo_estimado > presupuesto_actualizado, extiende grilla hasta 1.25x
+    ajustado = evaluar_riesgo_hibrido(
+        presupuesto_actualizado_clp=100_000_000,
+        costo_estimado_clp=105_000_000,
+        n_iteraciones=500,
+    )
+    razones = [c["razon_sobre_presupuesto_actualizado"] for c in ajustado["curva_valor_esperado"]]
+    assert 1.25 in razones
+
+    # Validación estricta de parámetros inválidos
+    for kwargs in [
+        {"plazo_meses": 0},
+        {"plazo_meses": True},
+        {"n_iteraciones": 10},
+        {"n_iteraciones": False},
+        {"peso_materiales": 1.5},
+        {"peso_materiales": float("nan")},
+        {"cobertura_reajuste": -0.1},
+        {"cobertura_reajuste": float("inf")},
+        {"margen_meta_pct": float("nan")},
+        {"oferta_clp": float("nan")},
+        {"costo_estimado_clp": float("inf")},
+        {"n_competidores": 0},
+        {"costo_ofertar_clp": -100},
+        {"pesos_canasta": {"grupo:95": -1}},
+    ]:
+        with pytest.raises(ValueError):
+            evaluar_riesgo_hibrido(100_000_000, **kwargs)
+
+    for bad_pres in [float("nan"), float("inf"), True, 0, -1]:
+        with pytest.raises(ValueError):
+            evaluar_riesgo_hibrido(bad_pres, n_iteraciones=200)
+
+
+def test_propiedades_matematicas_cuantiles_monotonicidad_y_plazos_largos():
+    kw = dict(
+        presupuesto_actualizado_clp=300_000_000,
+        pesos_canasta={"grupo:95": 0.5, "grupo:99": 0.3, "division:42": 0.2},
+        n_iteraciones=1500,
+        semilla=12345,
+    )
+    r1 = evaluar_riesgo_hibrido(**kw)
+    r2 = evaluar_riesgo_hibrido(**kw)
+    assert r1 == r2  # determinismo exacto
+
+    mc = r1["monte_carlo_oferta"]
+    assert mc["cvar_10_pct"] <= mc["margen_p10_pct"] <= mc["margen_mediano_pct"] <= mc["margen_p90_pct"]
+
+    # Monotonicidad estricta en la curva de precios (Common Random Numbers)
+    curva = r1["curva_valor_esperado"]
+    for a, b in zip(curva, curva[1:]):
+        assert b["margen_esperado_pct"] >= a["margen_esperado_pct"]
+        assert b["prob_perdida_si_gana_pct"] <= a["prob_perdida_si_gana_pct"]
+        assert b["prob_ganar_pct"] <= a["prob_ganar_pct"]
+
+    # Reajuste polinómico reduce la dispersión (P90 - P10)
+    r_reaj = evaluar_riesgo_hibrido(**kw, reajuste_polinomico=True)
+    disp_sin = mc["margen_p90_pct"] - mc["margen_p10_pct"]
+    disp_con = r_reaj["monte_carlo_oferta"]["margen_p90_pct"] - r_reaj["monte_carlo_oferta"]["margen_p10_pct"]
+    assert disp_con < disp_sin
+
+    # Plazos largos (>24m) usan composición multi-bloque: 8 años sin reajuste destruye margen,
+    # pero con reajuste polinómico el P10 queda contenido.
+    r_48 = evaluar_riesgo_hibrido(**kw, plazo_meses=48)
+    r_96_sin = evaluar_riesgo_hibrido(**kw, plazo_meses=96, reajuste_polinomico=False)
+    r_96_con = evaluar_riesgo_hibrido(**kw, plazo_meses=96, reajuste_polinomico=True)
+    assert r_48["monte_carlo_oferta"]["margen_p10_pct"] > -25.0
+    assert r_96_con["monte_carlo_oferta"]["margen_p10_pct"] > r_96_sin["monte_carlo_oferta"]["margen_p10_pct"] + 20.0
+    assert r_96_con["monte_carlo_oferta"]["margen_p10_pct"] > -20.0

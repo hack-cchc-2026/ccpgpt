@@ -54,7 +54,29 @@ def main(argv=None) -> int:
     ah.add_argument("--dir", type=Path, default=DIR_FOTOS)
     ah.add_argument("--guia", action="store_true",
                     help="Abre una guía con dibujo (para quien no tiene la extensión)")
+    mk = sub.add_parser("mercado", help="Trae indicadores macro, INE IPMIC y comparables adjudicados recientes")
+    mk.add_argument("--refrescar-ine", action="store_true", help="Descarga último CSV IPMIC desde ine.gob.cl")
+    mk.add_argument("--region", help="Región para buscar comparables adjudicados")
+    mk.add_argument("--comprador", help="Organismo comprador para comparables (ej. vialidad, serviu)")
+    mk.add_argument("--tipo", help="Tipo de licitación (ej. O1, LP, LQ, LR)")
+    mk.add_argument("--comparables", type=int, default=5, help="Cantidad de comparables recientes (default 5)")
+    mk.add_argument("--sin-comparables", action="store_true", help="Solo macro + INE IPMIC, sin consultar MP")
+    mk.add_argument("--meses", type=int, default=12, help="Ventana de meses hacia atrás para comparables")
     a = ap.parse_args(argv)
+
+    if a.orden == "mercado":
+        from extractor.mercado import consultar_mercado
+        res = consultar_mercado(
+            region=a.region,
+            comprador=a.comprador,
+            tipo=a.tipo,
+            refrescar_ine=a.refrescar_ine,
+            incluir_comparables=not a.sin_comparables,
+            max_comparables=a.comparables,
+            meses_atras=a.meses,
+        )
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0
 
     if a.orden == "adjuntos":
         codigo = a.codigo.strip().upper()

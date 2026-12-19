@@ -250,9 +250,41 @@ PROPIAS = [
                       "description": "Solo con monto_clp: 41 edificios, 42 obras civiles, 43 especializadas."},
          "institucion": {"type": ["string", "null"], "enum": ["MOP", "SERVIU", "MINVU Subsecretaría", "Otra", None],
                          "description": "Solo con monto_clp: institución para el semáforo M7."},
+         "region": {"type": ["string", "null"],
+                    "description": "Opcional con usar_mercado_vivo=true: región para filtrar comparables."},
+         "usar_mercado_vivo": {"type": ["boolean", "null"],
+                               "description": "Si es true, consulta mindicador (TPM real) y comparables adjudicados recientes en MP para calibrar competencia y tasa financiera (default false)."},
+         "max_comparables": {"type": ["integer", "null"],
+                             "description": "Cantidad de comparables recientes cuando usar_mercado_vivo=true (default 5)."},
+         "refrescar_ine": {"type": ["boolean", "null"],
+                           "description": "Si es true, descarga el último CSV oficial del INE IPMIC antes de calcular (default false)."},
          "n_iteraciones": {"type": ["integer", "null"], "description": "Escenarios Monte Carlo (default 3000)."}},
          "required": []},
      "annotations": {"readOnlyHint": True}},
+    {"name": "mercado_consultar",
+     "description": (
+         "Extractor de información de mercado en vivo (sin ticket ni CAPTCHA): "
+         "(1) indicadores macroeconómicos del día vía mindicador.cl (UF, UTM, dólar, IPC, TPM y "
+         "tasa financiera estimada para obras, cobre), (2) estado del índice oficial INE IPMIC "
+         "(con opción refrescar_ine=true para bajar los meses nuevos desde ine.gob.cl y actualizar "
+         "la base local), y (3) comparables de obras adjudicadas recientes en Mercado Público vía "
+         "OCDS (competencia mediana de oferentes y brecha adjudicado/presupuesto, sin guardar RUT "
+         "ni nombres de proveedores). Si hay un caso abierto y no indicas filtros, usa la región, "
+         "mandante y tipo de la licitación abierta y devuelve un calculo_id citable en F4."),
+     "inputSchema": {**_OBJ, "properties": {
+         "region": {"type": ["string", "null"], "description": "Región para comparables (ej. 'Biobío')."},
+         "comprador": {"type": ["string", "null"], "description": "Organismo comprador (ej. 'vialidad', 'serviu')."},
+         "tipo": {"type": ["string", "null"], "description": "Tipo de licitación (ej. 'O1', 'LP', 'LQ', 'LR')."},
+         "palabras": {"type": ["array", "null"], "items": {"type": "string"},
+                      "description": "Palabras clave de obra para filtrar comparables."},
+         "refrescar_ine": {"type": ["boolean", "null"],
+                           "description": "Si es true, descarga el último CSV IPMIC desde ine.gob.cl (default false)."},
+         "incluir_comparables": {"type": ["boolean", "null"],
+                                 "description": "Si es true, busca obras adjudicadas recientes en MP/OCDS (default true)."},
+         "max_comparables": {"type": ["integer", "null"], "description": "Entre 1 y 15 (default 5)."},
+         "meses_atras": {"type": ["integer", "null"], "description": "Ventana hacia atrás en meses (default 12)."}},
+         "required": []},
+     "annotations": {"readOnlyHint": True, "openWorldHint": True}},
 ]
 ESCRIBEN = {"hallazgo_registrar", "candidato_descartar"}
 
@@ -292,6 +324,8 @@ def ejecutar(sesion: Sesion, nombre: str, args: dict) -> tuple[str, bool]:
             return json.dumps(sesion.actualizar_presupuesto(args), ensure_ascii=False), False
         if nombre == "riesgo_hibrido_evaluar":
             return json.dumps(sesion.evaluar_riesgo_hibrido(args), ensure_ascii=False), False
+        if nombre == "mercado_consultar":
+            return json.dumps(sesion.mercado(args), ensure_ascii=False), False
         return sesion.herramientas()(nombre, args), False
     except (ErrorHerramienta, ErrorConector) as e:
         return str(e), True

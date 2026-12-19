@@ -65,10 +65,55 @@ def test_normalizar_anio_mes_invalido():
     ("Mejoramiento puente y accesos ruta S-10", "Dirección de Vialidad", "42"),
     ("Reposición Escuela Básica Los Álamos", "Dirección de Arquitectura", "41"),
     ("Mantención instalación eléctrica y alumbrado público", "Municipalidad", "43"),
+    ("CONSTRUCCION ALUMBRADO FOTOVOLTAICO SECTOR HUENAO RUTA W-571", "Municipalidad", "43"),
+    ("SERVICIO MANTENCIÓN REPARACIÓN CALDERAS A PELLET", "Escuela Rural", "43"),
 ])
 def test_detectar_division(nombre, mandante, esperado):
     cod, _ = detectar_division(nombre, mandante)
     assert cod == esperado
+
+
+def test_fecha_base_posterior_a_destino_avisa_deflactacion():
+    res = actualizar_presupuesto_global(100_000_000, "2026-10", "2024-01", division="42")
+    assert res["meses_desfase"] < 0
+    assert any("deflactación" in a for a in res["avisos"])
+
+
+@pytest.mark.parametrize("fecha_sucia", [
+    "2024-13", "2024-00", "99/2024", "", "   ", "2024-03; DROP TABLE", "marzo 2024 extra"
+])
+def test_normalizar_anio_mes_rechaza_entradas_sucias(fecha_sucia):
+    with pytest.raises(ValueError):
+        normalizar_anio_mes(fecha_sucia)
+
+
+@pytest.mark.parametrize("monto_malo", [float("nan"), float("inf"), float("-inf"), True, False, 0, -50])
+def test_actualizar_global_rechaza_montos_no_finitos_o_booleanos(monto_malo):
+    with pytest.raises(ValueError):
+        actualizar_presupuesto_global(monto_malo, "2024-01")
+
+
+def test_actualizar_itemizado_tolera_partidas_en_cero_y_rechaza_negativas():
+    from agente.reglas.presupuesto import actualizar_itemizado
+    partidas = [
+        {"codigo": "1.1", "descripcion": "Hormigón G25", "unidad": "m3", "cantidad": "10", "precio_unitario": "100000"},
+        {"codigo": "1.2", "descripcion": "Acero A630", "unidad": "kg", "cantidad": "0", "precio_unitario": "1500"},
+    ]
+    res = actualizar_itemizado(partidas, "2023-01", "2026-10")
+    assert res["monto_original_clp"] == 1_000_000
+    assert res["partidas"][1]["total_actualizado_clp"] == 0
+    assert res["partidas"][1]["precio_unitario_actualizado_clp"] > 0
+
+    with pytest.raises(ValueError):
+        actualizar_itemizado(
+            [{"codigo": "1.1", "descripcion": "Hormigón", "unidad": "m3", "cantidad": "-1", "precio_unitario": "1000"}],
+            "2023-01",
+        )
+    with pytest.raises(ValueError):
+        actualizar_itemizado(
+            [{"codigo": "1.1", "descripcion": "Hormigón", "unidad": "m3", "cantidad": "0", "precio_unitario": "1000"}],
+            "2023-01",
+        )
 
 
 @pytest.mark.parametrize("descripcion, nivel, codigo", [

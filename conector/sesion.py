@@ -265,8 +265,8 @@ class Sesion:
         monto_clp = args.get("monto_clp")
         fecha_base = args.get("fecha_base")
         fecha_destino = args.get("fecha_destino")
-        plazo_meses = int(args.get("plazo_meses") or 12)
-        rezago_meses = int(args.get("rezago_meses") or 12)
+        plazo_meses = 12 if args.get("plazo_meses") is None else int(args["plazo_meses"])
+        rezago_meses = 12 if args.get("rezago_meses") is None else int(args["rezago_meses"])
         division = args.get("division") or "42"
 
         if monto_clp is not None:
@@ -324,19 +324,34 @@ class Sesion:
         monto_clp = args.get("monto_clp")
         fecha_base = args.get("fecha_base")
         fecha_destino = args.get("fecha_destino")
-        rezago_meses = int(args.get("rezago_meses") or 12)
-        plazo_meses = int(args.get("plazo_meses") or 12)
+        rezago_meses = 12 if args.get("rezago_meses") is None else int(args["rezago_meses"])
+        plazo_meses = 12 if args.get("plazo_meses") is None else int(args["plazo_meses"])
         oferta_clp = args.get("oferta_clp")
         costo_estimado_clp = args.get("costo_estimado_clp")
         costo_ofertar_clp = args.get("costo_ofertar_clp")
         tipo_contrato = args.get("tipo_contrato") or "suma_alzada"
         reajuste = bool(args.get("reajuste_polinomico", False))
-        n_comp = int(args.get("n_competidores") or 5)
-        margen_meta = float(args.get("margen_meta_pct") if args.get("margen_meta_pct") is not None else 8.0)
+        n_comp = int(args["n_competidores"]) if args.get("n_competidores") is not None else None
+        margen_meta = 8.0 if args.get("margen_meta_pct") is None else float(args["margen_meta_pct"])
         division = args.get("division") or "42"
-        n_iter = int(args.get("n_iteraciones") or 3000)
+        n_iter = 3000 if args.get("n_iteraciones") is None else int(args["n_iteraciones"])
+        usar_mercado_vivo = bool(args.get("usar_mercado_vivo", False))
+        refrescar_ine = bool(args.get("refrescar_ine", False))
+        max_comp = 5 if args.get("max_comparables") is None else int(args["max_comparables"])
 
         if monto_clp is not None:
+            datos_mercado = None
+            if usar_mercado_vivo or refrescar_ine:
+                from extractor.mercado import consultar_mercado
+                datos_mercado = consultar_mercado(
+                    region=args.get("region"),
+                    comprador=args.get("comprador"),
+                    refrescar_ine=refrescar_ine,
+                    incluir_comparables=usar_mercado_vivo,
+                    max_comparables=max_comp,
+                    obtener=self._get,
+                    obtener_post=self._post,
+                )
             try:
                 pres_act = float(monto_clp)
                 act = None
@@ -359,12 +374,27 @@ class Sesion:
                     margen_meta_pct=margen_meta,
                     tipo_mandante=args.get("institucion"),
                     n_iteraciones=n_iter,
+                    datos_mercado=datos_mercado,
                 )
             except ValueError as e:
                 raise ErrorConector(str(e)) from e
             return {"modo_consulta": "monto_directo", "presupuesto_al_presente": act, **res}
 
         codigo, _ = self.caso()
+        datos_mercado = None
+        if usar_mercado_vivo or refrescar_ine:
+            lic = self.indice.licitacion(codigo) or {}
+            from extractor.mercado import consultar_mercado
+            datos_mercado = consultar_mercado(
+                region=args.get("region") or lic.get("region"),
+                comprador=args.get("comprador") or lic.get("mandante"),
+                tipo=lic.get("tipo_licitacion"),
+                refrescar_ine=refrescar_ine,
+                incluir_comparables=usar_mercado_vivo,
+                max_comparables=max_comp,
+                obtener=self._get,
+                obtener_post=self._post,
+            )
         try:
             res = evaluar_riesgo_hibrido_caso(
                 self.indice,
@@ -381,6 +411,7 @@ class Sesion:
                 n_competidores=n_comp,
                 margen_meta_pct=margen_meta,
                 n_iteraciones=n_iter,
+                datos_mercado=datos_mercado,
             )
         except ValueError as e:
             raise ErrorConector(str(e)) from e
@@ -396,6 +427,51 @@ class Sesion:
                 "Cita este calculo_id si usas estas cifras en un hallazgo y repite sus advertencias."
             ),
         }
+
+    def mercado(self, args: dict) -> dict:
+        """Extrae indicadores macro (mindicador), INE IPMIC y comparables adjudicados recientes."""
+        from extractor.mercado import consultar_mercado
+
+        region = args.get("region")
+        comprador = args.get("comprador")
+        tipo = args.get("tipo")
+        palabras = args.get("palabras")
+        refrescar_ine = bool(args.get("refrescar_ine", False))
+        incluir_comparables = True if args.get("incluir_comparables") is None else bool(args["incluir_comparables"])
+        max_comparables = 5 if args.get("max_comparables") is None else int(args["max_comparables"])
+        meses_atras = 12 if args.get("meses_atras") is None else int(args["meses_atras"])
+
+        # Si hay caso abierto y el usuario no fijó filtros, inferir región/mandante/tipo del caso
+        codigo_abierto = self._leer("caso")
+        if codigo_abierto and not any((region, comprador, tipo, palabras)):
+            lic = self.indice.licitacion(codigo_abierto) or {}
+            region = lic.get("region")
+            comprador = lic.get("mandante")
+            tipo = lic.get("tipo_licitacion")
+
+        res = consultar_mercado(
+            region=region,
+            comprador=comprador,
+            tipo=tipo,
+            palabras=palabras,
+            refrescar_ine=refrescar_ine,
+            incluir_comparables=incluir_comparables,
+            max_comparables=max_comparables,
+            meses_atras=meses_atras,
+            obtener=self._get,
+            obtener_post=self._post,
+        )
+        if codigo_abierto:
+            cid = self.registro.guardar_calculo(
+                codigo_abierto, "mercado_consultar", args, res, "mkt"
+            )
+            return {
+                "calculo_id": cid,
+                "caso": codigo_abierto,
+                **res,
+                "nota": "Datos de mercado en vivo. Cita este calculo_id si usas estas cifras en un hallazgo.",
+            }
+        return res
 
 
 HERRAMIENTAS_CASO = [h["name"] for h in herramientas_disponibles()]
