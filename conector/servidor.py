@@ -23,14 +23,19 @@ log = logging.getLogger("ccpgpt.conector")
 
 INSTRUCCIONES = SYSTEM_COMUN + """
 Cómo trabajar con este conector:
-- licitaciones_buscar busca en Mercado Público (estado, región, comunas, tipo, texto).
-  licitacion_descargar baja la ficha y los datos de una licitación por su código.
+- licitaciones_buscar busca en Mercado Público (estado, región, comunas, tipo, texto, palabras).
+  Cuando el usuario pregunte por un proyecto o un código BIP, busca primero por el código BIP y
+  también por el nombre del recinto/obra usando sinónimos y quitando verbos de etapa (reposición,
+  mejoramiento, terminación), para detectar si hubo llamados anteriores, desiertas o relicitaciones.
+- licitacion_descargar baja la ficha pública y los datos OCDS de una licitación por su código.
 - casos_listar muestra las licitaciones descargadas. caso_abrir prepara una (índice local,
   reglas y candidatos) y entrega la ficha, los documentos y los candidatos. Pregunta al
   usuario si revisa como mandante (quien publica) u ofertante (quien postula) si no lo dijo.
-- Las demás herramientas trabajan sobre la licitación abierta.
-- hallazgo_registrar verifica cada cita contra el documento: si la rechaza, lee el mensaje,
-  vuelve a leer la página y corrige. Nunca inventes una cita para que pase.
+- Las demás herramientas trabajan sobre la licitación abierta (incluye dato_validar para revisar
+  montos, IVA, fechas y discrepancias entre ficha y OCDS).
+- hallazgo_registrar verifica cada cita contra el documento (y permite hasta 3 citas_adicionales
+  para hallazgos que cruzan documentos): si la rechaza, lee el mensaje, vuelve a leer la página
+  y corrige. Nunca inventes una cita ni una cifra para que pase.
 - Al terminar, usa hallazgos_ver y entrega un resumen corto al usuario.
 """
 
