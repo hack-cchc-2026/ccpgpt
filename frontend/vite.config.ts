@@ -8,6 +8,8 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'AGENTE_') // nunca con prefijo VITE_: no llega al navegador
   const raiz = path.resolve(import.meta.dirname, env.AGENTE_RAIZ ?? '..')
   return {
+    // dos páginas: el panel (index.html) y el pitch en una pestaña aparte (pitch.html)
+    build: { rollupOptions: { input: { panel: path.resolve(import.meta.dirname, 'index.html'), pitch: path.resolve(import.meta.dirname, 'pitch.html') } } },
     plugins: [
       react(),
       puenteAgente({
