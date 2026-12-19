@@ -14,6 +14,16 @@ from agente.herramientas.ejecutor import Herramientas
 from agente.herramientas.registro import Registro
 from agente.ingesta.indice import Indice
 from agente.reglas.consistencia import candidatos_itemizado_eett
+from agente.reglas.presupuesto import (
+    actualizar_presupuesto_caso,
+    actualizar_presupuesto_global,
+    prueba_estres_costos,
+    tabla_sensibilidad_rezago,
+)
+from agente.reglas.riesgo_hibrido import (
+    evaluar_riesgo_hibrido,
+    evaluar_riesgo_hibrido_caso,
+)
 from agente.router import enrutar_pedido, plan_ejecucion
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -249,6 +259,143 @@ class Sesion:
             raise ErrorConector("Indica el pedido del usuario en «consulta».")
         ruta = enrutar_pedido(consulta, cliente=None, aclaraciones=aclaraciones)
         return plan_ejecucion(ruta)
+
+    def actualizar_presupuesto(self, args: dict) -> dict:
+        """Trae al presente el presupuesto del caso abierto o de un monto entregado."""
+        monto_clp = args.get("monto_clp")
+        fecha_base = args.get("fecha_base")
+        fecha_destino = args.get("fecha_destino")
+        plazo_meses = int(args.get("plazo_meses") or 12)
+        rezago_meses = int(args.get("rezago_meses") or 12)
+        division = args.get("division") or "42"
+
+        if monto_clp is not None:
+            if not fecha_base:
+                raise ErrorConector(
+                    "Cuando indicas monto_clp directo debes entregar también fecha_base "
+                    "(ej. '2024-03' o 'marzo 2024')."
+                )
+            try:
+                act = actualizar_presupuesto_global(
+                    monto_clp, fecha_base, fecha_destino=fecha_destino, division=division
+                )
+                estres = prueba_estres_costos(
+                    act["monto_actualizado_clp"], division=division, plazo_meses=plazo_meses
+                )
+                sens = tabla_sensibilidad_rezago(
+                    monto_clp, fecha_destino=fecha_destino, division=division
+                )
+            except ValueError as e:
+                raise ErrorConector(str(e)) from e
+            return {
+                "modo_consulta": "monto_directo",
+                "resumen": act,
+                "sensibilidad_rezago": sens,
+                "prueba_estres": estres,
+            }
+
+        codigo, _ = self.caso()
+        try:
+            resultado = actualizar_presupuesto_caso(
+                self.indice,
+                codigo,
+                fecha_base=fecha_base,
+                fecha_destino=fecha_destino,
+                rezago_meses_defecto=rezago_meses,
+                plazo_meses=plazo_meses,
+            )
+        except ValueError as e:
+            raise ErrorConector(str(e)) from e
+
+        cid = self.registro.guardar_calculo(
+            codigo, "presupuesto_actualizar", args, resultado, "pres"
+        )
+        return {
+            "calculo_id": cid,
+            **resultado,
+            "nota": (
+                "Presupuesto actualizado con índices oficiales INE IPMIC (base 2019=100). "
+                "Cita este calculo_id si usas estas cifras en un hallazgo."
+            ),
+        }
+
+    def evaluar_riesgo_hibrido(self, args: dict) -> dict:
+        """Ejecuta Presupuesto al Presente + M7 (desierta) + Monte Carlo correlacionado + VE."""
+        monto_clp = args.get("monto_clp")
+        fecha_base = args.get("fecha_base")
+        fecha_destino = args.get("fecha_destino")
+        rezago_meses = int(args.get("rezago_meses") or 12)
+        plazo_meses = int(args.get("plazo_meses") or 12)
+        oferta_clp = args.get("oferta_clp")
+        costo_estimado_clp = args.get("costo_estimado_clp")
+        costo_ofertar_clp = args.get("costo_ofertar_clp")
+        tipo_contrato = args.get("tipo_contrato") or "suma_alzada"
+        reajuste = bool(args.get("reajuste_polinomico", False))
+        n_comp = int(args.get("n_competidores") or 5)
+        margen_meta = float(args.get("margen_meta_pct") if args.get("margen_meta_pct") is not None else 8.0)
+        division = args.get("division") or "42"
+        n_iter = int(args.get("n_iteraciones") or 3000)
+
+        if monto_clp is not None:
+            try:
+                pres_act = float(monto_clp)
+                act = None
+                if fecha_base:
+                    act = actualizar_presupuesto_global(
+                        monto_clp, fecha_base, fecha_destino=fecha_destino, division=division
+                    )
+                    pres_act = act["monto_actualizado_clp"]
+                res = evaluar_riesgo_hibrido(
+                    presupuesto_actualizado_clp=pres_act,
+                    codigo=args.get("codigo") or "SIMULACION",
+                    division=division,
+                    oferta_clp=oferta_clp,
+                    costo_estimado_clp=costo_estimado_clp,
+                    costo_ofertar_clp=costo_ofertar_clp,
+                    plazo_meses=plazo_meses,
+                    tipo_contrato=tipo_contrato,
+                    reajuste_polinomico=reajuste,
+                    n_competidores=n_comp,
+                    margen_meta_pct=margen_meta,
+                    tipo_mandante=args.get("institucion"),
+                    n_iteraciones=n_iter,
+                )
+            except ValueError as e:
+                raise ErrorConector(str(e)) from e
+            return {"modo_consulta": "monto_directo", "presupuesto_al_presente": act, **res}
+
+        codigo, _ = self.caso()
+        try:
+            res = evaluar_riesgo_hibrido_caso(
+                self.indice,
+                codigo,
+                fecha_base=fecha_base,
+                fecha_destino=fecha_destino,
+                rezago_meses_defecto=rezago_meses,
+                plazo_meses=plazo_meses,
+                oferta_clp=oferta_clp,
+                costo_estimado_clp=costo_estimado_clp,
+                costo_ofertar_clp=costo_ofertar_clp,
+                tipo_contrato=tipo_contrato,
+                reajuste_polinomico=reajuste,
+                n_competidores=n_comp,
+                margen_meta_pct=margen_meta,
+                n_iteraciones=n_iter,
+            )
+        except ValueError as e:
+            raise ErrorConector(str(e)) from e
+
+        cid = self.registro.guardar_calculo(
+            codigo, "riesgo_hibrido_evaluar", args, res, "hib"
+        )
+        return {
+            "calculo_id": cid,
+            **res,
+            "nota": (
+                "Motor híbrido determinista (INE IPMIC + Logit M7 + Monte Carlo correlacionado). "
+                "Cita este calculo_id si usas estas cifras en un hallazgo y repite sus advertencias."
+            ),
+        }
 
 
 HERRAMIENTAS_CASO = [h["name"] for h in herramientas_disponibles()]

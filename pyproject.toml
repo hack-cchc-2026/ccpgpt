@@ -21,7 +21,7 @@ bip = ["requests", "polars>=1.0", "pyarrow", "pandas", "pyreadr"]   # tool del B
 
 # Paquetes en layout plano: sin esto, «pip install -e .» falla con dos paquetes de primer nivel.
 [tool.setuptools.packages.find]
-include = ["agente*", "bip*", "sea*", "conector*", "evals*", "extractor*"]
+include = ["agente*", "bip*", "sea*", "conector*", "evals*", "extractor*", "modelos*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

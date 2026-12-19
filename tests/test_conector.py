@@ -41,8 +41,8 @@ def test_expone_las_herramientas_del_harness_y_las_del_conector():
     assert {"proyecto_historial", "seia_expediente", "hallazgos_ver", "pedido_enrutar"} <= set(nombres)
     assert {"docs_buscar", "hallazgo_registrar", "candidato_descartar"} <= set(nombres)
     assert "dato_validar" in nombres
-    assert "riesgo_predecir" not in nombres                    # sin implementar: no se muestra
-    assert "presupuesto_actualizar" not in nombres             # desconectado (desarrollo paralelo)
+    assert "riesgo_predecir" not in nombres                    # sin implementar en catálogo del harness
+    assert {"presupuesto_actualizar", "riesgo_hibrido_evaluar"} <= set(nombres)
 
 
 def test_revision_completa_por_mcp_con_f4():

@@ -1,0 +1,82 @@
+{
+  "nombre": "M7 riesgo de licitación desierta",
+  "entrenamiento": "2020-2023",
+  "prueba": "2024-2025",
+  "coeficientes": {
+    "const": -4.784068829927217,
+    "hist_tasa_unidad": 0.23955417315214012,
+    "log_hist_n": 0.23040129506278823,
+    "log10_monto_clp": -0.47230958781311233,
+    "institucion_SERVIU": 0.580158342560162,
+    "tramo_monto_<5": -1.3173594910062898,
+    "tramo_monto_Otra moneda": 0.7262246684913958
+  },
+  "estandarizacion": {
+    "hist_tasa_unidad": {
+      "media": 0.010671378365073935,
+      "desv": 0.007762189374438827
+    },
+    "log_hist_n": {
+      "media": 3.480978008956142,
+      "desv": 1.4863515853715932
+    },
+    "log10_monto_clp": {
+      "media": 7.24473845669275,
+      "desv": 1.4394981911782134
+    }
+  },
+  "historial": {
+    "A": 50.0,
+    "P0": 0.01084010840108401
+  },
+  "tramos_millones": [
+    [
+      0,
+      5,
+      "<5"
+    ],
+    [
+      5,
+      20,
+      "5-20"
+    ],
+    [
+      20,
+      50,
+      "20-50"
+    ],
+    [
+      50,
+      100,
+      "50-100"
+    ],
+    [
+      100,
+      500,
+      "100-500"
+    ],
+    [
+      500,
+      1000000000000.0,
+      ">500"
+    ]
+  ],
+  "instituciones": [
+    "MOP",
+    "SERVIU",
+    "MINVU Subsecretaría",
+    "Otra"
+  ],
+  "imputacion_log10_monto_otra_moneda": 7.375494617647419,
+  "metricas_prueba": {
+    "pr_auc": 0.0188,
+    "pr_auc_ic95": [
+      0.0137,
+      0.0308
+    ],
+    "tasa_base": 0.0099,
+    "roc_auc": 0.637,
+    "top10_captura": "15/56"
+  },
+  "advertencia": "El monto de entrenamiento proviene del CSV de Mercado Público, que en muchas licitaciones adjudicadas trae el monto adjudicado en vez del presupuesto oficial. Reestimar con el presupuesto de la API antes de usar en producción."
+}

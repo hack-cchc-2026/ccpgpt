@@ -193,6 +193,66 @@ PROPIAS = [
                           "description": "Respuestas breves del usuario a aclaraciones previas."}},
          "required": ["consulta"]},
      "annotations": {"readOnlyHint": True}},
+    {"name": "presupuesto_actualizar",
+     "description": (
+         "Trae un presupuesto desfasado al presente usando los índices oficiales del INE "
+         "(IPMIC base anual 2019=100, ene-2019 a oct-2026 por división y 18 grupos de materiales). "
+         "Sobre la licitación abierta (sin pasar monto_clp): actualiza partida por partida si hay "
+         "itemizado o de forma global por división si no lo hay, busca la fecha base en los "
+         "documentos, entrega sensibilidad por rezago (6/12/18/24 meses), prueba de estrés con el "
+         "peor shock histórico de 12 meses (suma alzada vs reajuste polinómico) y devuelve un "
+         "calculo_id citable en hallazgo_registrar. También acepta monto_clp + fecha_base para "
+         "simular un presupuesto antes de publicar. Sin red."),
+     "inputSchema": {**_OBJ, "properties": {
+         "fecha_base": {"type": ["string", "null"],
+                        "description": "Mes base del presupuesto (ej. '2024-03' o 'marzo 2024'). "
+                                       "Si es null, busca en los documentos o aplica rezago_meses."},
+         "fecha_destino": {"type": ["string", "null"],
+                           "description": "Mes objetivo (ej. '2026-10'). Si es null, usa el último mes INE."},
+         "rezago_meses": {"type": ["integer", "null"],
+                          "description": "Rezago supuesto en meses si no hay fecha_base (por defecto 12)."},
+         "plazo_meses": {"type": ["integer", "null"],
+                         "description": "Plazo de ejecución en meses para la prueba de estrés (por defecto 12)."},
+         "monto_clp": {"type": ["number", "null"],
+                       "description": "Opcional: monto directo en CLP para simular sin abrir un caso."},
+         "division": {"type": ["string", "null"], "enum": ["41", "42", "43", None],
+                      "description": "Solo con monto_clp: 41 edificios, 42 obras civiles, 43 especializadas."}},
+         "required": []},
+     "annotations": {"readOnlyHint": True}},
+    {"name": "riesgo_hibrido_evaluar",
+     "description": (
+         "Evalúa el riesgo y la rentabilidad de ofertar en una licitación combinando: "
+         "(1) presupuesto traído al presente con INE IPMIC, (2) semáforo Logit M7 de desierta "
+         "(con historial real de 247 unidades de compra), (3) simulación de Monte Carlo "
+         "correlacionada por partida usando ventanas históricas reales del INE (margen esperado, "
+         "P10, CVaR10, probabilidad de pérdida y Tornado Spearman), y (4) curva de Valor Esperado "
+         "según precio ofertado. Funciona sobre la licitación abierta (devuelve calculo_id citable "
+         "en F4) o con monto_clp directo. Sin red."),
+     "inputSchema": {**_OBJ, "properties": {
+         "fecha_base": {"type": ["string", "null"],
+                        "description": "Mes base del presupuesto (ej. '2024-03'). Si es null, busca en documentos o usa rezago_meses."},
+         "fecha_destino": {"type": ["string", "null"], "description": "Mes objetivo (null = último mes INE)."},
+         "rezago_meses": {"type": ["integer", "null"], "description": "Rezago supuesto si no hay fecha_base (default 12)."},
+         "plazo_meses": {"type": ["integer", "null"], "description": "Plazo de ejecución en meses (default 12)."},
+         "oferta_clp": {"type": ["number", "null"],
+                        "description": "Precio a evaluar en CLP (default = presupuesto actualizado al presente)."},
+         "costo_estimado_clp": {"type": ["number", "null"],
+                                "description": "Costo base estimado por la constructora en CLP (default = 88% del presupuesto actualizado)."},
+         "costo_ofertar_clp": {"type": ["number", "null"], "description": "Costo hundido de estudiar y presentar la oferta."},
+         "tipo_contrato": {"type": ["string", "null"], "enum": ["suma_alzada", "precios_unitarios", None],
+                           "description": "Tipo de contrato (default suma_alzada)."},
+         "reajuste_polinomico": {"type": ["boolean", "null"],
+                                 "description": "Si el contrato incluye reajuste polinómico de materiales (default false)."},
+         "n_competidores": {"type": ["integer", "null"], "description": "Competidores esperados (default 5)."},
+         "margen_meta_pct": {"type": ["number", "null"], "description": "Margen mínimo objetivo en % (default 8.0)."},
+         "monto_clp": {"type": ["number", "null"], "description": "Opcional: monto directo en CLP sin abrir un caso."},
+         "division": {"type": ["string", "null"], "enum": ["41", "42", "43", None],
+                      "description": "Solo con monto_clp: 41 edificios, 42 obras civiles, 43 especializadas."},
+         "institucion": {"type": ["string", "null"], "enum": ["MOP", "SERVIU", "MINVU Subsecretaría", "Otra", None],
+                         "description": "Solo con monto_clp: institución para el semáforo M7."},
+         "n_iteraciones": {"type": ["integer", "null"], "description": "Escenarios Monte Carlo (default 3000)."}},
+         "required": []},
+     "annotations": {"readOnlyHint": True}},
 ]
 ESCRIBEN = {"hallazgo_registrar", "candidato_descartar"}
 
@@ -228,6 +288,10 @@ def ejecutar(sesion: Sesion, nombre: str, args: dict) -> tuple[str, bool]:
             return json.dumps(sesion.enrutar(args.get("consulta", ""),
                                              args.get("aclaraciones")),
                               ensure_ascii=False), False
+        if nombre == "presupuesto_actualizar":
+            return json.dumps(sesion.actualizar_presupuesto(args), ensure_ascii=False), False
+        if nombre == "riesgo_hibrido_evaluar":
+            return json.dumps(sesion.evaluar_riesgo_hibrido(args), ensure_ascii=False), False
         return sesion.herramientas()(nombre, args), False
     except (ErrorHerramienta, ErrorConector) as e:
         return str(e), True
