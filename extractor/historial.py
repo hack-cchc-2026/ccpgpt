@@ -329,7 +329,7 @@ def registros_al_dia(codigos: list[str], dir_cache: Path, hoy: date, base=None) 
     # «Sin ofertas recibidas» del buscador quiere decir desierta, no 0 ofertas: en Castro, 36 de 80 sí
     # tuvieron oferentes. Donde el registro lo dedujo de ese texto, vale el número de los archivos.
     deducidos = [c for c, x in r.items() if x and x.get("n_oferentes_origen") == "estado_buscador"]
-    de_base = base.registros(faltan + deducidos)
+    de_base = base.registros(faltan + deducidos, hoy)
     for c, x in de_base.items():
         if c not in deducidos:
             r[c] = x

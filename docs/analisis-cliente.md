@@ -4,6 +4,9 @@ La constructora pregunta cómo se comporta un organismo comprador: si aplaza pla
 tiempo, si deja licitaciones desiertas, si es confiable. El «cliente» es siempre el **organismo
 comprador** (mandante): una municipalidad, un SERVIU, el MOP, un gobierno regional, la JUNJI…
 
+> Con la base local ([datos-masivos.md](datos-masivos.md)) las etapas 3 y 4 salen en segundos; lo que sigue describe
+> la lectura en vivo, que queda para lo reciente y para quien no tenga la base.
+
 ## Flujo acordado
 
 | Etapa | Qué hace | Estado |

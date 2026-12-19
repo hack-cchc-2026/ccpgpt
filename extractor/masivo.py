@@ -50,6 +50,7 @@ COMPLETITUD_MINIMA = 0.95
 MONTO_MAXIMO = 1e13      # 10 billones de pesos: ninguna licitación de obras se acerca
 SIN_OFERTAS_MINIMO = 0.05       # en un mes completo, las sin oferentes son 10–20% de las del CSV
 RESOLUCION_DIAS, REBARRER_DIAS = 90, 7      # un mes barrido se relee mientras sus licitaciones se resuelven
+CERRADA_DIAS = 180
 FUENTE_CSV, FUENTE_OCDS, FUENTE_BUSCADOR = "csv", "ocds", "buscador"
 ESQUEMA = 1
 
@@ -698,16 +699,22 @@ class BaseMasiva:
                 [*map(str, ids), desde, (date.fromisoformat(hasta) + timedelta(days=1)).isoformat()])]
         return self._leer(f, [])
 
-    def registros(self, codigos: list[str]) -> dict[str, dict]:
-        """{código: registro} con la forma de historial.registro_de_foto; solo los ya resueltos: uno
-        abierto pudo cambiar después del corte y se mira en vivo."""
+    def registros(self, codigos: list[str], hoy: date | None = None) -> dict[str, dict]:
+        """{código: registro} con la forma de historial.registro_de_foto.
+
+        Solo los ya resueltos (uno abierto pudo cambiar y se mira en vivo) y los que el CSV da por
+        «Cerrada» hace más de CERRADA_DIAS: el MOP deja así casi 2.000 obras O1 sin registrar la
+        resolución. En una muestra, 35 de 36 seguían sin resolver en vivo (solo con OCDS, 15 de 18)."""
+        viejas = ((hoy or date.today()) - timedelta(days=CERRADA_DIAS)).isoformat()
+
         def f(db):
             uf, salida = _uf(db), {}
             hechos = {r["fuente"]: r["i"] for r in db.execute("SELECT fuente, MAX(importado) i FROM origen GROUP BY fuente")}
             for n in range(0, len(codigos), 500):
                 tanda = codigos[n:n + 500]
-                for r in db.execute(f"SELECT * FROM licitacion_historica WHERE final = 1 AND codigo IN "
-                                    f"({', '.join('?' * len(tanda))})", tanda):
+                for r in db.execute("SELECT * FROM licitacion_historica WHERE (final = 1 OR (estado = 'Cerrada' AND "
+                                    "fuentes LIKE 'csv%' AND cierre < ?)) AND codigo IN "
+                                    f"({', '.join('?' * len(tanda))})", [viejas, *tanda]):
                     salida[r["codigo"]] = registro(r, uf, max(hechos.values(), default=None))
             return salida
         return self._leer(f, {})

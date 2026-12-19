@@ -137,7 +137,10 @@ def test_desierta_sin_ofertas_sale_de_ocds_con_su_organismo(base):
 
 
 def test_una_abierta_no_sale_de_la_base(base):
-    assert base[0].registros(["966131-5-LE24", "966131-6-LE24"]) == {}
+    assert base[0].registros(["966131-5-LE24", "966131-6-LE24"], HOY) == {}
+    # Si lleva más de 180 días cerrada, en vivo diría lo mismo: se usa, pero sin darla por resuelta.
+    x = base[0].registros(["966131-5-LE24"], date(2025, 3, 20))["966131-5-LE24"]
+    assert (x["estado"], x["final"], x["fechas"]["resolucion_real"]) == ("Cerrada", False, None)
 
 
 def test_monto_oculto_no_es_presupuesto():
@@ -336,3 +339,30 @@ def test_una_bajada_cortada_se_retoma(tmp_path, monkeypatch):
     r = red.descargar_archivo(m.URL_MES.format("2024-1"), tmp_path / "x.zip")
     assert pedidos == [None, "bytes=3-"] and r["bytes"] == 6
     assert (tmp_path / "x.zip").read_bytes() == b"abcdef" and [p.name for p in tmp_path.iterdir()] == ["x.zip"]
+
+
+def test_regresion_castro_contra_la_descarga_una_por_una(tmp_path):
+    """Filas reales de la base contra las métricas medidas en vivo, licitación por licitación (231)."""
+    from pathlib import Path
+
+    from agente.reglas.metricas_cliente import metricas_cliente
+    carpeta = Path(__file__).parent / "fixtures" / "cliente"
+    vivo = json.loads((carpeta / "castro_metricas.json").read_text(encoding="utf-8"))["metricas"]
+    d = json.loads((carpeta / "castro_base_masiva.json").read_text(encoding="utf-8"))
+    db = m.abrir(tmp_path / "castro.sqlite")
+    db.executemany(f"INSERT INTO licitacion_historica ({', '.join(d['columnas'])}) "
+                   f"VALUES ({', '.join('?' * len(d['columnas']))})", d["filas"])
+    db.commit()
+    db.close()
+    b, hoy = m.BaseMasiva(tmp_path / "castro.sqlite"), date(2026, 12, 19)
+    universo = b.universo(["100127"], "2021-12-19", "2026-11-30")
+    assert len(universo) == 230                     # la 231 se publicó después del corte: se lee en vivo
+    x = metricas_cliente(universo, list(b.registros([u["codigo"] for u in universo], hoy).values()), hoy, True)
+    finales, esperados = x["resultados"]["finales_con_historial"], vivo["resultados"]["finales_con_historial"]
+    assert finales["adjudicada"]["casos"] == esperados["adjudicada"]["casos"] == 125
+    assert finales["revocada"]["casos"] == esperados["revocada"]["casos"] == 17
+    assert abs(finales["desierta"]["casos"] - esperados["desierta"]["casos"]) <= 1
+    assert x["plazos"]["cierre_a_resolucion_dias"]["mediana"] == vivo["plazos"]["cierre_a_resolucion_dias"]["mediana"]
+    # Diferencias conocidas (docs/datos-masivos.md): el atraso es un mínimo y hay menos «sin oferentes».
+    assert "nota_fecha_reprogramada" in x["plazos"]
+    assert x["competencia"]["sin_oferentes"]["pct"] < vivo["competencia"]["sin_oferentes"]["pct"]
