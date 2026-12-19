@@ -116,12 +116,12 @@ class Sesion:
     # --- Mercado Público (red, solo lectura, vía extractor/red.py) ---------------------
     def buscar(self, args: dict) -> dict:
         from extractor.busqueda import ErrorBusqueda, buscar
+        campos = ("palabras", "texto", "region", "comunas", "zona", "estado", "tipo", "categoria",
+                  "rubros", "comprador", "garantias", "presupuesto_publicado", "cierre", "desde",
+                  "hasta", "monto_min_clp", "monto_max_clp", "orden", "max_resultados")
+        kwargs = {k: args[k] for k in campos if args.get(k) not in (None, "", [])}
         try:
-            r = buscar(texto=args.get("texto") or "", region=args.get("region"),
-                       comunas=args.get("comunas") or None, estado=args.get("estado") or "publicada",
-                       tipo=args.get("tipo"), orden=args.get("orden") or "cierre",
-                       max_resultados=args.get("max_resultados") or 20, zona=args.get("zona"),
-                       obtener=self._post)
+            r = buscar(**kwargs, obtener=self._post, obtener_get=self._get)
         except ErrorBusqueda as e:
             raise ErrorConector(str(e)) from e
         descargadas = set(self.fotos())

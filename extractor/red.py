@@ -14,7 +14,7 @@ import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import certifi
 
@@ -77,6 +77,11 @@ def get(url: str) -> Respuesta:
     if not _permitida(url):
         raise ErrorRed(f"URL no permitida (solo https a {', '.join(sorted(DOMINIOS))}): {url}")
     return _pedir(url, "GET", None)
+
+
+def con_consulta(url: str, valor: str) -> str:
+    """url + valor codificado para una URL (el resto del proyecto no importa urllib)."""
+    return url + quote(valor)
 
 
 def post_buscador(filtros: dict) -> Respuesta:

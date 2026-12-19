@@ -55,27 +55,74 @@ PROPIAS = [
          "required": ["codigo", "modo"]},
      "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True}},
     {"name": "licitaciones_buscar",
-     "description": "Busca licitaciones en el buscador público de Mercado Público. Filtra por "
-                    "estado (por defecto publicada, es decir abierta), región, comunas, tipo y "
-                    "texto. El buscador no filtra por comuna: con comunas se busca cada una "
-                    "como texto y solo deja las que la nombran (en el nombre, la descripción o "
-                    "el organismo). Para Chiloé usa zona='chiloe'. Para obras, agrega en "
-                    "texto palabras como construcción, mejoramiento, conservación u obra. "
-                    "Devuelve código, nombre, organismo, monto, fechas, compras y reclamos por "
-                    "pago del organismo en 12 meses. Solo lee; tarda unos segundos por página.",
+     "description": (
+         "Busca licitaciones en Mercado Público (el buscador público de mercadopublico.cl). "
+         "Traduce el pedido del usuario a filtros; lo que no calce con un filtro va en "
+         "palabras. Cómo traducir:\n"
+         "- palabras: el buscador NO entiende sinónimos, plurales ni derivadas («vereda» no "
+         "trae «veredas»; «asfalto» no trae «pavimentación»). Pon el término del usuario y sus "
+         "sinónimos y formas usuales en licitaciones (ej. colegio → escuela, liceo, "
+         "establecimiento educacional; agua potable → APR, SSR, «agua potable rural»; "
+         "camino → ruta, vialidad, pavimentación). Se unen con «o». Un elemento con varias "
+         "palabras se busca como frase exacta: usa frases solo si deben ir juntas. No pongas "
+         "lugares, estados ni tipos en palabras: van en sus filtros.\n"
+         "- «obras», «construcción», «para constructoras» → categoria='obras' (rubros de "
+         "construcción; más preciso que la palabra «construcción», que también trae calderas o "
+         "fumigación). «consultorías», «diseños», «estudios de ingeniería» → "
+         "categoria='consultoria'.\n"
+         "- Lugar: región por nombre, número o romano; una comuna o ciudad → comunas=[...] y su "
+         "región; Chiloé → zona='chiloe'. El buscador no filtra por comuna: se deja solo lo que "
+         "nombra la comuna.\n"
+         "- «abiertas», «vigentes», «para postular» → estado='publicada' (por defecto). "
+         "«adjudicadas en noviembre» → estado='adjudicada', desde/hasta (fecha de adjudicación).\n"
+         "- «que cierran este mes / pronto» → cierre=['este_mes']; «el próximo mes» → "
+         "['proximo_mes'].\n"
+         "- «de la Municipalidad de X», «del MOP», «del SERVIU» → comprador (nombre del organismo).\n"
+         "- «sobre/bajo N millones» → monto_min_clp/monto_max_clp (solo las que publican monto). "
+         "«grandes» → tipo LR o LQ, orden='monto_mayor'. «chicas» → L1 o LE.\n"
+         "- «sin garantía» → garantias=['sin_garantia']; «con monto publicado» → "
+         "presupuesto_publicado=true.\n"
+         "Revisa en la respuesta consulta.terminos y avisos: si hay pocos resultados, prueba "
+         "otros sinónimos o quita filtros antes de decir que no hay. Devuelve código, nombre, "
+         "organismo, monto, fechas, compras y reclamos por pago del organismo en 12 meses. "
+         "Solo lee; cada página tarda ~1 s."),
      "inputSchema": {**_OBJ, "properties": {
-         "texto": {"type": ["string", "null"], "description": "Palabras a buscar."},
+         "palabras": {"type": ["array", "null"], "items": {"type": "string"},
+                      "description": "Términos unidos con «o»: palabra o frase exacta. "
+                                     "Incluye sinónimos y plurales."},
+         "texto": {"type": ["string", "null"],
+                   "description": "Código de licitación (ej. 3296-30-LP26). Para temas usa palabras."},
          "region": {"type": ["string", "null"],
-                    "description": "Nombre de la región (ej. Los Lagos) o su número."},
-         "comunas": {"type": ["array", "null"], "items": {"type": "string"}},
+                    "description": "Nombre (Los Lagos), número (10) o romano (X)."},
+         "comunas": {"type": ["array", "null"], "items": {"type": "string"},
+                     "description": "Comunas o ciudades; pon también la región."},
          "zona": {"type": ["string", "null"], "enum": ["chiloe", None],
-                  "description": "Atajo a las comunas de la zona."},
+                  "description": "Atajo a las comunas de la zona (y su región)."},
          "estado": {"type": ["string", "null"], "enum": ["publicada", "cerrada", "desierta",
                                                           "adjudicada", "revocada", "suspendida",
                                                           "todas", None]},
-         "tipo": {"type": ["string", "null"], "description": "L1, LE, LP, LQ, LR, LS, O1…"},
+         "tipo": {"type": ["string", "null"],
+                  "enum": ["L1", "LE", "LP", "LQ", "LR", "LS", "O1", "E2", "CO", "B2", "H2",
+                           "I2", "O2", None],
+                  "description": "L1 <100 UTM, LE 100-1000, LP 1000-2000, LQ 2000-5000, "
+                                 "LR >5000, O1 obras públicas (MOP), LS servicios personales."},
+         "categoria": {"type": ["string", "null"], "enum": ["obras", "consultoria", None]},
+         "rubros": {"type": ["array", "null"], "items": {"type": "string"},
+                    "description": "Códigos de rubro exactos (ej. 72131700). Casi siempre basta categoria."},
+         "comprador": {"type": ["string", "null"],
+                       "description": "Nombre del organismo (ej. «castro», «vialidad»)."},
+         "garantias": {"type": ["array", "null"], "items": {
+             "type": "string", "enum": ["sin_garantia", "fiel_cumplimiento", "seriedad", "otras"]}},
+         "presupuesto_publicado": {"type": ["boolean", "null"]},
+         "cierre": {"type": ["array", "null"], "items": {
+             "type": "string", "enum": ["este_mes", "proximo_mes", "tres_meses_o_mas"]},
+             "description": "Solo para publicadas."},
+         "desde": {"type": ["string", "null"], "description": "AAAA-MM-DD; no para publicadas."},
+         "hasta": {"type": ["string", "null"], "description": "AAAA-MM-DD; por defecto hoy."},
+         "monto_min_clp": {"type": ["integer", "null"]},
+         "monto_max_clp": {"type": ["integer", "null"]},
          "orden": {"type": ["string", "null"],
-                   "enum": ["cierre", "relevancia", "monto_mayor", "monto_menor", None]},
+                   "enum": ["cierre", "recientes", "relevancia", "monto_mayor", "monto_menor", None]},
          "max_resultados": {"type": ["integer", "null"], "description": "1 a 100, por defecto 20."}},
          "required": []},
      "annotations": {"readOnlyHint": True, "openWorldHint": True}},
