@@ -10,7 +10,8 @@ obras públicas:
   (licitación, fechas, monto, estado, garantías, admisibilidad o bases) sin correr el
   pipeline completo.
 
-Sin red y sin importar `anthropic` (compatible con `ClienteFalso`, `grabar`, `repetir`
+El clasificador determinista (`clasificar_rapido`) es el que usa el conector MCP: la IA
+de la persona razona y esto solo decide la ruta. Sin red y sin importar `anthropic` (compatible con `ClienteFalso`, `grabar`, `repetir`
 y `vivo`, y con modo determinista `cliente=None` para el conector MCP).
 """
 from __future__ import annotations
@@ -29,48 +30,18 @@ from agente.tipos import (
     DecisionRuta,
     EstadoRevision,
     FuenteSugerida,
+    Intencion,
     Modo,
     ModuloDesconectado,
     SalidaCondicion1,
     SalidaCondicion2,
 )
 
-MAX_ACLARACIONES = 2
 
-_RE_CODIGO_MP = re.compile(r"\b(\d{1,7}-\d{1,5}-[A-Z][A-Z0-9]\d{2})\b", re.IGNORECASE)
-_RE_CODIGO_BIP_EXPLICITO = re.compile(r"\bbip\s*(?:n[°ºo.]?\s*)?(\d{6,8}(?:-[0-9kK])?)\b", re.IGNORECASE)
-_RE_CODIGO_BIP_SUELTO = re.compile(r"\b([1-5]\d{7}(?:-[0-9kK])?)\b")
-
-_SEÑALES_VIDA_PROYECTO = (
-    "toda la vida", "vida del proyecto", "ciclo de vida", "historia", "historial",
-    "que paso con", "cuantas veces se licito", "relicitacion", "relicitaciones",
-    "desierta", "desiertas", "abandono", "paralizada", "paralizadas",
-    "riesgo completo", "diagnostico completo", "diagnostico integral",
-    "evaluacion completa", "analisis integral", "analisis completo",
-    "desde el bip", "evaluar proyecto", "trazabilidad", "seia", "rca",
-)
-
-_SEÑALES_DATO_ESPECIFICO: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("admisibilidad", ("admisible", "inadmisible", "antes de enviar", "revisa mi oferta",
-                       "revisar mi oferta", "mi oferta queda", "queda fuera de bases", "fuera de bases")),
-    ("fechas", ("cuando cierra", "fecha de cierre", "fechas", "cronograma", "plazo de cierre", "foro")),
-    ("monto", ("cual es el monto", "cuanto es el monto", "presupuesto oficial", "solo el presupuesto", "monto estimado")),
-    ("estado", ("estado de la", "esta abierta", "fue adjudicada", "quien gano", "adjudicacion")),
-    ("garantias", ("garantia", "garantias", "boleta de garantia")),
-    ("evaluacion", ("criterios de evaluacion", "ponderacion", "puntaje")),
-    ("documentos", ("adjuntos", "bases tecnicas", "bases administrativas", "eett", "itemizado", "laminas")),
-    ("licitacion", ("solo la licitacion", "ficha de la licitacion", "resumen de la licitacion", "dato especifico")),
-)
-
-# Sección de licitacion_ver que responde cada dato puntual.
 _SECCION_POR_DATO = {"fechas": "fechas", "monto": "montos", "estado": "resumen",
                      "garantias": "condiciones", "evaluacion": "evaluacion",
                      "documentos": "documentos", "licitacion": "todo", "admisibilidad": "condiciones"}
 
-# Pedido de búsqueda (sin código ni BIP): primero hay que encontrar la licitación.
-_SEÑALES_BUSQUEDA = ("busca", "buscar", "encuentra", "encontrar", "hay licitaciones",
-                     "alguna licitacion", "alguna obra", "publicada", "publicadas", "abierta",
-                     "abiertas", "vigente", "vigentes", "en cualquier region")
 _REGIONES = ("arica y parinacota", "tarapaca", "antofagasta", "atacama", "coquimbo", "valparaiso",
              "metropolitana", "o'higgins", "ohiggins", "maule", "nuble", "biobio", "araucania",
              "los rios", "los lagos", "aysen", "magallanes")
@@ -82,14 +53,7 @@ _NO_TERMINO = {"busca", "buscar", "encuentra", "obras", "obra", "licitaciones", 
                "region", "dame", "matriz", "monte", "carlo", "constructora", "soy", "como", "vale",
                "pena", "una", "uno", "mas", "y", "si", "hay", "cual", "cuales"}
 
-# Riesgo, presupuesto y decisión de ofertar: lo que responde el motor híbrido (Condición 1).
-_SEÑALES_RIESGO = (
-    "riesgo", "riesgos", "matriz", "monte carlo", "simulacion", "margen", "rentab",
-    "vale la pena", "conviene", "cuanto ofertar", "cuanto deberia ofertar", "precio de oferta",
-    "precio optimo", "valor esperado", "probabilidad de ganar", "perdida", "incertidumbre",
-    "presupuesto actualizado", "actualizar el presupuesto", "actualiza el presupuesto",
-    "traer al presente", "desfase", "desfasado", "ipmic", "alza de materiales", "sobrecosto",
-)
+
 # El producto atiende exclusivamente al sector privado (constructora ofertante).
 MODO_DEFECTO: Modo = "ofertante"
 MOTIVO_SIMULACION_DIRECTA = "Simulación directa para constructora"
@@ -97,12 +61,6 @@ MOTIVO_SIMULACION_DIRECTA = "Simulación directa para constructora"
 _RE_MONTO_MILLONES = re.compile(
     r"(\d+(?:[.,]\d+)?)\s*(mil\s+millones|millones|millon|mm\$?|mmclp)\b")
 _RE_MONTO_PESOS = re.compile(r"\$\s*(\d{1,3}(?:\.\d{3}){2,})")
-
-_PALABRAS_VACIAS_CONSULTA = {
-    "hola", "ayuda", "ayudame", "revisa", "revisar", "revisame", "analiza", "analizar",
-    "ver", "dime", "quiero", "saber", "sobre", "una", "un", "el", "la", "los", "las",
-    "de", "del", "en", "con", "por", "para", "esto", "eso", "proyecto", "obra", "licitacion",
-}
 
 _SYSTEM_ROUTER = """Eres el enrutador de entrada de ccpgpt, copiloto para constructoras privadas
 que evalúan y preparan ofertas a licitaciones de obras públicas en Chile.
@@ -130,16 +88,516 @@ Reglas:
    y en institucion "MOP", "SERVIU", "MINVU Subsecretaría", "Otra" o null."""
 
 
+MAX_ACLARACIONES = 2
+MAX_CARACTERES = 2000          # para señales y consulta: lo demás no cambia la ruta
+MAX_CARACTERES_CODIGOS = 100000  # los códigos se buscan en más texto (a veces van al final)
+MAX_PALABRAS_CONSULTA = 12
+
+# --- Limpieza del texto ---------------------------------------------------------------
+_GUIONES = dict.fromkeys(map(ord, "\u2010\u2011\u2012\u2013\u2014\u2212\u00ad"), "-")
+_RE_INVISIBLES = re.compile(r"[\u200b-\u200d\u2060\ufeff]")
+_RE_CONTROL = re.compile(r"\x1b\[[0-9;]*[A-Za-z]|[\x00-\x1f\x7f]")
+_RE_URL = re.compile(r"https?://\S+|www\.\S+", re.IGNORECASE)
+
+
+def _pre(texto) -> str:
+    """Texto seguro para clasificar: NFKC, guiones y espacios raros, sin control, con tope."""
+    s = unicodedata.normalize("NFKC", texto if isinstance(texto, str) else "")
+    s = _RE_INVISIBLES.sub("", s.translate(_GUIONES))
+    return _RE_CONTROL.sub(" ", s)[:MAX_CARACTERES_CODIGOS]
+
+
+def _recortar(texto: str) -> str:
+    """Pedidos larguísimos: el inicio y el final (donde suele ir la pregunta)."""
+    if len(texto) <= MAX_CARACTERES:
+        return texto
+    return texto[:MAX_CARACTERES // 2] + " … " + texto[-MAX_CARACTERES // 2:]
+
+
 def _norm(texto: str) -> str:
     s = unicodedata.normalize("NFKD", texto or "")
     s = "".join(c for c in s if not unicodedata.combining(c))
     return re.sub(r"\s+", " ", s.lower()).strip()
 
 
-def _detectar_modo(_texto_norm: str) -> Modo:
-    """Enfoque 100% privado (constructora): el modo siempre es ofertante."""
-    return MODO_DEFECTO
+def normalizar_aclaraciones(aclaraciones) -> list[str]:
+    """La IA puede mandar un texto, una lista con basura o nada: siempre lista de textos."""
+    if isinstance(aclaraciones, str):
+        aclaraciones = [aclaraciones]
+    if not isinstance(aclaraciones, (list, tuple)):
+        return []
+    return [_pre(a).strip() for a in aclaraciones if isinstance(a, str) and _pre(a).strip()]
 
+
+# --- Identificadores --------------------------------------------------------------------
+# Código de Mercado Público: 1234-56-LP26, también «3768 - 26 - LP26», dentro de URLs o de
+# nombres de archivo. SE, CM, AG y CC son órdenes de compra, no licitaciones.
+_RE_CODIGO_MP = re.compile(
+    r"(?<![\d.])(\d{1,7})\s*-\s*(\d{1,5})\s*-\s*((?!SE|CM|AG|CC)[A-Z][A-Z0-9])\s*(\d{2})(?![\dA-Z])",
+    re.IGNORECASE)
+_RE_CODIGO_BIP_EXPLICITO = re.compile(
+    r"\b(?:bip|idi)(?![a-z])\s*(?:(?:n(?:[°º.]|ro\.?|o\.?|[uú]mero)?|c[oó]d(?:igo)?\.?)\s*)?(?:es\s+|=\s*)?[:#-]?\s*"
+    r"(\d{1,2}\.?\d{3}\.?\d{3})(?:\s*-\s*([0-9kK])|([0-9kK]))?\b", re.IGNORECASE)
+_RE_CODIGO_BIP_SUELTO = re.compile(r"(?<![\d.$])\b([2-4]\d{7})(?:-([0-9kK]))?\b(?!\s*(?:uf|clp|pesos|millones|utm)\b)",
+                                   re.IGNORECASE)
+_ANTES_NO_BIP = re.compile(r"\b(rut|fono|tel[eé]fono|celular|whatsapp|monto|presupuesto|mayor|menor|sobre|bajo|"
+                           r"costo|m[aá]s|menos|hasta|desde|ll[aá]m\w*|contacto|al)\b[^\d]*$|\$\s*$", re.IGNORECASE)
+_RE_FECHA_COMPACTA = re.compile(r"20\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])")
+
+
+_RE_ORDEN_COMPRA = re.compile(r"(?<![\d.])\d{1,7}\s*-\s*\d{1,5}\s*-\s*(?:SE|CM|AG|CC)\s*\d{2}(?![\dA-Z])", re.I)
+
+
+def _codigos_mp(texto: str) -> list[str]:
+    vistos = []
+    for a, b, c, d in _RE_CODIGO_MP.findall(texto):
+        cod = f"{a}-{b}-{c.upper()}{d}"
+        if cod not in vistos:
+            vistos.append(cod)
+    return vistos
+
+
+def _codigo_bip(texto: str) -> str | None:
+    m = _RE_CODIGO_BIP_EXPLICITO.search(texto)
+    if m:
+        dv = m.group(2) or (m.group(3) if len(m.group(1).replace(".", "")) == 8 else None)
+        return m.group(1).replace(".", "") + (f"-{dv.upper()}" if dv else "")
+    for m in _RE_CODIGO_BIP_SUELTO.finditer(texto):
+        if _ANTES_NO_BIP.search(texto[max(0, m.start() - 25):m.start()]):
+            continue                      # monto, RUT, teléfono o filtro («sobre 45000000»)
+        if not m.group(2) and (_RE_FECHA_COMPACTA.fullmatch(m.group(1)) or re.fullmatch(r"(20[0-4]\d){2}", m.group(1))):
+            continue
+        return m.group(1) + (f"-{m.group(2).upper()}" if m.group(2) else "")
+    return None
+
+
+# --- Señales (se buscan por palabra completa sobre el texto normalizado) ---------------
+def _rx(*partes: str) -> re.Pattern:
+    return re.compile(r"\b(?:" + "|".join(partes) + r")\b")
+
+
+_VIDA_FUERTE = _rx(
+    r"toda la (?:vida|historia)", r"vida del proyecto", r"ciclo de vida", r"historial\w*",
+    r"(?<!de )(?<!museo )historia", r"que (?:paso|ha pasado|ocurrio|sucedio) con", r"en que (?:quedo|esta|va) (?:el|la) (?:proyecto|obra)",
+    r"en que quedo", r"cuantas veces se (?:licito|ha licitado|relicito)", r"cuanto (?:costo|ha costado|se ha gastado|lleva gastado)",
+    r"termino anticipado", r"modificaciones? de contrato", r"liquidacion del contrato",
+    r"diagnostico (?:completo|integral)", r"evaluacion completa", r"analisis (?:integral|completo)",
+    r"desde el bip", r"trazabilidad", r"(?:la|las) vez(?:es)? anterior(?:es)?", r"llamados? anteriores?",
+    r"se (?:licito|ha licitado|volvio a licitar)", r"fue licitad\w*", r"linea de tiempo", r"antecedentes del proyecto",
+    r"seia", r"rca", r"resolucion de calificacion", r"evaluacion ambiental", r"estudio de impacto ambiental",
+)
+_VIDA_DEBIL = _rx(r"desiert[oa]s?", r"relicit\w*", r"abandon\w*", r"paraliz\w*", r"se cayo", r"quebr\w*")
+_RIESGO = _rx(
+    r"(?:me|nos|le|les|te)? ?conv(?:iene|endria|enga)", r"vale la pena", r"riesgos?", r"margen(?:es)?",
+    r"precio (?:de |de la |para la |para )?ofert\w*", r"precio (?:optimo|razonable|recomendado|competitivo|ideal)",
+    r"a (?:que|cuanto) precio", r"cuanto (?:ofertar|ofertamos|oferto|ofertaria|deberia ofertar|cobrar|cobro|ofrecer)",
+    r"rentab\w*", r"utilidad(?:es)?", r"probabilidad\w*", r"posibilidad(?:es)? de (?:ganar|que)",
+    r"(?:quede|queden|quedar|quedaria|quedara|quedaran) desiert\w*", r"monte ?carlo", r"matriz de riesgo",
+    r"valor esperado", r"meter(?:me|nos|se)", r"entrarle", r"perder plata", r"sobrecostos?",
+    r"prueba de estres", r"alza de (?:costos|precios|materiales)", r"escenarios? de alza",
+    r"(?:nuestro|mi|el) precio", r"como (?:nos |me |le )?afecta", r"nadie (?:quiera |quiere |va a )?ofert\w*",
+    r"(?:no )?(?:lleguen|llegue|haya) ofertas", r"evitar que (?:quede|nadie|no)", r"(?:que|como) ajust\w*", r"simul(?:ar\w*|acion\w*|emos|a)", r"incertidumbre",
+)
+_PRESUPUESTO = _rx(
+    r"actualiz\w*(?: \w+){0,4} presupuesto", r"actualiz\w* a (?:hoy|pesos de hoy|valor presente|la fecha)",
+    r"presupuesto(?: \w+){0,4} (?:sirve|sirva|vale todavia|sigue (?:vigente|sirviendo)|esta vigente|es suficiente|quedo corto)",
+    r"presupuesto (?:de|del) (?:20\d\d|ano pasado|hace \w+ anos?)", r"presupuesto(?: \w+){0,6} (?:a hoy|al dia|actualizad\w*|desfasad\w*|al presente)",
+    r"cuanto (?:seria|es|vale|equivale|serian) (?:a |al )?(?:hoy|ahora|actualmente|en pesos de hoy)",
+    r"(?:seria|equivale|vale|valdria) (?:hoy|ahora)", r"presupuesto (?:a hoy|al dia|al presente|actualizado|"
+    r"a valor presente|desfasado|desactualizado|esta desfasado|esta al dia|esta bien)",
+    r"(?:pesos|precios|valores|moneda) (?:de hoy|actuales|del dia|de este mes)", r"a valor presente", r"desfas\w*",
+    r"desactualiz\w*", r"ipc", r"ine", r"ipmic", r"indices? (?:de costos?|de precios|del ine|de construccion)",
+    r"fecha base", r"alcanza (?:el presupuesto|para)", r"(?:subieron|subio|suben|alza de) (?:los )?materiales",
+    r"inflacion", r"traer\w* (?:el presupuesto |el monto )?a (?:hoy|valor presente)", r"reajust\w* (?:el )?presupuesto",
+)
+_REVISION = _rx(
+    r"calza\w*", r"calce", r"coincid\w*", r"cuadra[n]? con",
+    r"consistencia", r"inconsisten\w*", r"contradic\w*", r"discrepan\w*",
+    r"requisitos?", r"(?:que )?experiencia (?:piden|exigen|necesito|necesitamos|se pide)", r"partidas? faltantes?",
+    r"cumpl\w* (?:con )?(?:los requisitos|las bases)", r"cumplimos", r"errores? (?:en|de) (?:las )?bases",
+    r"(?:preparar|armar|hacer) (?:la |una |nuestra |mi )?oferta", r"maximiz\w* (?:el |mi |nuestro )?puntaje",
+    r"compar\w*", r"(?:nos |me )?alcanza(?:n|ria)?", r"(?:esta|estan|son|es) (?:bien|mal) (?:calculad\w*|definid\w*|puest\w*|hech\w*)",
+    r"(?:son|es|parece|parecen) (?:razonables?|suficientes?|correct\w*|adecuad\w*|exagerad\w*)",
+    r"(?:analisis|diagnostico|evaluacion) (?:integral|completo|completa)",
+)
+# Revisión débil: solo el verbo, sin un documento que revisar («revisa las garantías» = dato).
+_REVISION_VERBO = _rx(r"revis\w*", r"analiz\w*", r"chequea\w*", r"audit\w*")
+_CONSISTENCIA = _rx(r"calza\w*", r"coincid\w*", r"consisten\w*", r"inconsisten\w*", r"contradic\w*", r"compar\w*",
+                   r"cuadra[n]? con", r"eett", r"itemizado", r"laminas")
+# Quiere ofertar o postular, sin otra pregunta: revisar para postular y ver si conviene.
+_INTENCION_OFERTAR = _rx(
+    r"(?:quiero|queremos|quiere|quieren|quisiera|quisieramos|me interesa|nos interesa|pensamos|evaluamos|vamos a) "
+    r"(?:postular|ofertar|participar|presentar\w*|meter\w*)",
+)
+_INTEGRAL = _rx(r"(?:analisis|diagnostico|evaluacion) (?:integral|completo|completa)", r"todo (?:el analisis|lo que se pueda)")
+_BUSQUEDA_OBJETO = _rx(
+    r"licitaciones (?:abiertas|vigentes|publicadas|disponibles|desiertas|adjudicadas|nuevas|activas|de|del|en|para|sobre|que)",
+    r"(?:que|cuales|cuantas) licitaciones", r"licitaciones",
+    r"obras (?:abiertas|vigentes|disponibles|publicadas|nuevas|menores|mayores|grandes|chicas|de|del|en|para|que|sobre)",
+    r"(?:que|cuales) (?:obras|proyectos)", r"hay (?:alguna|algunas|algun|obras|licitaciones|pega|trabajo|proyectos)",
+    r"oportunidades", r"(?:mas de|sobre|bajo|menos de|menores a|mayores a|hasta|entre) \$? ?\d[\d.,]* ?(?:millones|mm|utm|uf|pesos|mil)",
+    r"que cierr\w+", r"(?:este|proximo) mes", r"para postular", r"hay algo (?:de|en|para)", r"hay (?:alguna|algun) obra",
+    r"obras? \w* ?abiert\w*", r"(?:proyectos|obras|licitaciones) (?:\w+ ){0,3}(?:abandonad|paralizad|desiert|relicitad)\w*",
+    r"obras (?:viales|civiles|sanitarias|hidraulicas|portuarias|de arte|menores|publicas)", r"ver (?:las )?obras",
+)
+_BUSQUEDA_VERBO = _rx(r"busca\w*", r"buscame", r"muestra\w*", r"mostrar", r"lista\w*", r"encuentra\w*",
+                      r"dame (?:las|un listado|una lista)")
+
+# Dato puntual: evaluacion va antes de estado («criterios de adjudicación»).
+_SEÑALES_DATO_ESPECIFICO: tuple[tuple[str, re.Pattern], ...] = (
+    ("admisibilidad", _rx(r"admisib\w*", r"inadmisib\w*", r"antes de enviar", r"revis\w* (?:mi|nuestra) oferta",
+                          r"(?:mi|nuestra) oferta queda", r"(?:queda|quedar|quedaria|quede) fuera de bases",
+                          r"fuera de bases", r"causal(?:es)? de rechazo")),
+    ("evaluacion", _rx(r"criterios?", r"ponderaci\w*", r"puntajes?", r"como (?:se )?evalua\w*", r"pauta de evaluacion")),
+    ("fechas", _rx(r"cuando (?:cierra|cierran|vence|es|termina|abre|se abre|publican|adjudican|se adjudica)",
+                   r"cierr\w*", r"venc\w*", r"fechas?", r"plazos?", r"cronograma", r"calendario", r"foro",
+                   r"(?:preguntas|consultas) (?:hasta|al foro)", r"hasta cuando", r"visita (?:a |de )?terreno",
+                   r"apertura", r"cuantos dias quedan")),
+    ("garantias", _rx(r"garantia\w*", r"boletas?", r"polizas?", r"seriedad de la oferta", r"fiel cumplimiento")),
+    ("monto", _rx(r"montos?", r"presupuesto (?:oficial|disponible|estimado|referencial|de la licitacion|de la obra)",
+                  r"cual es el presupuesto", r"cuanto es el presupuesto", r"cuanto (?:es|cuesta|sale|vale)(?! la pena)",
+                  r"cuanta plata", r"valor (?:de la|estimado|referencial|de la obra|total)", r"presupuesto")),
+    ("estado", _rx(r"estado", r"sigue (?:abierta|vigente)", r"esta (?:abierta|vigente|cerrada|adjudicada|desierta)",
+                   r"(?:fue|ya fue) adjudicad\w*", r"se adjudic\w*", r"adjudic(?:aron|o)", r"quien (?:gano|se la adjudico|se la gano)",
+                   r"ganador\w*", r"gano", r"se la dieron", r"cuant[ao]s (?:empresas|ofertas|oferentes|postularon|ofertaron)",
+                   r"quienes (?:postularon|ofertaron)", r"oferentes")),
+    ("documentos", _rx(r"adjuntos?", r"anexos?", r"que documentos", r"documentos?", r"bases(?: tecnicas| administrativas)?",
+                       r"eett", r"itemizado", r"laminas", r"planos", r"especificaciones tecnicas")),
+    ("licitacion", _rx(r"ficha", r"resumen de la licitacion", r"datos? (?:de la licitacion|especifico)", r"de que se trata")),
+)
+# «una licitación de jardín infantil publicada»: todavía no eligió cuál, hay que buscarla primero.
+_SIN_ELEGIR = _rx(r"publicad[ao]s?", r"vigentes?", r"abiert[ao]s?", r"(?:una|alguna|cualquier) (?:licitacion|obra)",
+                  r"en cualquier region")
+_EXCLUSIVO = _rx(r"solo", r"solamente", r"unicamente", r"nada mas", r"no (?:quiero|necesito) (?:la |el |toda la |todo el )?"
+                 r"(?:historia|historial|analisis|revision|todo)")
+
+_MANDANTE = _rx(
+    r"como mandante", r"(?:soy|somos) (?:el |la )?mandante", r"(?:voy|vamos) a (?:publicar|licitar|relicitar|subir)",
+    r"publicaremos", r"licitaremos", r"antes de (?:publicar|subir|licitar|relicitar)", r"nuestr[ao]s? (?:licitacion\w*|bases|llamado)",
+    r"preparando (?:las|nuestras) bases", r"(?:queremos|necesitamos) relicitar",
+    r"(?:soy|somos|trabajo|trabajamos|hablo|escribo|vengo)(?: de| del| en| desde)?(?: la| el| una)? "
+    r"(?:mop|municipalidad|municipio|muni|serviu|minvu|direccion de|doh|dap|vialidad|gobierno regional|gore|secplan|"
+    r"unidad tecnica|ministerio|servicio de salud|seremi|delegacion)",
+    r"de parte de la (?:municipalidad|direccion|seremi)", r"unidad (?:tecnica|licitante|mandante)", r"secplan",
+    r"^(?:del |de la |desde el |desde la )?(?:gobierno regional|gore|municipalidad|direccion de \w+|serviu|seremi)\b"
+    r"(?: de(?: la| los| las)? [a-z]+(?: [a-z]+)?)?(?= ?:)",
+)
+_OFERTANTE = _rx(
+    r"como (?:ofertante|oferente|constructora|contratista|empresa)", r"(?:soy|somos) (?:un |una |el |la )?(?:ofertante|oferente|"
+    r"contratista|constructora|empresa|pyme|consultora)\w*", r"(?:soy|trabajo|trabajamos) (?:de|en) una (?:constructora|empresa|contratista)",
+    r"mi empresa", r"nuestra empresa", r"nuestra oferta", r"empresa constructora", r"(?:mi|nuestra) constructora",
+    r"(?:quiero|queremos|quisiera|me conviene|nos conviene|vale la pena|conviene|pensamos|podemos|podriamos) "
+    r"(?:postular|ofertar|participar|presentar\w*|meter\w*)",
+    r"postul(?:o|amos|e|ar|aremos|ando|ariamos)", r"ofert(?:o|amos|ar|aremos|ando|ariamos)", r"presentar (?:una |la )?oferta",
+    r"meter(?:me|nos) a",
+)
+_NEGACION_MODO = re.compile(r"\bno (?:soy|somos) (?:un |una |el |la )?\w+")
+
+# Palabras que no nombran una obra ni un lugar: si solo queda esto, falta qué buscar.
+_PALABRAS_VACIAS_CONSULTA = set("""
+hola ola buenas buenos dias tardes noches oye ey hey porfa porfavor favor gracias saludos cachai po
+ayuda ayudame ayudar ayudarme ayudes puedes podrias podria necesito necesita necesitamos quiero queremos quisiera
+saber ver dime dame decir decirme cuentame contar muestrame mostrar explicame explica busca buscame buscar
+revisa revisar revisame analiza analizar consulta consultar pregunta tengo tenemos tiene hay hacer haz
+que cual cuales cuando cuanto cuanta cuantos cuantas donde como quien quienes porque por para con sin sobre entre
+desde hasta hacia segun una uno unos unas el la los las lo de del al en es son esta estan este esto eso esa ese ese
+mi mis tu su sus nuestro nuestra nos me te se le les ya aun todavia tambien solo mas muy bien mal algo alguna
+alguno nada todo toda todos todas otra otro y o u ni pero si no tal vez
+proyecto proyectos obra obras licitacion licitaciones llamado concurso dato datos informacion info tema caso cosa
+codigo numero nro bip idi mercado publico mercadopublico chilecompra
+mop serviu minvu municipalidad municipio muni gobierno regional gore direccion ministerio
+mandante ofertante oferente constructora contratista empresa pyme consultora
+historia historial vida pasado paso fechas fecha cierre cierra monto estado garantias bases
+test prueba probando hora tiempo clima poema chiste
+soy somos quedo sirve rut fono telefono celular llamame llamar quiere quieren evaluamos estoy cerca respecto seria hoy ahora ido
+""".split())
+# Sustantivos de obra pública: con uno de estos, el texto nombra algo buscable.
+_RE_OBRA = _rx(
+    r"hospital\w*", r"cesfam", r"cecosf", r"sapu", r"sar", r"consultorio", r"posta", r"liceo", r"escuela", r"colegio",
+    r"jardin\w*", r"sala cuna", r"universidad", r"internado", r"puentes?", r"pasarela", r"caminos?", r"rutas?", r"carretera",
+    r"autopista", r"avenida", r"calles?", r"pavimentaci\w*", r"pavimentos?", r"asfalto", r"veredas?", r"ciclovias?",
+    r"tunel", r"embalse", r"canal\w*", r"tranque", r"apr", r"ssr", r"agua potable", r"alcantarillado", r"colector\w*",
+    r"aguas lluvias", r"planta", r"estanque", r"pozos?", r"muelle", r"caleta", r"puerto", r"rampa", r"aerodromo", r"aeropuerto",
+    r"costanera", r"borde costero", r"defensas? fluvial\w*", r"edificio\w*", r"cuartel", r"comisaria", r"reten", r"carcel",
+    r"gimnasio", r"estadio", r"canchas?", r"multicancha", r"polideportivo", r"piscina", r"plaza", r"parque", r"museo",
+    r"biblioteca", r"teatro", r"centro cultural", r"iglesia", r"terminal", r"viviendas?", r"condominio", r"villa",
+    r"sede social", r"cementerio", r"relleno sanitario", r"semaforo\w*", r"demarcaci\w*", r"senalizaci\w*",
+    r"luminarias?", r"alumbrado", r"electrificaci\w*", r"riego", r"mercado(?! publico)", r"reposicion", r"mejoramiento",
+    r"construccion", r"conservacion", r"ampliacion", r"habilitacion", r"normalizacion", r"restauracion", r"diseno",
+)
+_TIPEOS = (
+    (re.compile(r"\bkuando\b"), "cuando"), (re.compile(r"\bcuandocierra\b"), "cuando cierra"),
+    (re.compile(r"\bcuando sierra(n)?\b"), r"cuando cierra\1"), (re.compile(r"\bsierra la\b"), "cierra la"),
+    (re.compile(r"\blicitasion(es)?\b"), r"licitacion\1"), (re.compile(r"\bkien(es)?\b"), r"quien\1"),
+    (re.compile(r"\b(?:ke|q|k)\b"), "que"), (re.compile(r"\bay\b"), "hay"), (re.compile(r"\bpa\b"), "para"),
+    (re.compile(r"\bd (?=cierre|la|el)"), "de "), (re.compile(r"\bxq\b"), "porque"),
+    (re.compile(r"([a-z])\1{2,}"), r"\1"),
+)
+
+
+def _norm_señales(texto: str) -> str:
+    s = _norm(texto)
+    for rx, rep in _TIPEOS:
+        s = rx.sub(rep, s)
+    return s
+
+
+def _lugares() -> set[str]:
+    try:
+        from pathlib import Path
+        datos = json.loads((Path(__file__).resolve().parent.parent / "extractor" / "comunas.json").read_text("utf-8"))
+        lugares = set(datos["comunas"])
+    except (OSError, ValueError, KeyError):
+        lugares = set()
+    return lugares | {"chiloe", "los lagos", "los rios", "biobio", "bio bio", "araucania", "maule", "nuble", "atacama",
+                      "coquimbo", "valparaiso", "metropolitana", "tarapaca", "antofagasta", "aysen", "magallanes",
+                      "arica", "o'higgins", "ohiggins", "patagonia", "santiago", "rm", "norte grande", "sur"}
+
+
+_LUGARES = _lugares()
+_RE_TOKEN = re.compile(r"\w+(?:['’-]\w+)*")
+_RE_MONTO = re.compile(r"\$?\s*(\d{1,3}(?:[.\s]\d{3})+|\d+(?:[.,]\d+)?)\s*(mil millones|millones|mm|mill\b)?", re.IGNORECASE)
+_MESES = {m: i for i, m in enumerate(("enero febrero marzo abril mayo junio julio agosto septiembre octubre "
+                                      "noviembre diciembre").split(), 1)}
+_RE_FECHA_BASE = re.compile(r"\b(" + "|".join(_MESES) + r"|setiembre)\s+(?:de(?:l)?\s+)?(20\d{2})\b|\b(20\d{2})-(0[1-9]|1[0-2])\b")
+
+
+def _monto_y_fecha(norm: str) -> tuple[int | None, str | None]:
+    """Monto en CLP y mes base escritos en el pedido («850 millones de marzo 2024»)."""
+    monto = None
+    for m in _RE_MONTO.finditer(norm):
+        num, escala = m.group(1), (m.group(2) or "").lower()
+        separado = re.fullmatch(r"\d{1,3}(?:[.\s]\d{3}){2,}", num)
+        if not escala and "$" not in m.group(0) and not separado:
+            continue
+        try:
+            valor = float(re.sub(r"[.\s]", "", num) if re.fullmatch(r"\d{1,3}(?:[.\s]\d{3})+", num) else num.replace(",", "."))
+        except ValueError:
+            continue
+        valor *= {"mil millones": 1e9, "millones": 1e6, "mm": 1e6, "mill": 1e6}.get(escala, 1)
+        if valor >= 1e6:
+            monto = int(valor)
+            break
+    f = _RE_FECHA_BASE.search(norm)
+    fecha = None
+    if f:
+        fecha = (f"{f.group(2)}-{_MESES.get(f.group(1), 9):02d}" if f.group(1) else f"{f.group(3)}-{f.group(4)}")
+    return monto, fecha
+
+
+def _sin_datos_personales(texto: str) -> str:
+    from agente.ingesta.pii import EMAIL, RUT, TELEFONO, _es_bip
+    texto = RUT.sub(lambda m: m.group() if _es_bip(texto, m.start()) else " ", texto)
+    texto = EMAIL.sub(" ", TELEFONO.sub(" ", texto))
+    texto = re.sub(r"\b(?:fono|tel[eé]fono|celular|whatsapp|wsp)\s*:?\s*\+?[\d\s-]{7,15}", " ", texto, flags=re.IGNORECASE)
+    # «soy Juan Pérez», «me llamo …»: el nombre de la persona no es una obra
+    return re.sub(r"\b(?i:soy|me llamo|mi nombre es|habla|atte\.?)\s+((?:[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+\s*){1,4})",
+                  lambda m: m.group(0).replace(m.group(1), " ") if not _RE_OBRA.search(_norm(m.group(1))) else m.group(0),
+                  texto)
+
+
+def _consulta(texto: str, spans_excluir: list[re.Pattern]) -> tuple[str | None, bool, bool]:
+    """Nombre de obra o lugar para buscar, si es buscable (obra, lugar o nombre propio) y si
+    es solo un lugar («somos una constructora de Osorno» no nombra ninguna obra)."""
+    piezas, norm_txt = [], ""
+    for m in _RE_TOKEN.finditer(texto):
+        n = _norm_señales(m.group())
+        ini = len(norm_txt) + (1 if norm_txt else 0)
+        norm_txt = f"{norm_txt} {n}" if norm_txt else n
+        piezas.append((m.group(), n, ini, len(norm_txt), m.start()))
+    cubiertos = set()
+    for rx in spans_excluir:
+        for mm in rx.finditer(norm_txt):
+            cubiertos |= {i for i, p in enumerate(piezas) if p[2] < mm.end() and mm.start() < p[3]}
+    quedan, anterior = [], ""
+    for i, (orig, n, _a, _b, pos) in enumerate(piezas):
+        if i in cubiertos or n in _PALABRAS_VACIAS_CONSULTA:
+            anterior = n
+            continue
+        if n.isdigit() and anterior not in {"ruta", "liceo", "escuela", "colegio", "km", "kilometro", "sector", "villa",
+                                            "lote", "region", "etapa", "tramo", "camino"}:
+            anterior = n
+            continue
+        if len(n) < 3 and not (n.isdigit() or "-" in n or n in {"rm"}):
+            anterior = n
+            continue
+        quedan.append((orig, n, pos))
+        anterior = n
+    if not quedan:
+        return None, False, False
+    quedan = quedan[:MAX_PALABRAS_CONSULTA]
+    texto_n = " ".join(n for _o, n, _p in quedan)
+    en_lugar = set()
+    for i in range(len(quedan)):
+        for largo in (3, 2, 1):
+            if " ".join(n for _o, n, _p in quedan[i:i + largo]) in _LUGARES:
+                en_lugar |= set(range(i, i + largo))
+                break
+    nombres_propios = any(o[:1].isupper() and not o.isupper() and p > 0 and i not in en_lugar
+                          for i, (o, _n, p) in enumerate(quedan))
+    obra = bool(_RE_OBRA.search(texto_n))
+    buscable = obra or bool(en_lugar) or nombres_propios
+    solo_lugar = bool(en_lugar) and not obra and not nombres_propios
+    return " ".join(o for o, _n, _p in quedan), buscable, solo_lugar
+
+
+def _pregunta(n_aclaraciones: int, dato: str | None, orden_compra: str | None = None) -> str:
+    if orden_compra:
+        return (f"{orden_compra} es una orden de compra, no una licitación. ¿Me das el código de la licitación "
+                "(ej. 3768-26-LP26) o el nombre de la obra?")
+    if n_aclaraciones == 0:
+        que = f" para darte {'las ' if dato == 'fechas' else 'el '}{dato}" if dato in ("fechas", "monto", "estado") else ""
+        return (f"¿Qué licitación u obra{que}? Dame el código de Mercado Público (ej. 3768-26-LP26), el código BIP "
+                "o el nombre de la obra y su comuna.")
+    return "Sin un código o un nombre de obra no puedo buscar. ¿Me das al menos el nombre de la obra y la comuna?"
+
+
+def clasificar_rapido(prompt: str, aclaraciones: list[str] | None = None) -> DecisionRuta:
+    """Clasificador determinista sin LLM (0 ms): extrae códigos, modo, intención y condición.
+
+    Es el que usa el conector MCP: la IA de la persona razona, esto solo decide la ruta.
+    """
+    aclaraciones = normalizar_aclaraciones(aclaraciones)
+    n_aclaraciones = len(aclaraciones)
+    partes = [p for p in (_pre(prompt).strip(), *aclaraciones) if p]
+    combinado = " | ".join(partes)
+
+    # Códigos: la última aclaración manda («perdón, era la 6-36-LE25»).
+    codigos: list[str] = []
+    for p in reversed(partes):
+        codigos += [c for c in _codigos_mp(p) if c not in codigos]
+    codigo_mp = codigos[0] if codigos else None
+    codigo_bip = next((b for b in (_codigo_bip(p) for p in reversed(partes)) if b), None)
+
+    m_oc = _RE_ORDEN_COMPRA.search(combinado)
+    orden_compra = re.sub(r"\s+", "", m_oc.group()).upper() if m_oc and not codigo_mp else None
+    sin_ids = _RE_URL.sub(" ", combinado)
+    sin_ids = _RE_CODIGO_MP.sub(" ", sin_ids)
+    sin_ids = _RE_CODIGO_BIP_EXPLICITO.sub(" ", sin_ids)
+    if codigo_bip:
+        sin_ids = re.sub(re.escape(codigo_bip.split("-")[0]) + r"(?:-[\dkK])?", " ", sin_ids)
+    sin_ids = _sin_datos_personales(" | ".join(_recortar(p) for p in sin_ids.split(" | ")))
+    norm = _norm_señales(sin_ids)
+
+    # El producto atiende solo a la constructora privada: el modo siempre es ofertante. Las
+    # señales de mandante y ofertante sirven para limpiar la consulta, no para decidir el modo.
+    modo: Modo = MODO_DEFECTO
+
+    dato = next((nombre for nombre, rx in _SEÑALES_DATO_ESPECIFICO if rx.search(norm)), None)
+    intenciones: list[Intencion] = []
+    if _RIESGO.search(norm):
+        intenciones.append("riesgo")
+    if _PRESUPUESTO.search(norm):
+        intenciones.append("presupuesto")
+    if _INTEGRAL.search(norm):
+        intenciones += ["riesgo", "presupuesto", "revision"]
+    dato_previo = next((nombre for nombre, rx in _SEÑALES_DATO_ESPECIFICO if rx.search(norm)), None)
+    revision_verbo = bool(_REVISION_VERBO.search(norm)) and not (dato_previo and dato_previo != "documentos")
+    if (_REVISION.search(norm) or revision_verbo) and "revision" not in intenciones:
+        intenciones.append("revision")
+    if dato_previo == "admisibilidad" and "revision" in intenciones and not _CONSISTENCIA.search(norm):
+        intenciones.remove("revision")   # «¿mi oferta queda admisible?» es el checklist, no F4
+    solo_ofertar = False             # «quiero postular a obras de APR en Coquimbo» sigue siendo búsqueda
+    if _INTENCION_OFERTAR.search(norm) and not dato_previo:
+        solo_ofertar = not intenciones
+        intenciones += [i for i in ("revision", "riesgo") if i not in intenciones]
+    vida_fuerte, vida_debil = bool(_VIDA_FUERTE.search(norm)), bool(_VIDA_DEBIL.search(norm))
+    busqueda_obj, busqueda_verbo = bool(_BUSQUEDA_OBJETO.search(norm)), bool(_BUSQUEDA_VERBO.search(norm))
+
+    excluir = [_VIDA_FUERTE, _VIDA_DEBIL, _RIESGO, _PRESUPUESTO, _REVISION, _REVISION_VERBO, _INTENCION_OFERTAR,
+               _BUSQUEDA_OBJETO, _BUSQUEDA_VERBO,
+               _MANDANTE, _OFERTANTE, _EXCLUSIVO, *(rx for _n, rx in _SEÑALES_DATO_ESPECIFICO)]
+    consulta, buscable, solo_lugar = _consulta(sin_ids, excluir)
+    monto, fecha_base = _monto_y_fecha(norm) if {"presupuesto", "riesgo"} & set(intenciones) else (None, None)
+    if monto is None and {"presupuesto", "riesgo"} & set(intenciones):
+        monto = _detectar_monto_clp(norm)
+    institucion = _detectar_institucion(norm)
+
+    # «No quiero la historia, solo la fecha de cierre»: manda el dato puntual.
+    if dato and _EXCLUSIVO.search(norm) and not ({"riesgo", "presupuesto"} & set(intenciones)):
+        intenciones = []
+        vida_fuerte = vida_debil = False
+
+    sin_codigo = not codigo_mp and not codigo_bip
+    es_busqueda = sin_codigo and (busqueda_obj or (busqueda_verbo and buscable)) and not vida_fuerte \
+        and (solo_ofertar or not ({"riesgo", "presupuesto", "revision"} & set(intenciones)))
+    analisis_directo = bool({"presupuesto", "riesgo"} & set(intenciones)) and (
+        bool(monto) or n_aclaraciones >= MAX_ACLARACIONES)   # simular con monto_clp: la IA pide monto y fecha
+    if solo_lugar and sin_codigo and not es_busqueda and not intenciones and not dato \
+            and not (vida_fuerte or vida_debil):
+        buscable = False                 # un lugar sin pedir nada: ¿qué obra, o buscar en ese lugar?
+    con_ancla = (not sin_codigo) or buscable or es_busqueda or analisis_directo
+
+    if not con_ancla:
+        necesita = n_aclaraciones < MAX_ACLARACIONES
+        return DecisionRuta(
+            condicion="condicion_2_dato_especifico", necesita_aclaracion=necesita,
+            pregunta_usuario=_pregunta(n_aclaraciones, dato, orden_compra) if necesita else None,
+            modo=modo, codigo_mp=None, codigo_bip=None, consulta_proyecto=None, dato_solicitado=dato,
+            fuentes=["MP"], intenciones=[], institucion=institucion,
+            motivo=("Falta un código de licitación, un código BIP o el nombre de una obra para buscar."
+                    if necesita else "Sin identificador tras las aclaraciones: no hay nada que buscar."))
+
+    if es_busqueda:
+        intenciones = ["busqueda"]
+    elif vida_fuerte or (vida_debil and not sin_codigo) or (vida_debil and buscable):
+        intenciones.insert(0, "vida")
+    if dato and "busqueda" not in intenciones:
+        intenciones.append("dato")
+
+    pesadas = {"vida", "revision", "riesgo", "presupuesto"} & set(intenciones)
+    simulacion = (sin_codigo and not es_busqueda and pesadas <= {"riesgo", "presupuesto"} and bool(pesadas)
+                  and (monto is not None or (analisis_directo and not buscable)))
+    if simulacion:
+        condicion = "condicion_1_vida_proyecto"
+        motivo = (f"{MOTIVO_SIMULACION_DIRECTA}: se simula presupuesto al presente, margen y riesgo con el "
+                  "monto entregado sin abrir licitación.")
+    elif pesadas:
+        condicion = "condicion_1_vida_proyecto"
+        motivo = {
+            "riesgo": "Pide evaluar riesgo o conveniencia de ofertar: análisis completo (riesgo_hibrido_evaluar).",
+            "presupuesto": "Pide actualizar o juzgar el presupuesto: análisis completo (presupuesto_actualizar).",
+            "revision": "Pide revisar documentos de la licitación: revisión documental con verificación F4.",
+            "vida": "Pide la historia o la vida completa del proyecto (BIP + Mercado Público + SEIA).",
+        }[next(i for i in ("riesgo", "presupuesto", "revision", "vida") if i in pesadas)]
+    elif "busqueda" in intenciones:
+        condicion = "condicion_2_dato_especifico"
+        motivo = "Pide buscar licitaciones por tema, lugar u organismo: búsqueda en Mercado Público."
+    elif dato:
+        condicion = "condicion_2_dato_especifico"
+        motivo = f"Pide un dato puntual ({dato}) sin análisis: fast-path."
+    elif codigo_mp:
+        condicion = "condicion_2_dato_especifico"
+        intenciones.append("dato")
+        motivo = "Entrega un código de licitación sin pedir análisis: muestra la ficha (fast-path)."
+    else:
+        condicion = "condicion_1_vida_proyecto"
+        intenciones.insert(0, "vida")
+        motivo = ("Entrega un código BIP sin pedir un dato puntual: trazabilidad completa." if codigo_bip
+                  else "Nombra una obra o proyecto sin pedir un dato puntual: historia completa (BIP + MP + SEIA).")
+
+    if simulacion:
+        fuentes: list[FuenteSugerida] = ["BIP"] if codigo_bip else []
+    elif condicion == "condicion_1_vida_proyecto":
+        fuentes = (["MP", "BIP", "SEIA"] if "vida" in intenciones
+                   else (["MP", "BIP"] if codigo_bip else ["MP"]))
+    else:
+        fuentes = (["MP", "BIP"] if codigo_mp and codigo_bip else ["BIP"] if codigo_bip and not codigo_mp else ["MP"])
+
+    # Búsqueda: el plan parte por licitaciones_buscar (sola en Condición 2; antes del análisis en la 1).
+    buscar = sin_codigo and not simulacion and (
+        es_busqueda or (bool(pesadas - {"vida"}) and (busqueda_obj or bool(_SIN_ELEGIR.search(norm)))))
+    region = comprador = None
+    terminos: list[str] = []
+    if buscar:
+        region, comprador, terminos = _detectar_busqueda(norm, _norm(_recortar(partes[0])))
+    return DecisionRuta(
+        condicion=condicion, necesita_aclaracion=False, pregunta_usuario=None, modo=modo,
+        codigo_mp=codigo_mp, codigo_bip=codigo_bip, consulta_proyecto=consulta,
+        dato_solicitado=dato if "dato" in intenciones else None, fuentes=fuentes, motivo=motivo,
+        intenciones=intenciones, codigos_mp_adicionales=codigos[1:], monto_clp=monto,
+        fecha_base=fecha_base, institucion=institucion, buscar_licitacion=buscar, region=region,
+        comprador=comprador, terminos_busqueda=terminos or None)
 
 def _detectar_institucion(texto_norm: str) -> str | None:
     """Institución para el semáforo M7 (solo se usa en la simulación sin licitación)."""
@@ -172,24 +630,6 @@ def _detectar_monto_clp(texto_norm: str) -> int | None:
     return None
 
 
-def _detectar_dato_especifico(texto_norm: str) -> str | None:
-    for nombre, frases in _SEÑALES_DATO_ESPECIFICO:
-        if any(f in texto_norm for f in frases):
-            return nombre
-    return None
-
-
-def _extraer_consulta_limpia(texto: str, codigo_mp: str | None, codigo_bip: str | None) -> str | None:
-    limpio = texto.strip()
-    if codigo_mp:
-        limpio = re.sub(re.escape(codigo_mp), "", limpio, flags=re.IGNORECASE)
-    if codigo_bip:
-        limpio = re.sub(re.escape(codigo_bip), "", limpio, flags=re.IGNORECASE)
-    palabras = [w for w in re.findall(r"[A-Za-zÁÉÍÓÚáéíóúÑñ0-9]+", limpio)
-                if _norm(w) not in _PALABRAS_VACIAS_CONSULTA and len(w) >= 3]
-    return " ".join(palabras) if palabras else None
-
-
 def _detectar_busqueda(texto_norm: str, institucion_txt: str) -> tuple[str | None, str | None, list[str]]:
     region = next((r for r in _REGIONES if r in texto_norm), None)
     comprador = next((c for c in _COMPRADORES if re.search(rf"\b{re.escape(c)}\b", texto_norm)), None)
@@ -199,119 +639,6 @@ def _detectar_busqueda(texto_norm: str, institucion_txt: str) -> tuple[str | Non
                 if w not in quitar and len(w) >= 4]
     return region, comprador, terminos[:4]
 
-
-def clasificar_rapido(prompt: str, aclaraciones: list[str] | None = None) -> DecisionRuta:
-    """Clasificador determinista sin LLM (0 ms): extrae códigos, modo, condición y fuentes."""
-    partes = [prompt.strip(), *(a.strip() for a in (aclaraciones or []) if a and a.strip())]
-    combinado = " | ".join(p for p in partes if p)
-    norm = _norm(combinado)
-    n_aclaraciones = len([a for a in (aclaraciones or []) if a and a.strip()])
-
-    m_mp = _RE_CODIGO_MP.search(combinado)
-    codigo_mp = m_mp.group(1).upper() if m_mp else None
-
-    m_bip = _RE_CODIGO_BIP_EXPLICITO.search(combinado)
-    if not m_bip and not codigo_mp:
-        m_bip = _RE_CODIGO_BIP_SUELTO.search(combinado)
-    codigo_bip = m_bip.group(1).upper() if m_bip else None
-
-    modo = _detectar_modo(norm)
-    dato_esp = _detectar_dato_especifico(norm)
-    pide_vida = any(k in norm for k in _SEÑALES_VIDA_PROYECTO)
-    pide_riesgo = any(k in norm for k in _SEÑALES_RIESGO)
-    consulta = _extraer_consulta_limpia(combinado, codigo_mp, codigo_bip)
-    monto_clp = _detectar_monto_clp(norm)
-    institucion = _detectar_institucion(norm)
-    buscar = not codigo_mp and not codigo_bip and any(k in norm for k in _SEÑALES_BUSQUEDA)
-
-    # Simulación directa con monto para constructora (sin código MP ni búsqueda de licitación)
-    if monto_clp is not None and not codigo_mp and not buscar and pide_riesgo:
-        return DecisionRuta(
-            condicion="condicion_1_vida_proyecto",
-            necesita_aclaracion=False,
-            pregunta_usuario=None,
-            modo=MODO_DEFECTO,
-            codigo_mp=None,
-            codigo_bip=codigo_bip,
-            consulta_proyecto=consulta,
-            dato_solicitado=None,
-            fuentes=["BIP"] if codigo_bip else [],
-            motivo=(f"{MOTIVO_SIMULACION_DIRECTA}: se simula presupuesto al presente, margen y "
-                    "riesgo con el monto entregado sin abrir licitación."),
-            monto_clp=monto_clp,
-            institucion=institucion,
-        )
-
-    # Caso ambiguo: no hay código MP, ni código BIP, ni nombre de obra reconocible
-    if not codigo_mp and not codigo_bip and not consulta:
-        necesita = n_aclaraciones < MAX_ACLARACIONES
-        return DecisionRuta(
-            condicion="condicion_2_dato_especifico",
-            necesita_aclaracion=necesita,
-            pregunta_usuario=(
-                "Indica el código de licitación (ej. 6-36-LP26), el código BIP o el nombre "
-                "de la obra, y si necesitas un dato puntual o evaluar si conviene ofertar."
-                if necesita else None
-            ),
-            modo=modo,
-            codigo_mp=None,
-            codigo_bip=None,
-            consulta_proyecto=None,
-            dato_solicitado=dato_esp,
-            fuentes=["MP"],
-            motivo="Falta identificador de licitación o nombre de proyecto para buscar.",
-        )
-
-    # Decisión de condición
-    if (pide_vida or pide_riesgo) and not (dato_esp and "solo " in norm):
-        condicion = "condicion_1_vida_proyecto"
-        fuentes: list[FuenteSugerida] = ["MP", "BIP", "SEIA"]
-        motivo = (
-            "El pedido solicita riesgo, presupuesto o la decisión de ofertar."
-            if pide_riesgo and not pide_vida else
-            "El pedido solicita historia completa, trazabilidad o diagnóstico integral del proyecto."
-        )
-    elif dato_esp or (codigo_mp and not codigo_bip):
-        condicion = "condicion_2_dato_especifico"
-        fuentes = ["BIP"] if (codigo_bip and not codigo_mp) else ["MP"]
-        if codigo_mp and codigo_bip:
-            fuentes = ["MP", "BIP"]
-        motivo = (
-            f"El pedido apunta a un dato puntual ({dato_esp or 'ficha de licitación'}) "
-            "sin requerir el ciclo completo del proyecto."
-        )
-    elif codigo_bip:
-        condicion = "condicion_1_vida_proyecto"
-        fuentes = ["BIP", "MP", "SEIA"]
-        motivo = "Se entregó un código BIP sin restringir a un dato puntual; corresponde trazabilidad completa."
-    else:
-        # Nombre de obra/proyecto libre (ej. "Hospital de Concepción" o "Puente Industrial")
-        condicion = "condicion_1_vida_proyecto"
-        fuentes = ["BIP", "MP", "SEIA"]
-        motivo = "Consulta abierta por nombre de obra/proyecto; se enruta a historia completa (BIP + MP)."
-
-    region = comprador = None
-    terminos: list[str] = []
-    if buscar:
-        region, comprador, terminos = _detectar_busqueda(norm, _norm(prompt))
-    return DecisionRuta(
-        condicion=condicion,
-        necesita_aclaracion=False,
-        pregunta_usuario=None,
-        buscar_licitacion=buscar,
-        region=region,
-        comprador=comprador,
-        terminos_busqueda=terminos or None,
-        modo=modo,
-        codigo_mp=codigo_mp,
-        codigo_bip=codigo_bip,
-        consulta_proyecto=consulta,
-        dato_solicitado=dato_esp if condicion == "condicion_2_dato_especifico" else None,
-        fuentes=fuentes,
-        motivo=motivo,
-        monto_clp=monto_clp,
-        institucion=institucion,
-    )
 
 
 def _extraer_json_texto(texto: str) -> dict | None:
@@ -343,11 +670,12 @@ def enrutar_pedido(
 
     Verifica ausencia de PII antes de llamar al LLM y garantiza el tope de aclaraciones.
     """
+    aclaraciones = normalizar_aclaraciones(aclaraciones)
     base = clasificar_rapido(prompt, aclaraciones)
     if cliente is None:
         return base
 
-    n_aclaraciones = len([a for a in (aclaraciones or []) if a and a.strip()])
+    n_aclaraciones = len(aclaraciones)
     payload = {
         "pedido_usuario": prompt,
         "aclaraciones_previas": list(aclaraciones or []),
@@ -398,10 +726,16 @@ def enrutar_pedido(
         return base
 
     # Foco 100% privado: asegurar modo="ofertante" y preservar monto/institución detectados
-    completar = {k: getattr(base, k) for k in ("monto_clp", "institucion")
+    completar = {k: getattr(base, k) for k in ("monto_clp", "institucion", "fecha_base")
                  if getattr(decision, k) is None and getattr(base, k) is not None}
     if decision.modo != MODO_DEFECTO:
         completar["modo"] = MODO_DEFECTO
+    if not decision.intenciones and base.intenciones:
+        completar["intenciones"] = base.intenciones
+    # Nunca inventar códigos: solo valen los que están en el texto del usuario
+    for k in ("codigo_mp", "codigo_bip"):
+        if getattr(decision, k) and getattr(decision, k) != getattr(base, k):
+            completar[k] = getattr(base, k)
     if completar:
         decision = decision.model_copy(update=completar)
 
@@ -512,6 +846,13 @@ def _paso_admisibilidad() -> dict:
                  {"oferta": None})
 
 
+def _paso_buscar(ruta: DecisionRuta, motivo: str) -> dict:
+    palabras = ruta.terminos_busqueda or ([ruta.consulta_proyecto] if ruta.consulta_proyecto else None)
+    busqueda = {"estado": "publicada", "categoria": "obras", "region": ruta.region,
+                "comprador": ruta.comprador, "palabras": palabras, "max_resultados": 10}
+    return _paso("licitaciones_buscar", motivo, {k: v for k, v in busqueda.items() if v is not None})
+
+
 def _pasos_caso(ruta: DecisionRuta, codigo: str) -> list[dict]:
     """Revisión integral para constructora: F0/F2, calidad de datos, historia, riesgo y Output 1."""
     return [
@@ -528,6 +869,10 @@ def _pasos_caso(ruta: DecisionRuta, codigo: str) -> list[dict]:
         _paso("seia_expediente", "Hitos de la evaluación ambiental.",
               {"expediente": "<número del expediente>"},
               si="proyecto_historial trae un expediente SEIA guardado"),
+        *([_paso("docs_buscar", "Revisar bases, EETT, itemizado y láminas contra lo que pidió el usuario; "
+                 "resolver cada candidato con hallazgo_registrar (F4, cita textual) o candidato_descartar.",
+                 {"consulta": "<tema que pidió revisar el usuario>", "doc_id": None, "max_resultados": 10})]
+          if "revision" in ruta.intenciones else []),
         _paso("presupuesto_actualizar",
               "Traer el presupuesto al presente con INE IPMIC (por partida si hay itemizado).", {}),
         _paso("riesgo_hibrido_evaluar",
@@ -558,7 +903,23 @@ def plan_ejecucion(ruta: DecisionRuta) -> dict:
 
     if ruta.condicion == "condicion_2_dato_especifico":
         pasos = []
-        if ruta.codigo_mp:
+        sin_ancla = not (ruta.codigo_mp or ruta.codigo_bip or ruta.consulta_proyecto or ruta.buscar_licitacion)
+        if sin_ancla:
+            return {
+                **base,
+                "accion": "sin_entender",
+                "pasos": [],
+                "modulos_conectados": [],
+                "modulos_desconectados": [],
+                "nota": ("Tras las aclaraciones no hay código de licitación, código BIP ni nombre de obra: "
+                         "explica qué datos sirven (ej. 1234-56-LP25, BIP 30123456 o el nombre de la obra) "
+                         "y no inventes una licitación."),
+            }
+        if ruta.buscar_licitacion:
+            pasos = [_paso_buscar(ruta, "Buscar licitaciones que calcen con el pedido y mostrarlas en lista "
+                                        "(nombre, código, organismo, cierre y monto). No abras ninguna salvo "
+                                        "que el usuario la elija.")]
+        elif ruta.codigo_mp:
             pasos = [
                 _paso("licitacion_descargar", "Traer ficha pública y OCDS actualizada.",
                       {"codigo": ruta.codigo_mp}),
@@ -568,6 +929,20 @@ def plan_ejecucion(ruta: DecisionRuta) -> dict:
                       {"seccion": _SECCION_POR_DATO.get(ruta.dato_solicitado or "", "todo")}),
                 _paso("dato_validar", "Verificar calidad de montos, moneda y fechas.",
                       {"campo": "todo"}),
+            ]
+            if ruta.dato_solicitado in ("garantias", "admisibilidad"):
+                pasos.append(_paso_admisibilidad())
+        elif ruta.dato_solicitado and not ruta.codigo_bip:
+            elegido = "<código de la licitación elegida>"
+            pasos = [
+                _paso("licitaciones_buscar", "Encontrar la licitación por su nombre; si hay varias, "
+                      "pregunta al usuario cuál.", {"palabras": [ruta.consulta_proyecto], "estado": "todas",
+                                                    "max_resultados": 10}),
+                _paso("licitacion_descargar", "Traer ficha pública y OCDS de la elegida.", {"codigo": elegido}),
+                _paso("caso_abrir", "Indexar foto local y exponer secciones.",
+                      {"codigo": elegido, "modo": MODO_DEFECTO}),
+                _paso("licitacion_ver", f"Leer dato puntual ({ruta.dato_solicitado}).",
+                      {"seccion": _SECCION_POR_DATO.get(ruta.dato_solicitado, "todo")}),
             ]
             if ruta.dato_solicitado in ("garantias", "admisibilidad"):
                 pasos.append(_paso_admisibilidad())
@@ -594,12 +969,12 @@ def plan_ejecucion(ruta: DecisionRuta) -> dict:
         pasos += [
             _paso("presupuesto_actualizar",
                   "Traer el presupuesto al presente con INE IPMIC, sensibilidad por rezago y estrés.",
-                  {"monto_clp": monto, "fecha_base": None, "division": None},
+                  {"monto_clp": monto, "fecha_base": ruta.fecha_base, "division": None},
                   si=("pon en fecha_base el mes de los precios si el usuario lo dio (AAAA-MM); con "
                       "null se supone un rezago de 12 meses y la respuesta lo marca como supuesto")),
             _paso("riesgo_hibrido_evaluar",
                   "Semáforo de desierta, Monte Carlo de margen, valor esperado y matriz de riesgo.",
-                  {"monto_clp": monto, "fecha_base": None,
+                  {"monto_clp": monto, "fecha_base": ruta.fecha_base,
                    "institucion": ruta.institucion, "division": None}),
             _paso("mercado_consultar", "Comparar con obras parecidas adjudicadas hace poco (usa red).",
                   {"comprador": None, "region": None},
@@ -620,14 +995,9 @@ def plan_ejecucion(ruta: DecisionRuta) -> dict:
     if ruta.codigo_mp:
         pasos = _pasos_caso(ruta, ruta.codigo_mp)
     elif ruta.buscar_licitacion:
-        busqueda = {"estado": "publicada", "categoria": "obras", "region": ruta.region,
-                    "comprador": ruta.comprador,
-                    "palabras": ruta.terminos_busqueda, "max_resultados": 10}
-        pasos = [_paso("licitaciones_buscar",
-                       "Encontrar obras publicadas que calcen con el pedido. Descarta las que el aviso "
-                       "marca sin el término en el nombre si no son lo pedido; muestra la lista y "
-                       "elige con el usuario (o la primera pertinente si pidió cualquiera).",
-                       {k: v for k, v in busqueda.items() if v is not None})]
+        pasos = [_paso_buscar(ruta, "Encontrar obras publicadas que calcen con el pedido. Descarta las que "
+                                    "el aviso marca sin el término en el nombre si no son lo pedido; muestra "
+                                    "la lista y elige con el usuario (o la primera pertinente si pidió cualquiera).")]
         caso = _pasos_caso(ruta, "<código de la licitación elegida>")
         for p in caso:
             if p["herramienta"] == "proyecto_historial" and not ruta.codigo_bip:

@@ -23,7 +23,7 @@ from datetime import date
 from itertools import zip_longest
 
 from extractor.normalizar import CODIGO
-from extractor.red import Respuesta, con_consulta, get, post_buscador
+from extractor.red import ErrorRed, Respuesta, con_consulta, get, post_buscador
 
 POR_PAGINA = 10
 MAX_PAGINAS = 30
@@ -273,6 +273,8 @@ def resolver_comprador(nombre: str, obtener_get=get) -> list[dict]:
         datos = json.loads(r.cuerpo.decode("utf-8", errors="replace")) if r.estado == 200 else None
     except ValueError:
         datos = None
+    if r.estado != 200:
+        raise ErrorRed(f"El buscador de organismos de Mercado Público respondió HTTP {r.estado}")
     if not isinstance(datos, list):
         raise ErrorBusqueda("No pude consultar los organismos compradores. Intenta más tarde "
                             "o busca el nombre del organismo como palabra.")
@@ -375,7 +377,7 @@ def buscar(palabras: list[str] | None = None, texto: str = "", region: str | int
                                         f["presupuesto"], f["cierre"], f["desde"], f["hasta"]))
         paginas += 1
         if r.estado != 200:
-            raise ErrorBusqueda(f"El buscador respondió HTTP {r.estado}. Intenta más tarde.")
+            raise ErrorRed(f"El buscador de Mercado Público respondió HTTP {r.estado}")
         total, filas = leer_resultados(r.cuerpo.decode("utf-8", errors="replace"))
         if total is None and not filas:
             raise ErrorBusqueda("No pude leer la respuesta del buscador: Mercado Público "

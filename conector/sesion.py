@@ -26,7 +26,13 @@ from agente.reglas.riesgo_hibrido import (
     evaluar_riesgo_hibrido,
     evaluar_riesgo_hibrido_caso,
 )
-from agente.router import armar_salida_condicion_1, clasificar_rapido, enrutar_pedido, plan_ejecucion
+from agente.router import (
+    armar_salida_condicion_1,
+    clasificar_rapido,
+    enrutar_pedido,
+    normalizar_aclaraciones,
+    plan_ejecucion,
+)
 
 RAIZ = Path(__file__).resolve().parent.parent
 MODOS = ("mandante", "ofertante")
@@ -40,6 +46,27 @@ def _carpetas_fotos() -> list[Path]:
 
 class ErrorConector(Exception):
     """Error esperado: el mensaje dice qué hacer."""
+
+
+FUENTES = {"MP": ("Mercado Público", "mercadopublico.cl"),
+           "BIP": ("el BIP", "Banco Integrado de Proyectos, Ministerio de Desarrollo Social")}
+
+
+def mensaje_sin_conexion(fuente: str, detalle: str = "") -> str:
+    """Error de la fuente externa, no del usuario: decirlo así y pedir reintentar."""
+    corto, largo = FUENTES[fuente]
+    return (f"Error de conexión con {corto} ({largo}): el servicio no respondió o falló de su "
+            f"lado. No es un problema del usuario ni de la consulta. Dile al usuario que hubo un "
+            f"error de conexión con {corto} y que vuelva a intentar en unos minutos; no cambies "
+            f"los filtros ni el código por esto." + (f" Detalle: {detalle}" if detalle else ""))
+
+
+class ErrorConexion(ErrorConector):
+    """La fuente externa (MP o BIP) no respondió."""
+
+    def __init__(self, fuente: str, detalle: str = ""):
+        self.fuente = fuente
+        super().__init__(mensaje_sin_conexion(fuente, detalle))
 
 
 def _dir_descargas_por_defecto() -> Path:
@@ -183,12 +210,15 @@ class Sesion:
     # --- Mercado Público (red, solo lectura, vía extractor/red.py) ---------------------
     def buscar(self, args: dict) -> dict:
         from extractor.busqueda import ErrorBusqueda, buscar
+        from extractor.red import ErrorRed
         campos = ("palabras", "texto", "region", "comunas", "zona", "estado", "tipo", "categoria",
                   "rubros", "comprador", "garantias", "presupuesto_publicado", "cierre", "desde",
                   "hasta", "monto_min_clp", "monto_max_clp", "orden", "max_resultados")
         kwargs = {k: args[k] for k in campos if args.get(k) not in (None, "", [])}
         try:
             r = buscar(**kwargs, obtener=self._post, obtener_get=self._get)
+        except ErrorRed as e:
+            raise ErrorConexion("MP", str(e)) from e
         except ErrorBusqueda as e:
             raise ErrorConector(str(e)) from e
         descargadas = set(self.fotos())
@@ -206,6 +236,8 @@ class Sesion:
         try:
             foto = extraer(codigo, self.dir_descargas, obtener=self._get)
         except ErrorExtraccion as e:
+            if e.sin_conexion:
+                raise ErrorConexion("MP", str(e)) from e
             raise ErrorConector(f"No se pudo descargar {codigo}: {e}") from e
         return {"codigo": codigo, "nombre": foto.get("nombre"), "estado": foto.get("estado"),
                 "mandante": foto.get("mandante"), "monto_estimado_clp": foto.get("monto_estimado_clp"),
@@ -233,6 +265,9 @@ class Sesion:
         else:
             out = _resumir_proyecto(r)
         out["base_bip"] = {k: base[k] for k in ("corte_local", "corte_publicado", "al_dia", "edad_dias", "aviso")}
+        errores_mp = (r.get("mercado_publico") or {}).get("errores") or []
+        if errores_mp:     # el BIP respondió, pero la parte de Mercado Público quedó incompleta
+            out["avisos"] = [mensaje_sin_conexion("MP", "; ".join(errores_mp[:3]))]
         return out
 
     def expediente_seia(self, expediente: str) -> dict:
@@ -274,10 +309,10 @@ class Sesion:
                                for e in ("abierto", "hallazgo", "descartado")},
                 "nota": "Todos los hallazgos están pendientes: una persona los aprueba o descarta."}
 
-    def enrutar(self, consulta: str, aclaraciones: list[str] | None = None) -> dict:
-        if not (consulta or "").strip():
-            raise ErrorConector("Indica el pedido del usuario en «consulta».")
-        ruta = enrutar_pedido(consulta, cliente=None, aclaraciones=aclaraciones)
+    def enrutar(self, consulta, aclaraciones=None) -> dict:
+        if not isinstance(consulta, str) or not consulta.strip():
+            raise ErrorConector("Indica en «consulta» el pedido del usuario, como texto y tal cual lo escribió.")
+        ruta = enrutar_pedido(consulta, cliente=None, aclaraciones=normalizar_aclaraciones(aclaraciones))
         return plan_ejecucion(ruta)
 
     def actualizar_presupuesto(self, args: dict) -> dict:
@@ -556,7 +591,15 @@ class Sesion:
 
         adm = revisar_admisibilidad(self.indice, codigo, oferta_adm if isinstance(oferta_adm, dict) else None)
         hallazgos = self.registro.hallazgos(codigo)
-        ruta = clasificar_rapido(f"Diagnóstico integral y decisión de ofertar para {codigo}")
+        # Ruta fija de Condición 1: el diagnóstico siempre es la decisión de ofertar sobre el caso
+        # abierto (el nombre del caso, ej. «C01», no es un código MP que el clasificador reconozca).
+        codigo_mp = pres.get("codigo") or codigo
+        ruta = clasificar_rapido(f"Diagnóstico integral y decisión de ofertar para la licitación {codigo_mp}")
+        ruta = ruta.model_copy(update={
+            "condicion": "condicion_1_vida_proyecto", "necesita_aclaracion": False, "pregunta_usuario": None,
+            "codigo_mp": ruta.codigo_mp or codigo_mp, "consulta_proyecto": None, "dato_solicitado": None,
+            "intenciones": ["vida", "riesgo", "presupuesto", "revision"],
+            "motivo": "Diagnóstico integral y decisión de ofertar sobre la licitación abierta."})
         puertos = puertos_hibridos_para_caso(self.indice, codigo, registro=self.registro, **kwargs_hib)
 
         origen_fb = pres["origen_fecha_base"]
