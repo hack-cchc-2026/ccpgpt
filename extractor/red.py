@@ -1,0 +1,101 @@
+"""Única puerta a la red del proyecto: solo GET, solo HTTPS y solo a dominios fijos.
+
+Una llamada a la vez por dominio, con pausa entre llamadas (la API clásica de Mercado
+Público rechaza las peticiones simultáneas) y reintentos cortos ante 429, 5xx o timeout.
+Nada de esto lo llama el LLM: lo dispara el código con el número de la licitación.
+"""
+import hashlib
+import ssl
+import time
+import urllib.error
+import urllib.request
+from dataclasses import dataclass
+from urllib.parse import urlsplit
+
+import certifi
+
+DOMINIOS = frozenset({"api.mercadopublico.cl", "www.mercadopublico.cl"})
+AGENTE_USUARIO = "ccpgpt-extractor/0.1 (Hack CChC 2026; solo lectura)"
+TIMEOUT_S = 20
+REINTENTOS = 2
+PAUSA_ENTRE_LLAMADAS_S = 1.0
+MAX_BYTES = 5_000_000
+REINTENTABLES = {429, 500, 502, 503, 504}
+
+
+class ErrorRed(Exception):
+    """La fuente no respondió o la URL no está permitida."""
+
+
+@dataclass
+class Respuesta:
+    url: str
+    url_final: str
+    estado: int
+    cuerpo: bytes
+    ms: int
+
+    @property
+    def sha256(self) -> str:
+        return hashlib.sha256(self.cuerpo).hexdigest()
+
+
+def _permitida(url: str) -> bool:
+    partes = urlsplit(url)
+    return partes.scheme == "https" and partes.hostname in DOMINIOS
+
+
+class _RedireccionSoloDominiosFijos(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not _permitida(newurl):
+            raise ErrorRed(f"Redirección a un dominio no permitido: {urlsplit(newurl).hostname}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+# La API cuelga de «Certum Trusted Root CA», que falta en algunos almacenes del sistema
+# (macOS /etc/ssl/cert.pem). Se usa el bundle de Mozilla de certifi; la verificación TLS
+# sigue siempre encendida.
+_TLS = ssl.create_default_context(cafile=certifi.where())
+_abridor = urllib.request.build_opener(_RedireccionSoloDominiosFijos,
+                                       urllib.request.HTTPSHandler(context=_TLS))
+_ultima_llamada: dict[str, float] = {}
+
+
+def _esperar_turno(dominio: str):
+    espera = PAUSA_ENTRE_LLAMADAS_S - (time.monotonic() - _ultima_llamada.get(dominio, -1e9))
+    if espera > 0:
+        time.sleep(espera)
+
+
+def get(url: str) -> Respuesta:
+    """GET con dominios fijos. Devuelve la respuesta aunque sea 404: el llamador decide."""
+    if not _permitida(url):
+        raise ErrorRed(f"URL no permitida (solo https a {', '.join(sorted(DOMINIOS))}): {url}")
+    dominio = urlsplit(url).hostname
+    ultimo_error = ""
+    for intento in range(REINTENTOS + 1):
+        _esperar_turno(dominio)
+        t0 = time.monotonic()
+        req = urllib.request.Request(url, method="GET", headers={
+            "User-Agent": AGENTE_USUARIO, "Accept": "application/json, text/html;q=0.9"})
+        try:
+            with _abridor.open(req, timeout=TIMEOUT_S) as r:
+                cuerpo, estado, final = r.read(MAX_BYTES + 1), r.status, r.geturl()
+        except urllib.error.HTTPError as e:
+            cuerpo, estado, final = e.read(MAX_BYTES + 1), e.code, url
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+            ultimo_error = str(getattr(e, "reason", e))
+            _ultima_llamada[dominio] = time.monotonic()
+            if intento < REINTENTOS:
+                time.sleep(1.5 * 2 ** intento)
+                continue
+            raise ErrorRed(f"Sin respuesta de {dominio} tras {REINTENTOS + 1} intentos: "
+                           f"{ultimo_error}") from e
+        _ultima_llamada[dominio] = time.monotonic()
+        if len(cuerpo) > MAX_BYTES:
+            raise ErrorRed(f"Respuesta de {dominio} supera {MAX_BYTES} bytes")
+        if estado in REINTENTABLES and intento < REINTENTOS:
+            time.sleep(1.5 * 2 ** intento)
+            continue
+        return Respuesta(url, final, estado, cuerpo, int((time.monotonic() - t0) * 1000))
+    raise ErrorRed(f"Sin respuesta de {dominio}: {ultimo_error}")    # no se alcanza

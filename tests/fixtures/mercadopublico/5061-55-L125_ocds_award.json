@@ -1,0 +1,192 @@
+{
+ "uri": "https://api.mercadopublico.cl/APISOCDS/OCDS/award/5061-55-L125",
+ "version": "1.1",
+ "extensions": [
+  "https://raw.githubusercontent.com/open-contracting-extensions/ocds_tenderClassification_extension/master/extension.json",
+  "https://raw.githubusercontent.com/open-contracting-extensions/ocds_organizationClassification_extension/master/extension.json",
+  "https://raw.githubusercontent.com/open-contracting-extensions/ocds_partyDetails_scale_extension/master/extension.json",
+  "https://raw.githubusercontent.com/open-contracting-extensions/ocds_valueBreakdown_extension/refs/heads/master/extension.json",
+  "https://raw.githubusercontent.com/open-contracting-extensions/ocds_bid_extension/master/extension.json",
+  "https://gitlab.com/dncp-opendata/ocds_statusdetails_extension/-/raw/master/extension.json",
+  "https://chilecompracl.visualstudio.com/a6a3f587-5f23-42f6-9255-ac5852fae1e7/_apis/git/repositories/fb91c43b-011b-434b-901d-9d36ec50c586/items?path=%2Fextension.json&versionDescriptor%5BversionOptions%5D=0&versionDescriptor%5BversionType%5D=0&versionDescriptor%5Bversion%5D=master&resolveLfs=true&%24format=octetStream&api-version=5.0",
+  "https://raw.githubusercontent.com/open-contracting-extensions/ocds_techniques_extension/master/extension.json"
+ ],
+ "publishedDate": "2025-07-23T10:42:42Z",
+ "releases": [
+  {
+   "ocid": "ocds-70d2nz-5061-55-L125",
+   "id": "81b9418c-9543850",
+   "date": "2025-07-23T10:38:20Z",
+   "tag": [
+    "award"
+   ],
+   "initiationType": "tender",
+   "parties": [
+    {
+     "name": "I MUNICIPALIDAD DE TEMUCO | Municipalidad de Temuco-Salud",
+     "id": "CL-MP-5974",
+     "identifier": {
+      "id": "691907007",
+      "legalName": "I MUNICIPALIDAD DE TEMUCO",
+      "scheme": "CL-RUT"
+     },
+     "address": {
+      "streetAddress": "PARA COORDINAR COMUNICARSE CON PERSONA SINTÉTICA. FONO 000000000",
+      "region": "Región de la Araucanía ",
+      "countryName": "Chile"
+     },
+     "contactPoint": {
+      "name": "Proveedor Sintético 1"
+     },
+     "roles": [
+      "procuringEntity",
+      "buyer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "5974",
+       "legalName": "I MUNICIPALIDAD DE TEMUCO",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Comprador/Unidad/5974"
+      }
+     ]
+    },
+    {
+     "name": "Proveedor Sintético 2",
+     "id": "CL-MP-900001",
+     "roles": [
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "1453379",
+       "legalName": "Proveedor Sintético 3",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/1453379"
+      }
+     ]
+    },
+    {
+     "name": "Proveedor Sintético 4",
+     "id": "CL-MP-900002",
+     "roles": [
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "1001335",
+       "legalName": "Proveedor Sintético 5",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/1001335"
+      }
+     ]
+    },
+    {
+     "name": "Proveedor Sintético 6",
+     "id": "CL-MP-900003",
+     "roles": [
+      "supplier",
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "970130",
+       "legalName": "Proveedor Sintético 7",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/970130"
+      }
+     ],
+     "details": {
+      "scale": "micro"
+     }
+    },
+    {
+     "name": "Proveedor Sintético 8",
+     "id": "CL-MP-900004",
+     "roles": [
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "852981",
+       "legalName": "Proveedor Sintético 9",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/852981"
+      }
+     ]
+    },
+    {
+     "name": "Proveedor Sintético 10",
+     "id": "CL-MP-900005",
+     "roles": [
+      "tenderer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "1340848",
+       "legalName": "Proveedor Sintético 11",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Empresa/BuscarProveedor/1340848"
+      }
+     ]
+    }
+   ],
+   "awards": [
+    {
+     "id": "9543850",
+     "title": "SCHC N°141 Habilitación espacio clínico y administrativo para Cesfam El Carmen",
+     "description": "Habilitación espacio clínico y administrativo para box padi y some Cesfam El Carmen, según especificaciones técnicas. ",
+     "status": "active",
+     "statusDetails": "8-Adjudicada",
+     "date": "2025-07-23T10:38:20Z",
+     "value": {
+      "amount": 4550000.0,
+      "currency": "CLP"
+     },
+     "documents": [
+      {
+       "id": "1",
+       "documentType": "awardNotice",
+       "title": "Página documentos del proceso de contratación",
+       "description": "Todos los documentos relacionados al proceso de contratación",
+       "url": "http://www.mercadopublico.cl/Procurement/Modules/Attachment/ViewAttachment.aspx?enc=KlfTrTqf1q%2bP4pWIVwb114RqN42ovpOUZ2aDadQrZXdYPmKojumsRwrHMae53V7meXWvGDS6%2fPmRerRAZWuqN2EHdZuKZ6DzU%2f69US8i59qoXnmwcKGJvKdCB0JRrUpxcs%2b5W70RTLMwhcPKVS7NKCLY9NCI0ItFOqhoYgysycK8%2f07jWe3QKXkT54kMg%2fFTWbdlmSS%2b%2fOBMFpEixTC4KLep7%2brg9xYsAL7i6IaXWDZmcvieqeVGXAuPXy3KC4i%2bPncspDvBloAeUHQb4hNsF1Ihjge5anxaME7qOY1iWNJ8rm4lZm3rvOBde2fXo5rU",
+       "format": "text/html",
+       "language": "es"
+      }
+     ],
+     "suppliers": [
+      {
+       "name": "Proveedor Sintético 12",
+       "id": "CL-MP-910000"
+      }
+     ],
+     "items": [
+      {
+       "id": "42877643",
+       "description": "Habilitación espacio clínico y administrativo para box padi y some Cesfam El Carmen, según especificaciones técnicas. ",
+       "quantity": 1.0,
+       "unit": {
+        "name": "Global",
+        "value": {
+         "amount": 4550000.0,
+         "currency": "CLP"
+        }
+       },
+       "classification": {
+        "id": "72131702",
+        "scheme": "UNSPSC",
+        "uri": "http://api.mercadopublico.cl/APISOCDS/Productos/Categoria/72131702"
+       }
+      }
+     ]
+    }
+   ],
+   "language": "es"
+  }
+ ],
+ "publisher": {
+  "name": "Dirección de Compras y Contratación Pública"
+ },
+ "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+ "publicationPolicy": "http://api.mercadopublico.cl/APISOCDS/Utilidades/Politicas/Actualizacion"
+}

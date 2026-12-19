@@ -5,6 +5,7 @@ description = "Harness del agente revisor de licitaciones (Hack CChC 2026)"
 requires-python = ">=3.12"
 dependencies = [
     "anthropic>=2.23",
+    "certifi>=2024.2",
     "pydantic>=2.14",
     "python-dotenv>=1.0",
     "pymupdf>=1.26",
@@ -13,6 +14,10 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+
+# Paquetes en layout plano: sin esto, «pip install -e .» falla con dos paquetes de primer nivel.
+[tool.setuptools.packages.find]
+include = ["agente*", "evals*", "extractor*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

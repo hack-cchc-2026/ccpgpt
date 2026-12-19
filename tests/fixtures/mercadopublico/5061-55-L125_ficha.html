@@ -1,0 +1,684 @@
+
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head id="Head2">
+    <meta http-equiv="X-UA-Compatible" content="IE=9" /><meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1" /><title>
+	Ficha Licitación
+</title>
+    <link href="../../Includes/styles/FichaLight/style_principal.css" rel="stylesheet" type="text/css" /><link href="../../Includes/styles/FichaLight/textos.css" rel="stylesheet" type="text/css" /><link href="../../Includes/styles/FichaLight/estilo_tabla.css" rel="stylesheet" type="text/css" /><link href="../../Includes/styles/MOP/mop.css" rel="stylesheet" type="text/css" /><link rel="shortcut icon" href="/favicon.ico" />
+    <link href="../../Includes/scripts/fancybox/v2.1.1/jquery.fancybox.css" rel="stylesheet" type="text/css" />
+<link href="../../Includes/styles/ChileCompra.css" type="text/css" rel="stylesheet" /><link href="/Procurement/WebResource.axd?d=8wuCdJcqNkLidmVxrSGRWgzSZ8VFNMcR8EJFt7TMNsVFwoXrfm0_xeq3gWMFW6NdxhG3Erlp2WVy5UEqjzRsK8lk38_osI8h6zuch5fEP6YrRKXe2jwMg-LynzToWmiKC10yag2&amp;t=639325232180000000" type="text/css" rel="stylesheet" class="Telerik_stylesheet" /><link href="/Procurement/WebResource.axd?d=n2vlsog0lB6hwmRZk_Ry5PorXAItvBtM-HVby7rv1WP3A3DhFF0vnTO-IifkkOn6dtG6TuxEpDvAgf8pR62hnMid7IIOuFkM_mYqvIAAQ7nX0w1Awo1uhMm4aaVP8SPnsFLXQbJcQ8Ften6rTLPinafi0Mc1&amp;t=639325232180000000" type="text/css" rel="stylesheet" class="Telerik_stylesheet" /></head>
+<body>
+    <form name="frmABM_Productos" method="post" action="./DetailsAcquisition.aspx?qs=mabRwdDgM1EG6dxYGki1Vw%3d%3d" id="frmABM_Productos">
+<input type="hidden" name="RadScriptManager1_TSM" id="RadScriptManager1_TSM" value="" />
+<input type="hidden" name="__VIEWSTATE" id="__VIEWSTATE" value="" />
+<input type="hidden" name="__VIEWSTATEGENERATOR" id="__VIEWSTATEGENERATOR" value="13285B56" />
+        <noscript>
+            <iframe src="https://www.googletagmanager.com/ns.html?id=GTM-TCT9LFT"
+                height="0" width="0" style="display: none; visibility: hidden"></iframe>
+        </noscript>
+        <input type="hidden" name="HddienLinkGeoCgrViewer" id="HddienLinkGeoCgrViewer" value="https://www.contraloria.cl/opencgrapp/sisgeobPasarela/chileCompraViewer?" />
+        <input type="hidden" name="hidEsPublico" id="hidEsPublico" value="True" />
+        <input type="hidden" name="hidCryptedConId" id="hidCryptedConId" />
+        <div class="modal-dialog" id="divPrimerMensaje" style="display: none; cursor: default">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h4 class="modal-title"><b id="bTitulo"></b></h4>
+                </div>
+                <div class="modal-body">
+                    <label id="lblTextoCuerpo"></label>
+                    <br />
+                    <br />
+                    <br />
+                </div>
+                <div class="modal-footer">
+                    <button id="btnAceptarPopUp" type="button" class="btn btn-primary" onclick="cerrarpagina();">Aceptar</button>
+                </div>
+            </div>
+        </div>
+        <div id="RadWindowManager1" style="display:none;">
+	<div id="PopupFicha" style="display:none;">
+		<div id="PopupFicha_C">
+		</div><input id="PopupFicha_ClientState" name="PopupFicha_ClientState" type="hidden" />
+	</div><div id="RadWindowManager1_alerttemplate" style="display:none;">
+		<div class="rwDialogPopup radalert">			
+			<div class="rwDialogText">
+			{1}				
+			</div>
+			<div>
+				<a  onclick="$find('{0}').close();"
+				class="rwPopupButton" href="javascript:void(0);">
+					<span class="rwOuterSpan">
+						<span class="rwInnerSpan">##LOC[OK]##</span>
+					</span>
+				</a>				
+			</div>
+		</div>
+		</div><div id="RadWindowManager1_prompttemplate" style="display:none;">
+		 <div class="rwDialogPopup radprompt">			
+			    <div class="rwDialogText">
+			    {1}				
+			    </div>		
+			    <div>
+				    <input title="Eneter Value" onkeydown="return RadWindowprompt_detectenter('{0}', event, this);" type="text"  class="rwDialogInput" value="{2}" />
+			    </div>
+			    <div>
+				    <a onclick="$find('{0}').close(this.parentNode.parentNode.getElementsByTagName('input')[0].value);"				
+					    class="rwPopupButton" href="javascript:void(0);" ><span class="rwOuterSpan"><span class="rwInnerSpan">##LOC[OK]##</span></span></a>
+				    <a onclick="$find('{0}').close(null);" class="rwPopupButton"  href="javascript:void(0);"><span class="rwOuterSpan"><span class="rwInnerSpan">##LOC[Cancel]##</span></span></a>
+			    </div>
+		    </div>				       
+		</div><div id="RadWindowManager1_confirmtemplate" style="display:none;">
+		<div class="rwDialogPopup radconfirm">			
+			<div class="rwDialogText">
+			{1}				
+			</div>						
+			<div>
+				<a onclick="$find('{0}').close(true);"  class="rwPopupButton" href="javascript:void(0);" ><span class="rwOuterSpan"><span class="rwInnerSpan">##LOC[OK]##</span></span></a>
+				<a onclick="$find('{0}').close(false);" class="rwPopupButton"  href="javascript:void(0);"><span class="rwOuterSpan"><span class="rwInnerSpan">##LOC[Cancel]##</span></span></a>
+			</div>
+		</div>		
+		</div><input id="RadWindowManager1_ClientState" name="RadWindowManager1_ClientState" type="hidden" />
+</div>
+        <div style="text-align: center">
+            <div id="divGeneralError" class="contError" style="display: none; width: 631px;">
+                <span id="lblMensajeError" class="cssmensaje"></span>
+            </div>
+            <a id="anchor"></a>
+        </div>
+        <div class="FichaLight">
+            <div id="top1" class="box_a_pie">
+                <img id="top_fondo" alt="" src="../../Includes/images/FichaLight/top_fondo.png" height="37" width="762" border="0" />
+            </div>
+            <div id="box_a2">
+                <div id="box_a_text_00">
+                    <span id="lblLicitacion" class="texto01">Licitación </span><span id="lblID" class="texto03">ID: </span><span id="lblNumLicitacion" class="texto02">5061-55-L125</span>
+                    <div id="box_a_text_00a">
+                        <span id="lblNombreLicitacion" class="texto04">SCHC N°141 Habilitación espacio clínico y administrativo para Cesfam El Carmen</span>
+                    </div>
+                    <div id="box_a_text_00b">
+                        <span id="lblResponsableTitulo" class="texto03">Responsable de esta licitación: </span>
+                        <a id="lnkResponsable" class="link-style" href="https://comprador.mercadopublico.cl/ficha/69.190.700-7" target="_blank">I MUNICIPALIDAD DE TEMUCO</a>
+                    </div>
+                    <div id="box_a_text_00c">
+                        <span id="lblFechaCierreTitulo" class="texto03"></span>
+                    </div>
+                    <div style="border: 1px solid white;">
+                        <span id="lblFicha2TituloReclamo" class="texto03">Reclamos recibidos por incumplir plazo de pago:</span>
+                        <span id="lblFicha2Reclamo" class="texto02">54</span>
+                        <div id="tabla2_texto" class="alert alerta-info">
+                            <span id="lblFicha2MensajeReclamo" class="texto09">Este número indica los reclamos recibidos por esta institución desde los últimos <strong>12 meses hasta el día de ayer.</strong> Recuerde interpretar esta información considerando la cantidad de licitaciones y órdenes de compra que esta institución genera en el Mercado Público.</span>
+                        </div>
+                    </div>
+                </div>
+                <div id="caja_ofertar">
+                    <div id="boton_ofertar">
+                        <a id="Ofertar">
+                            <input type="image" name="ibtnOfertar" id="ibtnOfertar" disabled="disabled" onmouseover="this.src=&#39;../../Includes/images/FichaLight/icofertar-press.png&#39;;" onmouseout="this.src=&#39;../../Includes/images/FichaLight/icofertar.png&#39;;" src="../../Includes/images/FichaLight/ofertar_bloq.PNG" border="0" style="cursor: default" />
+                        </a>
+                    </div>
+                    <div id="caja_descargar00">
+                        <a id="descargar_pdf_baseFirmada" class="lnkFicha" href="javascript:__doPostBack(&#39;descargar_pdf_baseFirmada&#39;,&#39;&#39;)">Descarga bases</a>
+                    </div>
+                </div>
+                <div style="border: 1px solid white;">
+                    <table class="tabla_estado_fecha2" border="0">
+	<tr>
+		<td width="40px">
+                                <img id="imgEstado" src="../../Includes/images/FichaLight/iconos_estados/adjudicada.png" border="0" /></td>
+		<td style="width: 280px; margin-top: 0px; vertical-align: text-top; padding-top: 0px">
+                            </td>
+	</tr>
+</table>
+                    <table class="box_redes2">
+                        <tr>
+                            <td>
+                                <table id="redes2">
+                                    <tr class="texto05">
+	<td>
+                                            <table>
+                                                <tr>
+                                                    <td class="img"><a id="lnkSeguimiento">
+                                                        </a></td>
+                                                    <td class="img"><a href="http://www.facebook.com/sharer.php?u=http://www.mercadopublico.cl/Procurement/Modules/RFB/DetailsAcquisition.aspx?qs=mabRwdDgM1EG6dxYGki1Vw==" id="lnkFace" target="_blank">
+                                                        <img src="../../Includes/images/FichaLight/ic_01.png" width="22" height="22" alt="" /></a></td>
+                                                    <td class="img"><a href="http://twitter.com/share?url=http%3a%2f%2fwww.mercadopublico.cl%2fProcurement%2fModules%2fRFB%2fDetailsAcquisition.aspx%3fqs%3dmabRwdDgM1EG6dxYGki1Vw%3d%3d&amp;text=SCHC+N%c2%b0141+Habilitaci%c3%b3n+espacio+cl%c3%adnico+y+administrativo+para+Cesfam+El+Carmen" id="lnkTwitter" target="_blank">
+                                                        <img src="../../Includes/images/FichaLight/ic_02.png" width="22" height="22" alt="" /></a></td>
+                                                    <td class="img">
+                                                        <g:plusone annotation="none"></g:plusone>
+                                                    </td>
+                                                    <td class="img"><a href="mailto:?subject=SCHC N°141 Habilitación espacio clínico y administrativo para Cesfam El Carmen 5061-55-L125&body=http://www.mercadopublico.cl/Procurement/Modules/RFB/DetailsAcquisition.aspx?qs=mabRwdDgM1EG6dxYGki1Vw==" id="lnkMail">
+                                                        <img src="../../Includes/images/FichaLight/ic_04.png" width="27" height="23" alt="" /></a></td>
+                                                </tr>
+                                            </table>
+                                        </td>
+</tr>
+                                    <tr>
+                                        <td>
+                                            <table class="links-descargas-archivo">
+                                                <tr>
+                                                    <td class="img-csv popover__wrapper">
+                                                        <input type="image" name="btnCSV" id="btnCSV" class="popover__title" src="../../Includes/images/FichaLight/csv.png" border="0" />
+                                                        <div id="tipCSV" class="push popover__content">
+                                                            <p class="popover__message">
+                                                                Descarga los datos de esta licitación en <strong>formato CSV</strong>.
+                                                    <a href="http://api.mercadopublico.cl/modules/Licitacion.aspx" target="_blank" class="a-link-intool">Más información</a>.
+                                                            </p>
+                                                        </div>
+                                                    </td>
+                                                    <td class="img-api popover__wrapper2">
+                                                        <input type="image" name="btnAPI" id="btnAPI" class="popover__title" src="../../Includes/images/FichaLight/api.png" border="0" />
+                                                        <div id="tipAPI" class="push popover__content2">
+                                                            <p class="popover__message">
+                                                                Descarga los datos de esta licitación en <strong>formato JSON</strong>. Más información en  
+                                                    <a href="http://api.mercadopublico.cl/" target="_blank" class="a-link-intool">API Mercado Público</a>.
+                                                            </p>
+                                                        </div>
+                                                    </td>
+                                                    <td class="img-ocds popover__wrapper3">
+                                                        <input type="image" name="btnOCDS" id="btnOCDS" class="popover__title" src="../../Includes/images/FichaLight/ocds.png" border="0" />
+                                                        <div id="tipOCDS" class="push popover__content3">
+                                                            <p class="popover__message">
+                                                                Descarga los datos de esta licitación en <strong>formato OCDS</strong>. Conoce el estandar en el     
+                                                    <a href="http://standard.open-contracting.org/latest/es/" target="_blank" class="a-link-intool">Sitio Oficial OCDS</a>.
+                                                            </p>
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            </table>
+                                        </td>
+                                    </tr>
+                                </table>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td>
+                                <table class="texto05" id="tabla_nomegusta">
+                                    <tr>
+                                        <td id="td_nomegusta" style="vertical-align: middle !important;">
+                                            <a href="https://ayuda.mercadopublico.cl/reclamosodenuncias/reclamoaOOPP/" target="_blank">
+                                                <img alt="Dejar un reclamo sobre esta licitación" src="../../Includes/images/FichaLight/nomegusta.png" border="0" style="border-width: 0px" onmouseover="this.src='../../Includes/images/FichaLight/nomegusta_sobre.png';" onmouseout="this.src='../../Includes/images/FichaLight/nomegusta.png';" />
+                                            </a>
+                                            </td>
+                                        <td id="td_nomegusta" style="margin-top: 10px; vertical-align: middle !important;">
+                                            <a href="https://ayuda.mercadopublico.cl/reclamosodenuncias/reclamoaOOPP/" target="_blank">
+                                                <img alt="Dejar un reclamo sobre esta licitación" src="../../Includes/images/FichaLight/reclamo.png" border="0" style="border-width: 0px" onmouseover="this.src='../../Includes/images/FichaLight/reclamo.png';" onmouseout="this.src='../../Includes/images/FichaLight/reclamo.png';" />
+                                            </a>
+                                        </td>
+                                    </tr>
+                                </table>
+                            </td>
+                        </tr>
+                    </table>
+                </div>
+            </div>
+            <div class="box_a_pie">
+                <img src="../../Includes/images/FichaLight/pie_fondo.png" width="762" height="37" alt="" />
+            </div>
+            <div class="box_a_pie">
+                <img src="../../Includes/images/FichaLight/top_fondo.png" width="762" height="37" alt="" />
+            </div>
+            <div id="box_b">
+                <div id="caja_iconos_licitacion">
+                    <div class="caja_iconos02">
+                        <div id="alerta"></div>
+                        <div class="iconos00">
+                            <input type="image" name="imgAdjuntos" id="imgAdjuntos" src="../../Includes/images/FichaLight/iconos_licitacion/ic-21.png" onclick="open(&#39;../Attachment/ViewAttachment.aspx?enc=HdKLQc0bTk%2b9WcpaVsl68Owu2tFcO6vBk8iOQCSVzN%2bRrohb9jyRli%2fxEox3gh705YyTv6t%2brKLFJ6YVN2ThAvQixpc9TvUSFSRsq%2bSfwQts9lei%2bJgLsm8Kx8LwXpmiGxmiAwg6O7ySP6PBpqQ2dwSOBOuqfP54J5DillgIIo1XEtR%2b12ZcB3n5d1QeYHC4eLsE3%2fLI6RoFblHgnqQh7N2fHG1k0bRZLXaYGOFtI2vQTS5znKbryFdXc5dUjLLO7RtO4486qckmAD0zFQh7X5yrhHOSEx9VpninEV02WUH4hl8JN6aVtLAvNkT4R%2bp3&#39;,&#39;MercadoPublico&#39;, &#39;width=850, height=700, status=yes, scrollbars=yes, left=0, top=0, resizable=yes&#39;);window.event.returnValue=false;" border="0" style="width: 43; height: 60;" />
+                        </div>
+                    </div>
+                    <div class="caja_iconos02">
+                        <div></div>
+                        <div class="iconos00">
+                            <input type="image" name="imgPreguntasLicitacion" id="imgPreguntasLicitacion" alt="" class="fancy" href="/Foros/Modules/FNormal/PopUps/PublicView.aspx?qs=jZrqL9Bia76C+b5D2Qg7dq+Daqd5LPXBnY7ieh/897UKGvAU2ajcnBl/kbFb82px" src="../../Includes/images/FichaLight/iconos_licitacion/ic-22.png" border="0" style="width: 45; height: 56;" />
+                        </div>
+                    </div>
+                    <div id="divHistorial" class="caja_iconos00a">
+                        <div class="iconos00">
+                            <input type="image" name="imgHistorial" id="imgHistorial" alt="" class="fancy" href="/procurement/modules/rfb/showhistory.aspx?rbhcode=9543850&amp;rstType=-1&amp;qs=LPzBCou7vG1+PY6kPaQtXQ==" src="../../Includes/images/FichaLight/iconos_licitacion/ic-24.png" border="0" style="width: 42; height: 56;" />
+                        </div>
+                    </div>
+                    <div class="caja_iconos02">
+                        <div class="iconos00">
+                            <input type="image" name="imgAperturaElectronica" id="imgAperturaElectronica" alt="" class="fancy" href="/Procurement/Modules/RFB/StepsProcessAward/PreviewElectronicOpening.aspx?qs=mabRwdDgM1EG6dxYGki1Vw==" src="../../Includes/images/FichaLight/iconos_licitacion/apertura-02.png" border="0" />
+                        </div>
+                    </div>
+                    <div id="divAperturaTecnica" class="caja_iconos02" style="display:none;">
+                        <div class="iconos00">
+                            <input type="image" name="imgAperturaTecnica" id="imgAperturaTecnica" disabled="disabled" alt="" src="../../Includes/images/FichaLight/ic_licitacion_bloq/apertura_t_b.png" border="0" style="width: 18; height: 57;" />
+                        </div>
+                    </div>
+                    <div class="caja_iconos02">
+                        <div class="iconos00">
+                            <input type="image" name="imgCuadroOferta" id="imgCuadroOferta" alt="" class="cuadroOferta" href="/Procurement/Modules/RFB/StepsProcessAward/OpeningFrame.aspx?enc=6LAKT5Ru9owATUjdwW6BEYKOoJ8%2bP%2bnJ58kMEfmwbTPzyBn2b9WbRyhxf5i7b6EYhghwbrsnwSoyoJjcehIwZnzuUbeLYK1p0%2fzMfOWZN5FFd%2f6ptVyEJpJdPB80NsoU" src="../../Includes/images/FichaLight/iconos_licitacion/ic-32.png" onclick="openPopupFicha(this); return false;" border="0" style="width: 46; height: 58;" />
+                        </div>
+                    </div>
+                    <div id="divAclaracionOferta" class="caja_iconos00a">
+                        <div class="iconos00">
+                            <input type="image" name="imgAclaracionOferta" id="imgAclaracionOferta" alt="" class="fancy" href="../../../../Foros/Modules/PopUps/BuyQuestionAndAnswers.aspx?enc=1FonFrBe1nxyZjizRUGbmopuD2INIHDMLf8AQggDL457ttuUCfrOmbR8C9xEadD5Zto0vzRUQiEkJ3XyQ1T2IJwVJLtrOYuP95KYc0v%2bmiU%3d" src="../../Includes/images/FichaLight/iconos_licitacion/ic-25.png" border="0" style="width: 46; height: 57;" />
+                        </div>
+                    </div>
+                    <div id="divAdjudicacion" class="caja_iconos02">
+                        <div class="iconos00">
+                            <input type="image" name="imgAdjudicacion" id="imgAdjudicacion" alt="" class="fancy" href="/Procurement/Modules/RFB/StepsProcessAward/PreviewAwardAct.aspx?qs=mabRwdDgM1EG6dxYGki1Vw==" src="../../Includes/images/FichaLight/iconos_licitacion/ic-27.png" border="0" style="width: 41; height: 60;" />
+                        </div>
+                    </div>
+                    <div id="divDesercion" class="caja_iconos02" style="display:none;">
+                        <div class="iconos00">
+                        </div>
+                    </div>
+                    <div class="caja_iconos02b" style="padding-left: 4px;">
+                        <div class="iconos00">
+                            <input type="image" name="imgOrdenCompra" id="imgOrdenCompra" alt="" class="fancy" href="../../Modules/RFB/PopUpListOC.aspx?qs=+uozp0ZdMdy1L3K7nYDDKtlYdhPuJ2ETCELnuYVSMmg=" src="../../Includes/images/FichaLight/iconos_licitacion/ic-26.png" border="0" style="width: 41; height: 60;" />
+                        </div>
+                    </div>
+                    <div class="caja_iconos02b">
+                        <div class="iconos00">
+                            <input type="image" name="imgRegistro" id="imgRegistro" alt="" class="fancy" href="https://proveedor.mercadopublico.cl/ficha/certificado/inscripcion?numAdquisicion=9543850" src="../../Includes/images/FichaLight/iconos_licitacion/cert-31.png" onclick="openPopupCHP(this); return false;" border="0" />
+                        </div>
+                    </div>
+                    <div class="caja_iconos02">
+                        <div class="iconos00">
+                        </div>
+                    </div>
+                    <div class="caja_iconos02">
+                        <div class="iconos00">
+                        </div>
+                    </div>
+                    <div class="caja_iconos02">
+                        <div class="iconos00">
+                            <input type="image" name="imgEmpresasInvitadas" id="imgEmpresasInvitadas" disabled="disabled" alt="" src="../../Includes/images/FichaLight/ic_licitacion_bloq/empresas-invitadasbloq.png" border="0" style="width: 41; height: 60;" />
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="box_a_pie">
+                <img src="../../Includes/images/FichaLight/pie_peq_fondo.png" width="762" height="37" alt="" />
+            </div>
+            <div class="box_a_pie">
+                <img src="../../Includes/images/FichaLight/top_fondo.png" width="762" height="37" alt="" />
+            </div>
+            <div id="box_c">
+                <div>
+                    <span id="lblProductoTitulo" class="texto05">Productos o servicios</span>
+                </div>
+                <div class="caja_ficha00">
+                    <div>
+	<table cellspacing="0" border="0" id="grvProducto" width="100%">
+		<tr>
+			<td width="100%">
+                                    <table width="100%" border="0" cellpadding="0" cellspacing="2">
+                                        <tr>
+                                            <td width="2%" valign="top" align="right">
+                                                <div>
+                                                    <span id="grvProducto_ctl02_lblNumero" class="texto10">1</span>
+                                                </div>
+                                            </td>
+                                            <td>
+                                                <div class="tabla_ficha00">
+                                                    <table width="640" cellpadding="0" cellspacing="0" class="borde_tabla00">
+                                                        <tr>
+                                                            <td width="532" style="padding: 5px 5px 0px 5px;">
+                                                                <span id="grvProducto_ctl02_lblProducto" class="texto05">Construcción de obras civiles</span></td>
+                                                            <td width="126" rowspan="2">
+                                                                <span id="grvProducto_ctl02_lblCantidad" class="texto09">1</span>
+                                                                <span id="grvProducto_ctl02_lblUnidad" class="texto09">Global</span></td>
+                                                        </tr>
+                                                        <tr>
+                                                            <td style="padding: 5px;">
+                                                                <span id="grvProducto_ctl02_lblTituloCategoria" class="texto09">Cod:</span>
+                                                                <span id="grvProducto_ctl02_lblCategoria" class="texto09">72131702</span></td>
+                                                        </tr>
+                                                        <tr>
+                                                            <td class="borde_tabla02">
+                                                                <span id="grvProducto_ctl02_lblDescripcion" class="texto09">Habilitación espacio clínico y administrativo para box padi y some Cesfam El Carmen, según especificaciones técnicas. </span></td>
+                                                            <td class="borde_tabla02">&nbsp;</td>
+                                                        </tr>
+                                                    </table>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                        <tr>
+                                            <td colspan="2">
+                                                <br />
+                                            </td>
+                                        </tr>
+                                    </table>
+                                </td>
+		</tr>
+	</table>
+</div>
+                    <input type="hidden" name="MostrarEspecialidades" id="MostrarEspecialidades" />
+                </div>
+            </div>
+            <div class="box_a_pie">
+                <img src="../../Includes/images/FichaLight/pie_fondo.png" width="762" height="37">
+            </div>
+            <a name="contenidoentero"></a>
+            <div id="box_ficha_1">
+                <div id="box_ficha_b">
+                    <div class="box_a_pie1">
+                        <img src="../../Includes/images/FichaLight/top_fondo.png" alt="" />
+                    </div>
+                </div>
+                <div class="box_ficha">
+                    <div id="Ficha3" class="ficha">
+                        <div class="titulo_ficha01">
+                            <span id="lblFicha3" class="titulo00">Etapas y plazos</span>
+                        </div>
+                        <div class="tabla_ficha_00">
+                            <div id="CierreIdoneidad" class="contenedor_00" style="text-align:center !important;display:none;">
+                                <div>
+                                    <div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="Cierre" class="borde_tabla00" style="text-align:center;">
+                                <div>
+                                    <div>
+                                        <span id="lblFicha3TituloCierre" class="texto05">Fecha de cierre de recepción de la oferta:</span>
+                                        <span id="lblFicha3Cierre" class="texto09">03-07-2025 15:30:00</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha3TituloPublicacion" class="texto05">Fecha de Publicación:</span>
+                                        <span id="lblFicha3Publicacion" class="texto09">18-06-2025 12:33:45</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha3TituloInicio" class="texto05">Fecha inicio de preguntas:</span>
+                                        <span id="lblFicha3Inicio" class="texto09">18-06-2025 12:33:45</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha3TituloFin" class="texto05">Fecha final de preguntas:</span>
+                                        <span id="lblFicha3Fin" class="texto09">26-06-2025 15:30:00</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha3TituloPublicacionRespuestas" class="texto05">Fecha de publicación de respuestas:</span>
+                                        <span id="lblFicha3PublicacionRespuestas" class="texto09">27-06-2025 18:00:00</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha3TituloActoAperturaTecnica" class="texto05">Fecha de acto de apertura técnica:</span>
+                                        <span id="lblFicha3ActoAperturaTecnica" class="texto09">03-07-2025 15:31:00</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="AperturaEconomica" class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha3TituloActoAperturaEconomica" class="texto05">Fecha de acto de apertura económica (referencial):</span>
+                                        <span id="lblFicha3ActoAperturaEconomica" class="texto09">03-07-2025 15:31:00</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="divFechaAdjInfo" class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha3TituloAdjudicacion" class="texto05">Fecha de Adjudicación:</span>
+                                        <span id="lblFicha3Adjudicacion" class="texto09">23-07-2025 10:38:20</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="InicioPreguntasLS" class="contenedor_00" style="display:none;">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="FinalPreguntasLS" class="contenedor_00" style="display:none;">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="PublicacionRespuestasLS" class="contenedor_00" style="display:none;">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="SoporteFisico" class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha3TituloSoporteFisico" class="texto05">Fecha de entrega en soporte fisico</span>
+                                        <span id="lblFicha3SoporteFisico" class="texto09">No hay información</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="FirmaContrato" class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha3TituloFirmaContrato" class="texto05">Fecha estimada de firma de contrato</span>
+                                        <span id="lblFicha3FirmaContrato" class="texto09">No hay información</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="EvaluacionOfertas" class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha3TituloEvaluacionOfertas" class="texto05">Tiempo estimado de evaluación de ofertas</span>
+                                        <span id="lblFicha3EvaluacionOfertas" class="texto09">0 Días</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="contenedor_sep">
+                                <img src="../../Includes/images/FichaLight/separacion00.png" width="646" height="1" alt="" />
+                            </div>
+                            <div id="btnEditarFechas" class="fancybox" style="width: 640px; margin-bottom: 18px;" align="right">
+                            </div>
+                            <div id="FechasUsuario" class="contenedor_00" style="display:none;">
+                            </div>
+                        </div>
+                    </div>
+                    <div id="bt_subir3" style="width: 701px; margin-bottom: 18px;" align="right">
+                        <a href="#contenidoentero" class="subir">Subir</a>
+                    </div>
+                    <div id="Ficha11" style="padding-bottom: 10px;">
+                            <div class="titulo_ficha01">
+                                <span id="lblFicha10" class="titulo00">Demandas ante el Tribunal de Contratación Pública</span>
+                            </div>
+                            <div class="tabla_ficha_00">
+                                <div class="contenedor_00">
+                                    <div class="row_a">
+                                        <span id="lblMensajeDemandasGeneral" style="font-size: 12px; color: #333333; line-height: 30px;"><strong>No cuenta con demandas ante el Tribunal de Contratación Pública.</strong></span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div id="Div11" style="width: 701px; margin-bottom: 18px;" align="right">
+                            <a href="#contenidoentero" class="subir">Subir</a>
+                        </div>                        
+                    <br />
+                </div>
+                <div id="pie_abajo">
+                    <img src="../../Includes/images/FichaLight/pie_fondo.png" width="762" height="37">
+                </div>
+                <div style="text-align: right; width: 620; padding-right: 19px; padding-bottom: 15px">
+                    <input type="image" name="btnClose" id="btnClose" onmouseover="this.src=&#39;../../Includes/images/FichaLight/cerrar_sobre.png&#39;;" onmouseout="this.src=&#39;../../Includes/images/FichaLight/cerrar.png&#39;;" border="0" src="../../Includes/images/FichaLight/cerrar.png" onclick="window.close();window.event.returnValue=false;" border="0" style="border: 0pt none;" />
+                </div>
+            </div>
+            <input type="hidden" name="IndicadorEsMOP" id="IndicadorEsMOP" value="0" />
+        </div>
+        <div class="FichaAntigua">
+            <table width="631px" style="height: 100%;" align="center">
+                <tr>
+                    <td valign="top" colspan="3">
+                        <table width="631px" border="0" align="center" cellpadding="0" cellspacing="0">
+                            <tr>
+                                <td>
+                                    <div class="adquisicionTitulo">
+                                        <table>
+                                            <tr>
+                                                <td>
+                                                    <span id="Span1">
+                                                        <span id="lblTitlePage"></span><span id="lblTitleNumberAq"></span>
+                                                    </span>
+                                                    <span id="lblTitleNameAq"></span>
+                                                    <br />
+                                                    <span id="lblFechaCierreAq" class="cssDetailAdquisitionSubtitle"></span>
+                                                    <br />
+                                                    <br />
+                                                    <div style="font-size: 12px; width: 100%; background: #FFFFCC; padding: 10px 20px">
+                                                        <span id="lblresponsabilidad"></span>
+                                                    </div>
+                                                    <br />
+                                                </td>
+                                            </tr>
+                                        </table>
+                                    </div>
+                                </td>
+                                <td>&nbsp;
+                                </td>
+                            </tr>
+                        </table>
+                    </td>
+                </tr>
+                <tr>
+                    <td style="width: 45%">
+                        <table border="0" cellpadding="0" cellspacing="0" align="center" width="315px" style="height: 280px;">
+                            <tr>
+                                <td>
+                                    <img src="../../Includes/Images/menu_sup.jpg" alt="" style="vertical-align: bottom; width: 315px" />
+                                </td>
+                            </tr>
+                            <tr>
+                                <td>
+                                    <table width="315px" cellpadding="0" cellspacing="0" border="0" style="height: 280px;"
+                                        class="TableDetailAdquisition">
+                                        <tr>
+                                            <td align="center" class="adquisicionTitulo" style="height: 30px;">
+                                                <span id="lblTituloContenidos"></span>
+                                            </td>
+                                        </tr>
+                                        <tr>
+                                            <td style="vertical-align: top;">
+                                                <table cellpadding="0" cellspacing="0" border="0">
+                                                </table>
+                                            </td>
+                                        </tr>
+                                    </table>
+                                </td>
+                            </tr>
+                            <tr>
+                                <td>
+                                    <img src="../../Includes/Images/menu_inf.jpg" alt="" style="width: 315px; vertical-align: top;" />
+                                </td>
+                            </tr>
+                        </table>
+                    </td>
+                    <td style="width: 10%">&nbsp;&nbsp;&nbsp;&nbsp;
+                    </td>
+                    <td style="width: 45%">
+                        <table border="0" cellpadding="0" cellspacing="0" align="center" width="315px" style="height: 250px;">
+                            <tr>
+                                <td>
+                                    <img src="../../Includes/Images/menu_sup.jpg" alt="" style="vertical-align: bottom; width: 315px" />
+                                </td>
+                            </tr>
+                            <tr>
+                                <td>
+                                    <table width="315px" style="height: 280px;" cellpadding="0" cellspacing="0" border="0"
+                                        class="TableDetailAdquisition">
+                                        <tr style="vertical-align: top; height: 25px;">
+                                            <td align="center" class="adquisicionTitulo">
+                                                <span id="lblTituloDocumentacion"></span>
+                                            </td>
+                                        </tr>
+                                        <tr style="vertical-align: top; height: 175px;">
+                                            <td style="vertical-align: top; padding-left: 30px;">
+                                                <input type="image" name="imgDocumentAnexx" id="imgDocumentAnexx" class="cssIconoFichaDigital" src="../../Includes/images/Ficha/adjunto.gif" border="0" />
+                                                <input type="image" name="imgViewHistorySignature" id="imgViewHistorySignature" class="cssIconoFichaDigital" src="../../Includes/images/Ficha/historico_firmas.gif" border="0" />
+                                                <input type="image" name="imgHistory" id="imgHistory" class="cssIconoFichaDigital" src="../../Includes/images/Ficha/historial.gif" border="0" />
+                                                <input type="image" name="ImgContratoold" id="ImgContratoold" class="cssIconoFichaDigital" src="../../Includes/images/Ficha/ver_contratos.gif" border="0" />
+                                                &nbsp;<input type="image" name="imaViewPreviewMakeRazon0" id="imaViewPreviewMakeRazon0" class="cssIconoFichaDigital" src="../../Includes/images/Ficha/certificado.gif" border="0" />
+                                            </td>
+                                        </tr>
+                                    </table>
+                                </td>
+                            </tr>
+                            <tr>
+                                <td>
+                                    <img src="../../Includes/Images/menu_inf.jpg" alt="" style="width: 315px; vertical-align: top" />
+                                </td>
+                            </tr>
+                        </table>
+                    </td>
+                </tr>
+            </table>
+            <table width="631px" border="0" align="center" cellpadding="0" cellspacing="0">
+                <tr>
+                    <td style="width: 100%">
+                        <table id="tblContenedor" cellspacing="0" cellpadding="0" border="0" width="100%">
+                            <tr>
+                                <td style="width: 100%">
+                                    <div class="cssFwkLabelTitleAzulSinUnderLine">
+                                        <table width="100%">
+                                            <tr>
+                                                <td>
+                                                    <span id="lblPrincipalTitleS10"></span>
+                                                </td>
+                                                <td align="right">
+                                                    <input type="image" name="imgPDF" id="imgPDF" class="cssIconoFichaDigital" src="../../Includes/images/Ficha/pdf.gif" border="0" />
+                                                </td>
+                                            </tr>
+                                        </table>
+                                    </div>
+                                </td>
+                            </tr>
+                        </table>
+                        <br />
+                        <div class="cssFwkLabelTitleAzulSinUnderLine">
+                        </div>
+                        <br />
+                        <table id="tableFichaElectronica" border="0">
+</table>
+                        <div class="gralTitulos">
+                            <span id="lblTitle"></span>
+                        </div>
+                        <table width="100%">
+                            <tr id="trBack">
+	<td style="width: 100%">
+                                    <input type="submit" name="btnBack" value="" id="btnBack" class="cssBtnVolver" />
+                                </td>
+</tr>
+                        </table>
+                        <div id="blanket" style="display: none;">
+                        </div>
+                        <div id="popUpDiv" style="display: none; width: 500px;">
+                            <table>
+                                <tr>
+                                    <td>
+                                    </td>
+                                    <td style="vertical-align: top">&nbsp; <b><a id="hpClose" href="#" onclick="popup('popUpDiv')" style="font-size: 20px; color: #000000;">x</a></b>
+                                    </td>
+                                </tr>
+                            </table>
+                            <div id="divButton" style="display: none">
+                            </div>
+                            <br />
+                            <br />
+                            <br />
+                        </div>
+                        <input type="hidden" name="HdnEnvironment" id="HdnEnvironment" />
+                        <input type="hidden" name="HdnNumberAq" id="HdnNumberAq" />
+        </div>
+</form>
+</body>
+</html>

@@ -105,16 +105,41 @@ class Herramientas:
             raise ErrorHerramienta("No hay foto de la licitación para este caso.")
         base = {"codigo": lic["codigo"], "fecha_descarga": lic["fecha_descarga"],
                 "fuente": lic["fuente"]}
-        seccion = {
-            "resumen": {k: lic.get(k) for k in ("nombre", "mandante", "tipo_mandante",
-                                                "tipo_licitacion")},
-            "fechas": lic.get("fechas"),
+        condiciones = lic.get("condiciones") or {}
+        secciones = {
+            "resumen": {k: lic.get(k) for k in (
+                "nombre", "descripcion", "estado", "mandante", "unidad_compra", "tipo_mandante",
+                "tipo_licitacion", "tipo_texto", "region", "comuna", "items")},
+            "fechas": {"cronograma": lic.get("fechas"), "otras": lic.get("fechas_otras", [])},
             "montos": {"monto_estimado_clp": lic.get("monto_estimado_clp"),
+                       "monto_publicado": lic.get("monto_publicado",
+                                                  lic.get("monto_estimado_clp") is not None),
+                       "moneda": lic.get("moneda"),
+                       "estimacion_base": condiciones.get("estimacion_base"),
+                       "financiamiento": condiciones.get("financiamiento"),
+                       "adjudicacion": lic.get("adjudicacion"),
                        "advertencia": "Monto tal como se publicó; revísalo con dato_validar."},
-            "documentos": [{"doc_id": d["doc_id"], "tipo": d["tipo"]}
-                           for d in lic["documentos"]],
-        }[e["seccion"]]
-        return _json({**base, e["seccion"]: seccion})
+            "evaluacion": {"criterios": lic.get("criterios_evaluacion", []),
+                           "requisitos_oferta": lic.get("requisitos_oferta", {})},
+            "condiciones": {"contrato": condiciones, "garantias": lic.get("garantias", []),
+                            "clausulas": lic.get("clausulas", []),
+                            "reclamos_pago_12m": lic.get("reclamos_pago_12m"),
+                            "demandas_tdcp": lic.get("demandas_tdcp")},
+            "documentos": {"documentos": [{"doc_id": d["doc_id"], "tipo": d["tipo"]}
+                                          for d in lic["documentos"]],
+                           "adjuntos": lic.get("adjuntos")},
+            "fuentes": {"fuentes": [{k: f.get(k) for k in ("fuente", "url", "estado", "http",
+                                                           "ms", "sha256")}
+                                    for f in lic.get("fuentes", [])],
+                        "discrepancias": lic.get("discrepancias", []),
+                        "ficha_tal_cual": lic.get("campos_ficha", [])},
+        }
+        pedidas = list(secciones) if e["seccion"] == "todo" else [e["seccion"]]
+        salida = {**base, **{s: secciones[s] for s in pedidas}}
+        if lic.get("discrepancias"):
+            salida["avisos"] = [f"{d['campo']}: ficha {d['ficha']} / OCDS {d['ocds']}"
+                                for d in lic["discrepancias"]]
+        return _json(salida)
 
     # --- Registro --------------------------------------------------------------------
     def _rechazar(self, entrada: dict, motivo: str, mensaje: str):

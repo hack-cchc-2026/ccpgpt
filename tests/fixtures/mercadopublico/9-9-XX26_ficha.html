@@ -1,0 +1,1188 @@
+
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head id="Head2">
+    <meta http-equiv="X-UA-Compatible" content="IE=9" /><meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1" /><title>
+	Ficha Licitación
+</title>
+    <link href="../../Includes/styles/FichaLight/style_principal.css" rel="stylesheet" type="text/css" /><link href="../../Includes/styles/FichaLight/textos.css" rel="stylesheet" type="text/css" /><link href="../../Includes/styles/FichaLight/estilo_tabla.css" rel="stylesheet" type="text/css" /><link href="../../Includes/styles/MOP/mop.css" rel="stylesheet" type="text/css" /><link rel="shortcut icon" href="/favicon.ico" />
+    <link href="../../Includes/scripts/fancybox/v2.1.1/jquery.fancybox.css" rel="stylesheet" type="text/css" />
+<link href="../../Includes/styles/ChileCompra.css" type="text/css" rel="stylesheet" /><link href="/Procurement/WebResource.axd?d=8wuCdJcqNkLidmVxrSGRWgzSZ8VFNMcR8EJFt7TMNsVFwoXrfm0_xeq3gWMFW6NdxhG3Erlp2WVy5UEqjzRsK8lk38_osI8h6zuch5fEP6YrRKXe2jwMg-LynzToWmiKC10yag2&amp;t=639325232180000000" type="text/css" rel="stylesheet" class="Telerik_stylesheet" /><link href="/Procurement/WebResource.axd?d=n2vlsog0lB6hwmRZk_Ry5PorXAItvBtM-HVby7rv1WP3A3DhFF0vnTO-IifkkOn6dtG6TuxEpDvAgf8pR62hnMid7IIOuFkM_mYqvIAAQ7nX0w1Awo1uhMm4aaVP8SPnsFLXQbJcQ8Ften6rTLPinafi0Mc1&amp;t=639325232180000000" type="text/css" rel="stylesheet" class="Telerik_stylesheet" /></head>
+<body>
+    <form name="frmABM_Productos" method="post" action="./DetailsAcquisition.aspx?qs=MwCbp3P2oB7qAAFjCgZyfw%3d%3d" id="frmABM_Productos">
+<input type="hidden" name="RadScriptManager1_TSM" id="RadScriptManager1_TSM" value="" />
+<input type="hidden" name="__VIEWSTATE" id="__VIEWSTATE" value="" />
+<input type="hidden" name="__VIEWSTATEGENERATOR" id="__VIEWSTATEGENERATOR" value="13285B56" />
+        <input type="hidden" name="HddienLinkGeoCgrViewer" id="HddienLinkGeoCgrViewer" value="https://www.contraloria.cl/opencgrapp/sisgeobPasarela/chileCompraViewer?" />
+        <input type="hidden" name="hidEsPublico" id="hidEsPublico" />
+        <input type="hidden" name="hidCryptedConId" id="hidCryptedConId" />
+        <div class="modal-dialog" id="divPrimerMensaje" style="display: none; cursor: default">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h4 class="modal-title"><b id="bTitulo"></b></h4>
+                </div>
+                <div class="modal-body">
+                    <label id="lblTextoCuerpo"></label>
+                    <br />
+                    <br />
+                    <br />
+                </div>
+                <div class="modal-footer">
+                    <button id="btnAceptarPopUp" type="button" class="btn btn-primary" onclick="cerrarpagina();">Aceptar</button>
+                </div>
+            </div>
+        </div>
+        <div id="RadWindowManager1" style="display:none;">
+	<div id="PopupFicha" style="display:none;">
+		<div id="PopupFicha_C">
+		</div><input id="PopupFicha_ClientState" name="PopupFicha_ClientState" type="hidden" />
+	</div><div id="RadWindowManager1_alerttemplate" style="display:none;">
+		<div class="rwDialogPopup radalert">			
+			<div class="rwDialogText">
+			{1}				
+			</div>
+			<div>
+				<a  onclick="$find('{0}').close();"
+				class="rwPopupButton" href="javascript:void(0);">
+					<span class="rwOuterSpan">
+						<span class="rwInnerSpan">##LOC[OK]##</span>
+					</span>
+				</a>				
+			</div>
+		</div>
+		</div><div id="RadWindowManager1_prompttemplate" style="display:none;">
+		 <div class="rwDialogPopup radprompt">			
+			    <div class="rwDialogText">
+			    {1}				
+			    </div>		
+			    <div>
+				    <input title="Eneter Value" onkeydown="return RadWindowprompt_detectenter('{0}', event, this);" type="text"  class="rwDialogInput" value="{2}" />
+			    </div>
+			    <div>
+				    <a onclick="$find('{0}').close(this.parentNode.parentNode.getElementsByTagName('input')[0].value);"				
+					    class="rwPopupButton" href="javascript:void(0);" ><span class="rwOuterSpan"><span class="rwInnerSpan">##LOC[OK]##</span></span></a>
+				    <a onclick="$find('{0}').close(null);" class="rwPopupButton"  href="javascript:void(0);"><span class="rwOuterSpan"><span class="rwInnerSpan">##LOC[Cancel]##</span></span></a>
+			    </div>
+		    </div>				       
+		</div><div id="RadWindowManager1_confirmtemplate" style="display:none;">
+		<div class="rwDialogPopup radconfirm">			
+			<div class="rwDialogText">
+			{1}				
+			</div>						
+			<div>
+				<a onclick="$find('{0}').close(true);"  class="rwPopupButton" href="javascript:void(0);" ><span class="rwOuterSpan"><span class="rwInnerSpan">##LOC[OK]##</span></span></a>
+				<a onclick="$find('{0}').close(false);" class="rwPopupButton"  href="javascript:void(0);"><span class="rwOuterSpan"><span class="rwInnerSpan">##LOC[Cancel]##</span></span></a>
+			</div>
+		</div>		
+		</div><input id="RadWindowManager1_ClientState" name="RadWindowManager1_ClientState" type="hidden" />
+</div>
+        <div style="text-align: center">
+            <div id="divGeneralError" class="contError" style="display:inline;width:631px;">
+                <span id="lblMensajeError" class="cssmensaje"></span>
+            </div>
+            <a id="anchor"></a>
+        </div>
+        <div class="FichaLight">
+            <div id="box_a2">
+                <div id="box_a_text_00" style="enabled:false;">
+                    <span id="lblLicitacion" class="texto01"></span><span id="lblID" class="texto03"></span><span id="lblNumLicitacion" class="texto02"></span>
+                    <div id="box_a_text_00a">
+                        <span id="lblNombreLicitacion" class="texto04"></span>
+                    </div>
+                    <div id="box_a_text_00b">
+                        <span id="lblResponsableTitulo" class="texto03"></span>
+                        <a id="lnkResponsable" class="link-style" target="_blank"></a>
+                    </div>
+                    <div id="box_a_text_00c">
+                        <span id="lblFechaCierreTitulo" class="texto03"></span><span id="lblCierre" class="texto02"></span>
+                    </div>
+                    <div style="border: 1px solid white;">
+                        <span id="lblFicha2TituloReclamo" class="texto03"></span>
+                        <span id="lblFicha2Reclamo" class="texto02"></span>
+                        <div id="tabla2_texto" class="alert alerta-info">
+                            <span id="lblFicha2MensajeReclamo" class="texto09"></span>
+                        </div>
+                    </div>
+                </div>
+                <div id="caja_ofertar" style="enabled:false;">
+                    <div id="boton_ofertar">
+                        <a id="Ofertar">
+                            <input type="image" name="ibtnOfertar" id="ibtnOfertar" onmouseover="this.src=&#39;../../Includes/images/FichaLight/icofertar-press.png&#39;;" onmouseout="this.src=&#39;../../Includes/images/FichaLight/icofertar.png&#39;;" href="/Portal/LoginFichaLicitacion.aspx?rbhCode=nXQ+KPbhjb9narTwalRCdA==" src="../../Includes/images/FichaLight/icofertar.png" border="0" />
+                        </a>
+                    </div>
+                    <div id="caja_descargar00">
+                        <a id="descargar_pdf" class="lnkFicha" href="javascript:__doPostBack(&#39;descargar_pdf&#39;,&#39;&#39;)"></a>
+                    </div>
+                </div>
+                <div style="border: 1px solid white;">
+                    <table class="tabla_estado_fecha2" border="0">
+	<tr>
+		<td width="40px">
+                                <img id="imgEstado" src="" border="0" style="enabled:false;" /></td>
+		<td style="width: 280px; margin-top: 0px; vertical-align: text-top; padding-top: 0px">
+                                <table id="caja_fecha" class="td_caja_tiempo" cellpadding="0" cellspacing="0" style="enabled:false;">
+			<tr>
+				<td style="vertical-align: middle;">
+                                            <img src="../../Includes/images/FichaLight/reloj.png" style="padding-left: 5px; padding-bottom: 5px;" alt="" /></td>
+				<td style="float: left; vertical-align: middle; width: 320px; height: 18px; margin-left: 4px; padding: 3px;">Faltan
+                                            <span id="lblContadorCierre"></span>
+                                            días para que cierre esta licitación.</td>
+			</tr>
+		</table>
+                            </td>
+	</tr>
+</table>
+                </div>
+            </div>
+            <div class="box_a_pie">
+                <img src="../../Includes/images/FichaLight/pie_fondo.png" width="762" height="37" alt="" />
+            </div>
+            <div class="box_a_pie">
+                <img src="../../Includes/images/FichaLight/top_fondo.png" width="762" height="37" alt="" />
+            </div>
+            <div id="box_b">
+                <div id="caja_iconos_licitacion">
+                    <div class="caja_iconos02">
+                        <div id="alerta"></div>
+                        <div class="iconos00">
+                            <input type="image" name="imgAdjuntos" id="imgAdjuntos" disabled="disabled" src="../../Includes/images/FichaLight/iconos_licitacion/ic-21.png" border="0" style="width: 43; height: 60;" />
+                        </div>
+                    </div>
+                    <div class="caja_iconos02">
+                        <div></div>
+                        <div class="iconos00">
+                            <input type="image" name="imgPreguntasLicitacion" id="imgPreguntasLicitacion" disabled="disabled" alt="" src="../../Includes/images/FichaLight/iconos_licitacion/ic-22.png" border="0" style="width: 45; height: 56;" />
+                        </div>
+                    </div>
+                    <div id="divHistorial" class="caja_iconos00a">
+                        <div class="iconos00">
+                            <input type="image" name="imgHistorial" id="imgHistorial" disabled="disabled" alt="" src="../../Includes/images/FichaLight/iconos_licitacion/ic-24.png" border="0" style="width: 42; height: 56;" />
+                        </div>
+                    </div>
+                    <div class="caja_iconos02">
+                        <div class="iconos00">
+                            <input type="image" name="imgAperturaElectronica" id="imgAperturaElectronica" disabled="disabled" alt="" src="../../Includes/images/FichaLight/iconos_licitacion/apertura-02.png" border="0" />
+                        </div>
+                    </div>
+                    <div id="divAperturaTecnica" class="caja_iconos02">
+                        <div class="iconos00">
+                            <input type="image" name="imgAperturaTecnica" id="imgAperturaTecnica" disabled="disabled" alt="" src="../../Includes/images/FichaLight/iconos_licitacion/apertura-46.png" border="0" style="width: 18; height: 57;" />
+                        </div>
+                    </div>
+                    <div class="caja_iconos02">
+                        <div class="iconos00">
+                            <input type="image" name="imgCuadroOferta" id="imgCuadroOferta" disabled="disabled" alt="" src="../../Includes/images/FichaLight/iconos_licitacion/ic-32.png" border="0" style="width: 46; height: 58;" />
+                        </div>
+                    </div>
+                    <div id="divAclaracionOferta" class="caja_iconos00a">
+                        <div class="iconos00">
+                            <input type="image" name="imgAclaracionOferta" id="imgAclaracionOferta" disabled="disabled" alt="" src="../../Includes/images/FichaLight/iconos_licitacion/ic-25.png" border="0" style="width: 46; height: 57;" />
+                        </div>
+                    </div>
+                    <div id="divAdjudicacion" class="caja_iconos02" style="display:none;">
+                        <div class="iconos00">
+                            <input type="image" name="imgAdjudicacion" id="imgAdjudicacion" disabled="disabled" alt="" src="../../Includes/images/FichaLight/iconos_licitacion/ic-27.png" border="0" style="width: 41; height: 60;" />
+                        </div>
+                    </div>
+                    <div id="divDesercion" class="caja_iconos02" style="display:none;">
+                        <div class="iconos00">
+                            <input type="image" name="imgDesercion" id="imgDesercion" disabled="disabled" alt="" src="../../Includes/images/FichaLight/iconos_licitacion/ic-30.png" border="0" style="width: 41; height: 60;" />
+                        </div>
+                    </div>
+                    <div class="caja_iconos02b" style="padding-left: 4px;">
+                        <div class="iconos00">
+                            <input type="image" name="imgOrdenCompra" id="imgOrdenCompra" disabled="disabled" alt="" src="../../Includes/images/FichaLight/iconos_licitacion/ic-26.png" border="0" style="width: 41; height: 60;" />
+                        </div>
+                    </div>
+                    <div class="caja_iconos02b">
+                        <div class="iconos00">
+                            <input type="image" name="imgRegistro" id="imgRegistro" disabled="disabled" alt="" src="../../Includes/images/FichaLight/iconos_licitacion/cert-31.png" border="0" />
+                        </div>
+                    </div>
+                    <div class="caja_iconos02">
+                        <div class="iconos00">
+                            <input type="image" name="imgContrato" id="imgContrato" disabled="disabled" alt="" src="../../Includes/images/FichaLight/iconos_licitacion/ic-28.png" border="0" style="width: 38; height: 51;" />
+                        </div>
+                    </div>
+                    <div class="caja_iconos02">
+                        <div class="iconos00">
+                        </div>
+                    </div>
+                    <div class="caja_iconos02">
+                        <div class="iconos00">
+                            <input type="image" name="imgEmpresasInvitadas" id="imgEmpresasInvitadas" disabled="disabled" alt="" src="../../Includes/images/FichaLight/iconos_licitacion/empresas-invitadas.png" border="0" style="width: 41; height: 60;" />
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="box_a_pie">
+                <img src="../../Includes/images/FichaLight/pie_peq_fondo.png" width="762" height="37" alt="" />
+            </div>
+            <div class="box_a_pie">
+                <img src="../../Includes/images/FichaLight/top_fondo.png" width="762" height="37" alt="" />
+            </div>
+            <div id="box_c">
+                <div>
+                    <span id="lblProductoTitulo" disabled="disabled" class="texto05"></span>
+                </div>
+                <div class="caja_ficha00">
+                    <div>
+</div>
+                    <input type="hidden" name="MostrarEspecialidades" id="MostrarEspecialidades" />
+                </div>
+            </div>
+            <div class="box_a_pie">
+                <img src="../../Includes/images/FichaLight/pie_fondo.png" width="762" height="37">
+            </div>
+            <a name="contenidoentero"></a>
+            <div id="box_ficha_1">
+                <div id="box_ficha_a" style="enabled:false;">
+                    <div id="titulo_ficha00" class="texto08">
+                        <span id="lblTituloFicha" disabled="disabled" class="texto05"></span>
+                    </div>
+                    <table class="caja_contenido">
+                        <tr>
+                            <td>
+                                <ul id="caja_contenido_a" style="width: 357px;">
+                                    <li>
+                                        <span id="lblNumeroFicha1" class="link"></span><a><span id="lblTitulo1" class="link_activado" onclick="javascript:mostrarPaso(1);"></span></a></li>
+                                    <li>
+                                        <span id="lblNumeroFicha2" class="link"></span><a><span id="lblTitulo2" class="link" onclick="javascript:mostrarPaso(2);"></span></a></li>
+                                    <li>
+                                        <span id="lblNumeroFicha3" class="link"></span><a><span id="lblTitulo3" class="link" onclick="javascript:mostrarPaso(3);"></span></a></li>
+                                    <li>
+                                        <span id="lblNumeroFicha4" class="link"></span><a><span id="lblTitulo4" class="link" onclick="javascript:mostrarPaso(4);"></span></a></li>
+                                    <li>
+                                        <span id="lblNumeroFicha5" class="link"></span><a><span id="lblTitulo5" class="link" onclick="javascript:mostrarPaso(5);"></span></a></li>
+                                </ul>
+                            </td>
+                            <td>
+                                <ul id="caja_contenido_b" style="width: 300px; margin-left: 21px;">
+                                    <li>
+                                        <span id="lblNumeroFicha6" class="link"></span><a><span id="lblTitulo6" class="link" onclick="javascript:mostrarPaso(6);"></span></a></li>
+                                    <li>
+                                        <span id="lblNumeroFicha7" class="link"></span><a><span id="lblTitulo7" class="link" onclick="javascript:mostrarPaso(7);"></span></a></li>
+                                    <li>
+                                        <span id="lblNumeroFicha8" class="link"></span><a><span id="lblTitulo8" class="link" onclick="javascript:mostrarPaso(8);"></span></a></li>
+                                    <li>
+                                        <span id="lblNumeroFicha9" class="link"></span><a><span id="lblTitulo9" class="link" onclick="javascript:mostrarPaso(9);"></span></a></li>
+                                </ul>
+                            </td>
+                        </tr>
+                    </table>
+                </div>
+                <div id="caja_bt_vertodo">
+                    <div class="caja_bt00">
+                        <img src="../../Includes/images/FichaLight/parte00.png" width="343" height="44" alt="" />
+                    </div>
+                    <a>
+                        <div class="caja_bt00">
+                            <img src="../../Includes/images/FichaLight/bt_ver.png" border="0" width="81" height="44" onmouseover="this.src='../../Includes/images/FichaLight/bt_ver_sobre.png';" onclick="javascript:mostrarTodo();" onmouseout="this.src='../../Includes/images/FichaLight/bt_ver.png';" style="border: 0pt none;" alt="" />
+                        </div>
+                        <div class="caja_bt00">
+                            <img src="../../Includes/images/FichaLight/parte02.png" width="341" height="44" alt="" />
+                        </div>
+                    </a>
+                </div>
+                <div class="box_ficha">
+                    <div id="Ficha1" class="ficha" style="enabled:false;">
+                        <div class="titulo_ficha01">
+                            <span id="lblFicha1" class="titulo00"></span>
+                        </div>
+                        <div class="tabla_ficha_00">
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha1TituloNombre" class="texto05"></span>
+                                    </div>
+                                    <div class="cell_a">
+                                        <span id="lblFicha1Nombre" class="texto09"></span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha1TituloEstado" class="texto05"></span>
+                                    </div>
+                                    <div class="cell_a">
+                                        <span id="lblFicha1Estado" class="texto09"></span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha1TituloDescripcion" class="texto05"></span>
+                                    </div>
+                                    <div class="cell_a">
+                                        <span id="lblFicha1Descripcion" class="texto09"></span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha1TituloTipo" class="texto05"></span>
+                                    </div>
+                                    <div class="cell_a">
+                                        <span id="lblFicha1Tipo" class="texto09"></span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha1TituloConvocatoria" class="texto05"></span>
+                                    </div>
+                                    <div class="cell_a">
+                                        <span id="lblFicha1Convocatoria" class="texto09"></span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha1TituloMoneda" class="texto05"></span>
+                                    </div>
+                                    <div class="cell_a">
+                                        <span id="lblFicha1Moneda" class="texto09"></span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha1TituloEtapas" class="texto05"></span>
+                                    </div>
+                                    <div class="cell_a">
+                                        <span id="lblFicha1Etapas" class="texto09"></span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="divTomaRazonInfo" class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha1TituloTR" class="texto05"></span>
+                                    </div>
+                                    <div class="cell_a">
+                                        <span id="lblFicha1TR" class="texto09"></span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="divCodigoBIP" class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha1TituloCodigoBIP" class="texto05"></span>
+                                    </div>
+                                    <div class="cell_a">
+                                        <span id="lblFicha1CodigoBIP" class="texto09"></span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="contenedor_00">
+	                            <div class="row_a">
+		                            <div class="cell_a">
+			                            <span id="lblProvenienteDe" class="texto05"></span>
+		                            </div>
+		                            <div class="cell_a">
+			                            <a id="lnkProvenienteDe" class="link-style" target="_blank"></a>
+		                            </div>
+	                            </div>
+                            </div>
+                            <div class="contenedor_sep">
+                                <img src="../../Includes/images/FichaLight/separacion00.png" width="646" height="1" alt="" />
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha1TituloPublicidad" class="texto05"></span>
+                                    </div>
+                                    <div class="cell_a">
+                                        <span id="lblFicha1Publicidad" class="texto09"></span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="bt_subir1" style="width: 701px; margin-bottom: 18px;" align="right">
+                        <a href="#contenidoentero" class="subir">Subir</a>
+                    </div>
+                    <div id="Ficha2" class="ficha" style="enabled:false;">
+                        <div class="titulo_ficha01 titulo00">
+                            <span id="lblFicha2" class="titulo00"></span>
+                        </div>
+                        <div class="tabla_ficha_00">
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha2TituloRazon" class="texto05"></span>
+                                    </div>
+                                    <div class="cell_a">
+                                        <a id="lnkFicha2Razon" class="link-style" target="_blank"></a>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha2TituloUnidad" class="texto05"></span>
+                                    </div>
+                                    <div class="cell_a">
+                                        <span id="lblFicha2Unidad" class="texto09"></span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha2TituloRUT" class="texto05"></span>
+                                    </div>
+                                    <div class="cell_a">
+                                        <span id="lblFicha2RUT" class="texto09"></span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha2TituloDireccion" class="texto05"></span>
+                                    </div>
+                                    <div class="cell_a">
+                                        <span id="lblFicha2Direccion" class="texto09"></span>
+                                        <a id="lnkFicha2EditarDireccion" class="fancy" href="javascript:__doPostBack(&#39;lnkFicha2EditarDireccion&#39;,&#39;&#39;)" style="font-size: 12px; color: #333333;">Editar Dirección</a>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha2TituloComuna" class="texto05"></span>
+                                    </div>
+                                    <div class="cell_a">
+                                        <span id="lblFicha2Comuna" class="texto09"></span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha2TituloRegion" class="texto05"></span>
+                                    </div>
+                                    <div class="cell_a">
+                                        <span id="lblFicha2Region" class="texto09"></span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="bt_subir2" style="width: 701px; margin-bottom: 18px;" align="right">
+                        <a href="#contenidoentero" class="subir">Subir</a>
+                    </div>
+                    <div id="Ficha3" class="ficha" style="enabled:false;">
+                        <div class="titulo_ficha01">
+                            <span id="lblFicha3" class="titulo00"></span>
+                        </div>
+                        <div class="tabla_ficha_00">
+                            <div id="CierreIdoneidad" class="contenedor_00" style="text-align: center !important;">
+                                <div>
+                                    <div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="Cierre" class="contenedor_00">
+                                <div>
+                                    <div>
+                                        <span id="lblFicha3TituloCierre" class="texto05"></span>
+                                        <span id="lblFicha3Cierre" class="texto09"></span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha3TituloPublicacion" class="texto05"></span>
+                                        <span id="lblFicha3Publicacion" class="texto09"></span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha3TituloInicio" class="texto05"></span>
+                                        <span id="lblFicha3Inicio" class="texto09"></span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha3TituloFin" class="texto05"></span>
+                                        <span id="lblFicha3Fin" class="texto09"></span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha3TituloPublicacionRespuestas" class="texto05"></span>
+                                        <span id="lblFicha3PublicacionRespuestas" class="texto09"></span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha3TituloActoAperturaTecnica" class="texto05"></span>
+                                        <span id="lblFicha3ActoAperturaTecnica" class="texto09"></span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="AperturaEconomica" class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha3TituloActoAperturaEconomica" class="texto05"></span>
+                                        <span id="lblFicha3ActoAperturaEconomica" class="texto09"></span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="divFechaAdjInfo" class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha3TituloAdjudicacion" class="texto05"></span>
+                                        <span id="lblFicha3Adjudicacion" class="texto09"></span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="sepLS" class="contenedor_sep">
+                                <img src="../../Includes/images/FichaLight/separacion00.png" width="646" height="1" alt="" />
+                            </div>
+                            <div id="InicioPreguntasLS" class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="FinalPreguntasLS" class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="PublicacionRespuestasLS" class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="SoporteFisico" class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha3TituloSoporteFisico" class="texto05"></span>
+                                        <span id="lblFicha3SoporteFisico" class="texto09"></span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="FirmaContrato" class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha3TituloFirmaContrato" class="texto05"></span>
+                                        <span id="lblFicha3FirmaContrato" class="texto09"></span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="EvaluacionOfertas" class="contenedor_00">
+                                <div class="row_a">
+                                    <div class="cell_a">
+                                        <span id="lblFicha3TituloEvaluacionOfertas" class="texto05"></span>
+                                        <span id="lblFicha3EvaluacionOfertas" class="texto09"></span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="contenedor_sep">
+                                <img src="../../Includes/images/FichaLight/separacion00.png" width="646" height="1" alt="" />
+                            </div>
+                            <div id="btnEditarFechas" class="fancybox" style="width: 640px; margin-bottom: 18px;" align="right">
+                                <a id="lnkEditarFechas" href="javascript:__doPostBack(&#39;lnkEditarFechas&#39;,&#39;&#39;)">Editar fechas</a>
+                            </div>
+                            <div id="FechasUsuario" class="contenedor_00">
+                                <div>
+</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="bt_subir3" style="width: 701px; margin-bottom: 18px;" align="right">
+                        <a href="#contenidoentero" class="subir">Subir</a>
+                    </div>
+                    <div id="Ficha4" class="ficha" style="enabled:false;">
+                        <div class="titulo_ficha01">
+                            <span id="lblFicha4" class="titulo00"></span>
+                        </div>
+                        <div class="tabla_ficha_00">
+                            <div id="IdAntecedentes">
+                                <div class="contenedor_00">
+                                    <div class="row_a">
+                                        <span id="lblAdministrativo" style="font-size: 12px; color: #333333; line-height: 30px;"></span>
+                                        <div>
+</div>
+                                    </div>
+                                </div>
+                                <div class="contenedor_sep">
+                                    <img src="../../Includes/images/FichaLight/separacion00.png" width="646" height="1" alt="" />
+                                </div>
+                                <div class="contenedor_00">
+                                    <div class="row_a">
+                                        <span id="lblTecnico" style="font-size: 12px; color: #333333; line-height: 30px;"></span>
+                                        <div>
+</div>
+                                    </div>
+                                </div>
+                                <div class="contenedor_sep">
+                                    <img src="../../Includes/images/FichaLight/separacion00.png" width="646" height="1" alt="" />
+                                </div>
+                                <div class="contenedor_00">
+                                    <div class="row_a">
+                                        <span id="lblEconomico" style="font-size: 12px; color: #333333; line-height: 30px;"></span>
+                                        <div>
+</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="bt_subir4" style="width: 701px; margin-bottom: 18px;" align="right">
+                        <a href="#contenidoentero" class="subir">Subir</a>
+                    </div>
+                    <div id="Ficha5" class="ficha" style="enabled:false;">
+                        <div class="titulo_ficha01">
+                            <span id="lblFicha5" class="titulo00"></span>
+                        </div>
+                        <div class="tabla_ficha_00">
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <span id="lblNatural" style="font-size: 12px; color: #333333; line-height: 30px; font-weight: bolder;"></span><br />
+                                    <span id="lblNaturalCHP" style="font-size: 12px; color: #333333; font-family: Verdana, regular;"></span><br />
+                                    <br />
+                                    <div>
+</div>
+                                </div>
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <span id="lblDocumentosNaturales" style="font-size: 12px; color: #333333; font-weight: bolder;"></span>
+                                    <div>
+</div>
+                                </div>
+                            </div>
+                            <div class="contenedor_sep">
+                                <img src="../../Includes/images/FichaLight/separacion00.png" width="646" height="1" alt="" />
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <span id="lblJuridica" style="font-size: 12px; color: #333333; line-height: 30px; font-weight: bolder;"></span><br />
+                                    <span id="lblJuridicaCHP" style="font-size: 12px; color: #333333; font-family: Verdana, regular;"></span>
+                                    <div>
+</div>
+                                </div>
+                            </div>
+                            <br />
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <span id="lblDocumentosJuridicos" style="font-size: 12px; color: #333333; font-weight: bolder;"></span>
+                                    <div>
+</div>
+                                </div>
+                            </div>
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <table>
+                                        <tr>
+                                            <td>
+                                                </td>
+                                        </tr>
+                                        <tr>
+                                            <td>
+                                                </td>
+                                            <td>
+                                                </td>
+                                        </tr>
+                                        <tr>
+                                            <td>
+                                                </td>
+                                            <td>
+                                                </td>
+                                        </tr>
+                                        <tr>
+                                            <td>
+                                                </td>
+                                            <td>
+                                                </td>
+                                        </tr>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="bt_subir5" style="width: 701px; margin-bottom: 18px;" align="right">
+                        <a href="#contenidoentero" class="subir">Subir</a>
+                    </div>
+                    <div id="Ficha6" class="ficha" style="enabled:false;">
+                        <div class="titulo_ficha01">
+                            <span id="lblFicha6" class="titulo00"></span>
+                        </div>
+                        <div class="tabla_ficha_00">
+                            <div class="contenedor_00">
+                                <div>
+</div>
+                                <br />
+                                <div>
+</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="bt_subir6" style="width: 701px; margin-bottom: 18px;" align="right">
+                        <a href="#contenidoentero" class="subir">Subir</a>
+                    </div>
+                    <div id="Ficha7" class="ficha" style="enabled:false;">
+                        <div class="titulo_ficha01">
+                            <span id="lblFicha7" class="titulo00"></span>
+                        </div>
+                        <div class="tabla_ficha_00">
+                            <table>
+                                <div id="divEstimacion">
+                                    <tr>
+                                        <td style="padding: 4px; width: 280px;">
+                                            <span id="lblFicha7TituloEstimacion" class="texto05"></span>
+                                        </td>
+                                        <td class="cell_a">
+                                            <span id="lblFicha7Estimacion" class="texto09"></span>
+                                        </td>
+                                    </tr>
+                                    <tr>
+                                        <td colspan="2" class="contenedor_sep">
+                                            <img src="../../Includes/images/FichaLight/separacion00.png" width="646" height="1" />
+                                        </td>
+                                    </tr>
+                                </div>
+                                <tr>
+                                    <td style="padding: 4px;">
+                                        <span id="lblFicha7TituloFinanciamiento" class="texto05"></span>
+                                    </td>
+                                    <td class="cell_a">
+                                        <span id="lblFicha7Financiamiento" class="texto09"></span>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <div id="monto">
+                                        <td style="padding: 4px;">
+                                        </td>
+                                        <td class="cell_a">
+                                            <div style="margin-bottom: 18px;" align="left">
+                                                <a id="lnkFicha7MontoEstimado" class="fancyMontoLC" href="javascript:__doPostBack(&#39;lnkFicha7MontoEstimado&#39;,&#39;&#39;)" style="font-size: 12px; color: #333333;">Editar Monto Estimado</a>
+                                            </div> 
+                                        </td>
+                                    </div>
+                                </tr>
+                                <tr>   
+                                    <td></td>
+                                    <td> <div style="float:left;">
+                                    </div>
+                                    </td>
+                                </tr>
+                                <tr id="filaJustificacionMontoEstimado">
+	<td style="padding: 4px;">
+                                        <span id="lblFicha7TituloJustificacionMontoEstimado" class="texto05"></span>
+                                    </td>
+	<td class="cell_a">
+                                        <span id="lblFicha7JustificacionMontoEstimado" class="texto09"></span>
+                                    </td>
+</tr>
+                                <tr id="SeparadorfilaContratoRenovable">
+	<td colspan="2" class="contenedor_sep">
+                                        <img src="../../Includes/images/FichaLight/separacion00.png" width="646" height="1" />
+                                    </td>
+</tr>
+                                <tr id="filaContratoRenovable">
+	<td style="padding: 4px;">
+                                        <span id="lblFicha7TituloContratoRenovacion" class="texto05"></span>
+                                    </td>
+	<td class="cell_a">
+                                        <span id="lblFicha7ContratoRenovacion" class="texto09"></span>
+                                    </td>
+</tr>
+                                <tr id="filaJustificacionContratoRenovable">
+	<td style="padding: 4px;">
+                                        <span id="lblFicha7TituloJustificacionRenovacion" class="texto05"></span>
+                                    </td>
+	<td class="cell_a">
+                                        <span id="lblFicha7JustificacionRenovacion" class="texto09"></span>
+                                    </td>
+</tr>
+                                <tr>
+                                    <td colspan="2" class="contenedor_sep">
+                                        <img src="../../Includes/images/FichaLight/separacion00.png" width="646" height="1" />
+                                    </td>
+                                </tr>
+                                <div id="divObservaciones">
+                                    <tr id="filaObservaciones">
+	<td style="padding: 4px;">
+                                            <span id="lblFicha7TituloObservacion" class="texto05"></span>
+                                        </td>
+	<td class="cell_a">
+                                            <span id="lblFicha7Observacion" class="texto09"></span>
+                                        </td>
+</tr>
+                                    <tr id="filaSeparadoraDuracionContrato">
+	<td colspan="2" class="contenedor_sep">
+                                            <img src="../../Includes/images/FichaLight/separacion00.png" width="646" height="1" />
+                                        </td>
+</tr>
+                                </div>
+                                <div id="divDuracionContrato">
+                                    <tr id="filaDuracionContrato">
+	<td style="padding: 4px;">
+                                            <span id="lblFicha7TituloDuracionContrato" class="texto05"></span>
+                                        </td>
+	<td class="cell_a">
+                                            <span id="lblFicha7DuracionContrato" class="texto09"></span>
+                                        </td>
+</tr>
+                                    <tr id="filaTiempoDuracionContrato">
+	<td style="padding: 4px;">
+                                            <span id="lblFicha7TituloTiempoContrato" class="texto05"></span>
+                                        </td>
+	<td class="cell_a">
+                                            <span id="lblFicha7TiempoContrato" class="texto09"></span>
+                                        </td>
+</tr>
+                                    <tr>
+                                        <td colspan="2" class="contenedor_sep">
+                                            <img src="../../Includes/images/FichaLight/separacion00.png" width="646" height="1" />
+                                        </td>
+                                    </tr>
+                                </div>
+                                <div id="divPlazos">
+                                    <tr>
+                                        <td style="padding: 4px;">
+                                            <span id="lblFicha7TituloPlazos" class="texto05"></span>
+                                        </td>
+                                        <td class="cell_a">
+                                            <span id="lblFicha7Plazos" class="texto09"></span>
+                                        </td>
+                                    </tr>
+                                    <tr>
+                                        <td style="padding: 4px;">
+                                            <span id="lblFicha7TituloOpciones" class="texto05"></span>
+                                        </td>
+                                        <td class="cell_a">
+                                            <span id="lblFicha7Opciones" class="texto09"></span>
+                                        </td>
+                                    </tr>
+                                    <tr>
+                                        <td colspan="2" class="contenedor_sep">
+                                            <img src="../../Includes/images/FichaLight/separacion00.png" width="646" height="1" />
+                                        </td>
+                                    </tr>
+                                </div>
+                                <div id="divResponsablePago">
+                                    <tr>
+                                        <td style="padding: 4px;">
+                                            <span id="lblFicha7TituloNombreResponsablePago" class="texto05"></span>
+                                        </td>
+                                        <td class="cell_a">
+                                            <span id="lblFicha7NombreResponsablePago" class="texto09">FUNCIONARIA SINTÉTICA</span>
+                                        </td>
+                                    </tr>
+                                    <tr>
+                                        <td style="padding: 4px;">
+                                            <span id="lblFicha7TituloEmailResponsablePago" class="texto05"></span>
+                                        </td>
+                                        <td class="cell_a">
+                                            <span id="lblFicha7EmailResponsablePago" class="texto09"></span>
+                                        </td>
+                                    </tr>
+                                    <tr>
+                                        <td colspan="2" class="contenedor_sep">
+                                            <img src="../../Includes/images/FichaLight/separacion00.png" width="646" height="1" />
+                                        </td>
+                                    </tr>
+                                </div>
+                                <div id="divResponsableContrato">
+                                    <tr>
+                                        <td style="padding: 4px;">
+                                            <span id="lblFicha7TituloNombreResponsableContrato" class="texto05"></span>
+                                        </td>
+                                        <td class="cell_a">
+                                            <span id="lblFicha7NombreResponsableContrato" class="texto09"></span>
+                                        </td>
+                                    </tr>
+                                    <tr>
+                                        <td style="padding: 4px;">
+                                            <span id="lblFicha7TituloEmailResponsableContrato" class="texto05"></span>
+                                        </td>
+                                        <td class="cell_a">
+                                            <span id="lblFicha7EmailResponsableContrato" class="texto09"></span>
+                                        </td>
+                                    </tr>
+                                    <tr>
+                                        <td style="padding: 4px;">
+                                            <span id="lblFicha7TituloTelefonoResponsableContrato" class="texto05"></span>
+                                        </td>
+                                        <td class="cell_a">
+                                            <span id="lblFicha7TelefonoResponsableContrato" class="texto09"></span>
+                                        </td>
+                                    </tr>
+                                    <tr>
+                                        <td colspan="2" class="contenedor_sep">
+                                            <img src="../../Includes/images/FichaLight/separacion00.png" width="646" height="1" />
+                                        </td>
+                                    </tr>
+                                </div>
+                                <tr>
+                                    <td style="padding: 4px;">
+                                        <span id="lblFicha7TituloSubcontratacion" class="texto05"></span>
+                                    </td>
+                                    <td class="cell_a">
+                                        <span id="lblFicha7Subcontratacion" class="texto09"></span>
+                                    </td>
+                                </tr>
+                            </table>
+                        </div>
+                    </div>
+                    <div id="bt_subir7" style="width: 701px; margin-bottom: 18px;" align="right">
+                        <a href="#contenidoentero" class="subir">Subir</a>
+                    </div>
+                    <div id="Ficha8" class="ficha" style="enabled:false;">
+                        <div class="titulo_ficha01">
+                            <span id="lblFicha8" class="titulo00"></span>
+                        </div>
+                        <div style="margin-bottom: 10px;">
+                            <input type="hidden" name="hdModReglamento" id="hdModReglamento" />
+                            <div id="divGrillaGarantias" class="">
+                                <div>
+</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="bt_subir8" style="width: 701px; margin-bottom: 18px;" align="right">
+                        <a href="#contenidoentero" class="subir">Subir</a>
+                    </div>
+                    <div id="Ficha9" style="padding-bottom:10px;enabled:false;">
+                        <div class="titulo_ficha01">
+                            <span id="lblFicha9" class="titulo00"></span>
+                        </div>
+                        <div class="tabla_ficha_00">
+                            <div class="contenedor_00">
+                                <div class="row_a">
+                                    <div id="divReadjudicacion" class="contenedor_00">
+                                        <div class="row_a">
+                                            <span id="lblFichaTituloReadjudicacion" style="font-size: 12px; color: #333333; font-weight: bolder;"></span><br />
+                                        </div>
+                                        <div class="row_a">
+                                            <div>
+                                                <span id="lblFichaReadjudicacion" class="texto09a"></span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <img src="../../Includes/images/FichaLight/separacion00.png" id="imagenSeparadoraReadjudicacion" width="646" height="1" style="padding: 10px 0 10px 0" />
+                                    <div>
+</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="bt_subir9" style="width: 701px; margin-bottom: 18px;" align="right">
+                        <a href="#contenidoentero" class="subir">Subir</a>
+                    </div>
+                    <div id="Ficha11" style="padding-bottom: 10px;">
+                            <div class="titulo_ficha01">
+                                <span id="lblFicha10" class="titulo00"></span>
+                            </div>
+                            <div class="tabla_ficha_00">
+                                <div class="contenedor_00">
+                                    <div class="row_a">
+                                        <span id="lblMensajeDemandasGeneral" style="font-size: 12px; color: #333333; line-height: 30px;"></span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div id="Div11" style="width: 701px; margin-bottom: 18px;" align="right">
+                            <a href="#contenidoentero" class="subir">Subir</a>
+                        </div>                        
+                    <br />
+                </div>
+                <div id="pie_abajo">
+                    <img src="../../Includes/images/FichaLight/pie_fondo.png" width="762" height="37">
+                </div>
+                <div style="text-align: right; width: 620; padding-right: 19px; padding-bottom: 15px">
+                    <input type="image" name="btnClose" id="btnClose" onmouseover="this.src=&#39;../../Includes/images/FichaLight/cerrar_sobre.png&#39;;" onmouseout="this.src=&#39;../../Includes/images/FichaLight/cerrar.png&#39;;" border="0" src="../../Includes/images/FichaLight/cerrar.png" border="0" style="border: 0pt none;" />
+                </div>
+            </div>
+            <input type="hidden" name="IndicadorEsMOP" id="IndicadorEsMOP" value="0" />
+        </div>
+        <div class="FichaAntigua">
+            <table width="631px" style="height: 100%;" align="center">
+                <tr>
+                    <td valign="top" colspan="3">
+                        <table width="631px" border="0" align="center" cellpadding="0" cellspacing="0">
+                            <tr>
+                                <td>
+                                    <div class="adquisicionTitulo">
+                                        <table>
+                                            <tr>
+                                                <td>
+                                                    <span id="Span1">
+                                                        <span id="lblTitlePage"></span><span id="lblTitleNumberAq"></span>
+                                                    </span>
+                                                    <span id="lblTitleNameAq"></span>
+                                                    <br />
+                                                    <span id="lblFechaCierreAq" class="cssDetailAdquisitionSubtitle"></span>
+                                                    <br />
+                                                    <br />
+                                                    <div style="font-size: 12px; width: 100%; background: #FFFFCC; padding: 10px 20px">
+                                                        <span id="lblresponsabilidad"></span>
+                                                    </div>
+                                                    <br />
+                                                </td>
+                                            </tr>
+                                        </table>
+                                    </div>
+                                </td>
+                                <td>&nbsp;
+                                </td>
+                            </tr>
+                        </table>
+                    </td>
+                </tr>
+                <tr>
+                    <td style="width: 45%">
+                        <table border="0" cellpadding="0" cellspacing="0" align="center" width="315px" style="height: 280px;">
+                            <tr>
+                                <td>
+                                    <img src="../../Includes/Images/menu_sup.jpg" alt="" style="vertical-align: bottom; width: 315px" />
+                                </td>
+                            </tr>
+                            <tr>
+                                <td>
+                                    <table width="315px" cellpadding="0" cellspacing="0" border="0" style="height: 280px;"
+                                        class="TableDetailAdquisition">
+                                        <tr>
+                                            <td align="center" class="adquisicionTitulo" style="height: 30px;">
+                                                <span id="lblTituloContenidos"></span>
+                                            </td>
+                                        </tr>
+                                        <tr>
+                                            <td style="vertical-align: top;">
+                                                <table cellpadding="0" cellspacing="0" border="0">
+                                                </table>
+                                            </td>
+                                        </tr>
+                                    </table>
+                                </td>
+                            </tr>
+                            <tr>
+                                <td>
+                                    <img src="../../Includes/Images/menu_inf.jpg" alt="" style="width: 315px; vertical-align: top;" />
+                                </td>
+                            </tr>
+                        </table>
+                    </td>
+                    <td style="width: 10%">&nbsp;&nbsp;&nbsp;&nbsp;
+                    </td>
+                    <td style="width: 45%">
+                        <table border="0" cellpadding="0" cellspacing="0" align="center" width="315px" style="height: 250px;">
+                            <tr>
+                                <td>
+                                    <img src="../../Includes/Images/menu_sup.jpg" alt="" style="vertical-align: bottom; width: 315px" />
+                                </td>
+                            </tr>
+                            <tr>
+                                <td>
+                                    <table width="315px" style="height: 280px;" cellpadding="0" cellspacing="0" border="0"
+                                        class="TableDetailAdquisition">
+                                        <tr style="vertical-align: top; height: 25px;">
+                                            <td align="center" class="adquisicionTitulo">
+                                                <span id="lblTituloDocumentacion"></span>
+                                            </td>
+                                        </tr>
+                                        <tr style="vertical-align: top; height: 175px;">
+                                            <td style="vertical-align: top; padding-left: 30px;">
+                                                <input type="image" name="imgDocumentAnexx" id="imgDocumentAnexx" class="cssIconoFichaDigital" src="../../Includes/images/Ficha/adjunto.gif" border="0" />
+                                                <input type="image" name="imgViewHistorySignature" id="imgViewHistorySignature" class="cssIconoFichaDigital" src="../../Includes/images/Ficha/historico_firmas.gif" border="0" />
+                                                <input type="image" name="imgHistory" id="imgHistory" class="cssIconoFichaDigital" src="../../Includes/images/Ficha/historial.gif" border="0" />
+                                                <input type="image" name="ImgContratoold" id="ImgContratoold" class="cssIconoFichaDigital" src="../../Includes/images/Ficha/ver_contratos.gif" border="0" />
+                                                &nbsp;<input type="image" name="imaViewPreviewMakeRazon0" id="imaViewPreviewMakeRazon0" class="cssIconoFichaDigital" src="../../Includes/images/Ficha/certificado.gif" border="0" />
+                                            </td>
+                                        </tr>
+                                    </table>
+                                </td>
+                            </tr>
+                            <tr>
+                                <td>
+                                    <img src="../../Includes/Images/menu_inf.jpg" alt="" style="width: 315px; vertical-align: top" />
+                                </td>
+                            </tr>
+                        </table>
+                    </td>
+                </tr>
+            </table>
+            <table width="631px" border="0" align="center" cellpadding="0" cellspacing="0">
+                <tr>
+                    <td style="width: 100%">
+                        <table id="tblContenedor" cellspacing="0" cellpadding="0" border="0" width="100%">
+                            <tr>
+                                <td style="width: 100%">
+                                    <div class="cssFwkLabelTitleAzulSinUnderLine">
+                                        <table width="100%">
+                                            <tr>
+                                                <td>
+                                                    <span id="lblPrincipalTitleS10"></span>
+                                                </td>
+                                                <td align="right">
+                                                    <input type="image" name="imgPDF" id="imgPDF" class="cssIconoFichaDigital" src="../../Includes/images/Ficha/pdf.gif" border="0" />
+                                                </td>
+                                            </tr>
+                                        </table>
+                                    </div>
+                                </td>
+                            </tr>
+                        </table>
+                        <br />
+                        <div class="cssFwkLabelTitleAzulSinUnderLine">
+                        </div>
+                        <br />
+                        <table id="tableFichaElectronica" border="0">
+</table>
+                        <div class="gralTitulos">
+                            <span id="lblTitle"></span>
+                        </div>
+                        <table width="100%">
+                            <tr id="trBack">
+	<td style="width: 100%">
+                                    <input type="submit" name="btnBack" value="" id="btnBack" class="cssBtnVolver" />
+                                </td>
+</tr>
+                        </table>
+                        <div id="blanket" style="display: none;">
+                        </div>
+                        <div id="popUpDiv" style="display: none; width: 500px;">
+                            <table>
+                                <tr>
+                                    <td>
+                                    </td>
+                                    <td style="vertical-align: top">&nbsp; <b><a id="hpClose" href="#" onclick="popup('popUpDiv')" style="font-size: 20px; color: #000000;">x</a></b>
+                                    </td>
+                                </tr>
+                            </table>
+                            <div id="divButton" style="display: none">
+                            </div>
+                            <br />
+                            <br />
+                            <br />
+                        </div>
+                        <input type="hidden" name="HdnEnvironment" id="HdnEnvironment" />
+                        <input type="hidden" name="HdnNumberAq" id="HdnNumberAq" />
+        </div>
+</form>
+</body>
+</html>
