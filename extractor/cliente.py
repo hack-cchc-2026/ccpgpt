@@ -330,19 +330,86 @@ def _fila_universo(fila: dict, previa: dict | None) -> dict:
     return nueva
 
 
+def _sin_base(universo: dict) -> list[dict]:
+    return [v for v in universo["ventanas"] if v.get("fuente") != "base_masiva"]
+
+
+def usar_base_masiva(universo: dict, base) -> None:
+    """Completa sin red las ventanas pendientes que cubre la base local (extractor/masivo.py).
+
+    Una ventana cubierta a medias se parte: la base pone los tramos que tiene completos y el buscador
+    lee solo el resto (lo reciente y los meses con huecos en los archivos)."""
+    tramos = base.cobertura() if base is not None and universo.get("categoria", "obras") == "obras" else []
+    if not tramos:
+        return
+    un_dia, nuevas = timedelta(days=1), []
+
+    def en_vivo(desde: date, hasta: date) -> dict:
+        return {"desde": desde.isoformat(), "hasta": hasta.isoformat(), "total": None, "paginas": 0, "completa": False}
+    for v in universo["ventanas"]:
+        sigue, fin = date.fromisoformat(v["desde"]), date.fromisoformat(v["hasta"])
+        cubre = [(max(sigue, date.fromisoformat(d)), min(fin, date.fromisoformat(h))) for d, h in tramos]
+        cubre = [(d, h) for d, h in cubre if d <= h]
+        if v["completa"] or not cubre:
+            nuevas.append(v)
+            continue
+        for d, h in cubre:
+            if sigue < d:
+                nuevas.append(en_vivo(sigue, d - un_dia))
+            filas = base.universo(universo["ids"], d.isoformat(), h.isoformat())
+            for f in filas:
+                previa = universo["licitaciones"].get(f["codigo"])
+                nueva = _fila_universo(f, previa)
+                # La base no trae el dato de pagos del organismo: se conserva si ya se había leído.
+                nueva.update({k: previa.get(k) for k in ("compras_12m", "reclamos_pago_12m") if previa})
+                universo["licitaciones"][f["codigo"]] = nueva
+            nuevas.append({"desde": d.isoformat(), "hasta": h.isoformat(), "total": len(filas), "paginas": 0,
+                           "completa": True, "fuente": "base_masiva"})
+            sigue = h + un_dia
+        if sigue <= fin:
+            nuevas.append(en_vivo(sigue, fin))
+    universo["ventanas"] = nuevas
+
+
+def _leer_pagos(universo: dict, hoy: date, obtener) -> None:
+    """Reclamos por pago y compras del organismo: solo los da el buscador. Si lo leído en vivo no
+    trajo ninguna licitación, se pide una página del último tramo que sí tiene."""
+    lic = universo["licitaciones"]
+    if not any(v["total"] for v in universo["ventanas"] if v.get("fuente") == "base_masiva") or any(
+            x.get("compras_12m") is not None or x.get("reclamos_pago_12m") is not None for x in lic.values()):
+        return
+    if universo.get("pagos_dia") == hoy.isoformat():
+        return
+    v = next(v for v in reversed(universo["ventanas"]) if v.get("fuente") == "base_masiva" and v["total"])
+    try:
+        r = obtener(_filtros("", -1, -1, -1, ORDEN_RELEVANCIA, 1, list(CATEGORIAS["obras"]), universo["ids"],
+                             None, None, (), v["desde"], v["hasta"]))
+    except ErrorRed:
+        return                                # complemento: sin este dato el resto sigue valiendo
+    universo["pagos_dia"] = hoy.isoformat()
+    if r.estado != 200:
+        return
+    for f in leer_resultados(r.cuerpo.decode("utf-8", errors="replace"))[1]:
+        if f["codigo"] in lic:
+            lic[f["codigo"]].update({k: f.get(k) for k in ("compras_12m", "reclamos_pago_12m")})
+
+
 def avanzar_universo(universo: dict, hoy: date, presupuesto_s: float = PRESUPUESTO_S,
-                     obtener=post_buscador, reloj=time.monotonic) -> dict:
+                     obtener=post_buscador, reloj=time.monotonic, base=None) -> dict:
     """Lee páginas del buscador hasta completar todas las ventanas o agotar el presupuesto.
+
+    base: BaseMasiva con las licitaciones ya bajadas; lo que cubre no se pide al buscador.
 
     Modifica y devuelve `universo`. Un error de red no pierde lo avanzado: queda en
     universo["error"] y quien llama guarda el estado antes de avisar."""
     universo.pop("error", None)
     hoy_txt = hoy.isoformat()
     if universo.get("actualizado") and universo["actualizado"] != hoy_txt:
-        for v in universo["ventanas"]:       # lo reciente cambia (adjudicaciones, desiertas)
+        for v in _sin_base(universo):        # lo reciente cambia (adjudicaciones, desiertas)
             if date.fromisoformat(v["hasta"]) >= hoy - timedelta(days=30):
                 v.update(total=None, paginas=0, completa=False)
     _extender_ventanas(universo, hoy)
+    usar_base_masiva(universo, base)
     rubros = list(CATEGORIAS[universo.get("categoria", "obras")])
     t0 = reloj()
     for v in universo["ventanas"]:
@@ -370,6 +437,7 @@ def avanzar_universo(universo: dict, hoy: date, presupuesto_s: float = PRESUPUES
                 universo["licitaciones"][f["codigo"]] = _fila_universo(f, previa)
             v["completa"] = len(filas) < POR_PAGINA or v["paginas"] * POR_PAGINA >= (v["total"] or 0)
             universo["actualizado"] = hoy_txt
+    _leer_pagos(universo, hoy, obtener)
     universo["actualizado"] = hoy_txt
     return universo
 
@@ -378,11 +446,12 @@ def avance_universo(universo: dict) -> dict:
     """Cuánto falta: páginas leídas y estimadas, licitaciones y si quedó completo."""
     vs = universo["ventanas"]
     leidas = sum(v["paginas"] for v in vs)
-    estimadas = sum(-(-v["total"] // POR_PAGINA) if v["total"] is not None else 1 for v in vs)
+    estimadas = sum(-(-v["total"] // POR_PAGINA) if v["total"] is not None else 1 for v in _sin_base(universo))
     declarado = sum(v["total"] or 0 for v in vs)
     completo = all(v["completa"] for v in vs)
     return {"completo": completo, "paginas_leidas": leidas, "paginas_estimadas": max(leidas, estimadas),
             "licitaciones": len(universo["licitaciones"]), "total_declarado": declarado,
+            "desde_base_masiva": sum(v["total"] for v in vs if v.get("fuente") == "base_masiva"),
             "ventanas_pendientes": [f"{v['desde']} a {v['hasta']}" for v in vs if not v["completa"]]}
 
 

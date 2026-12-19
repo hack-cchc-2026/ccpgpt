@@ -21,4 +21,6 @@ def sin_red(monkeypatch, tmp_path_factory):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.setenv("CCPGPT_OCR", "0")              # el OCR real es lento y solo corre en macOS
     # La carpeta de licitaciones que eligió la persona (estado/carpeta.json) no entra a los tests.
+    # Ni la base masiva que haya bajado (estado/masivo).
+    monkeypatch.setenv("CCPGPT_MASIVO", str(tmp_path_factory.mktemp("masivo")))
     monkeypatch.setenv("CCPGPT_CARPETA_CONFIG", str(tmp_path_factory.mktemp("cfg") / "carpeta.json"))

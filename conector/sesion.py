@@ -244,9 +244,13 @@ def _aviso_rezago(fecha_base: str, rezago_meses: int) -> str:
             f"{rezago_meses} meses). Pregunta al usuario el mes real y muestra la sensibilidad por rezago.")
 
 
+def _de_base(al_dia: dict[str, dict | None]) -> dict[str, dict]:
+    return {c: x for c, x in al_dia.items() if x and x.get("origen_foto") == "base_masiva"}
+
+
 class Sesion:
     def __init__(self, db_ruta: Path | str | None = None, ocr=None, get=None, post=None,
-                 dir_descargas: Path | None = None, dir_historial: Path | None = None):
+                 dir_descargas: Path | None = None, dir_historial: Path | None = None, base_masiva=None):
         ruta = db_ruta or os.environ.get("CCPGPT_DB") or RAIZ / "estado" / "conector.sqlite"
         if str(ruta) != ":memory:":
             Path(ruta).parent.mkdir(parents=True, exist_ok=True)
@@ -267,6 +271,10 @@ class Sesion:
         # descargas del usuario (son cientos o miles).
         self.dir_historial = Path(dir_historial or os.environ.get("CCPGPT_HISTORIAL")
                                   or RAIZ / "estado" / "historial_cliente")
+        # Base local de licitaciones de todo el país (python -m extractor.masivo actualizar). Si no
+        # está, el análisis de cliente baja todo en vivo, como siempre.
+        from extractor.masivo import BaseMasiva
+        self.base_masiva = base_masiva or BaseMasiva()
         self._descargador = None
         self._alias_en_curso: dict[str, tuple[threading.Thread, dict]] = {}
         self.db.commit()
@@ -639,9 +647,10 @@ class Sesion:
         if u is None:
             raise ErrorConector("No hay universo guardado para esos ids: llama primero cliente_analizar.")
         lic = u["licitaciones"]
-        regs = [x for x in (h.registro_al_dia(self.dir_historial, c, hoy) for c in lic) if x and not x.get("error")]
+        al_dia = h.registros_al_dia(list(lic), self.dir_historial, hoy, self.base_masiva)
+        regs = [x for x in al_dia.values() if x and not x.get("error")]
         anios = {c: (x.get("fecha_publicacion") or "")[:4] or "sin fecha" for c, x in lic.items()}
-        av = h.avance_historial(list(lic), self.dir_historial, hoy, anios)
+        av = h.avance_historial(list(lic), self.dir_historial, hoy, anios, _de_base(al_dia))
         if not regs or not (av["completo"] or av["muestra_preliminar"]):
             raise ErrorConector(f"Aún no hay métricas: el historial va en {av['listas']} de {av['total']} y la "
                                 f"muestra pide {av['muestra']['minimo']} con al menos {av['muestra']['por_anio_minimo']} "
@@ -730,7 +739,7 @@ class Sesion:
             bip = u["alias_bip"]
         try:
             resto = max(PRESUPUESTO_MINIMO_S, presupuesto - (time.monotonic() - inicio))
-            c.avanzar_universo(u, hoy, presupuesto_s=resto, obtener=self._post)
+            c.avanzar_universo(u, hoy, presupuesto_s=resto, obtener=self._post, base=self.base_masiva)
         finally:
             self._guardar_universo(u)
         avisos = []
@@ -760,7 +769,8 @@ class Sesion:
         if self._descargador is None:
             self._descargador = h.Descargador(self.dir_historial, obtener=self._get)
         clave = ",".join(u["ids"])
-        al_dia = {c: h.registro_al_dia(self.dir_historial, c, hoy) for c in codigos}
+        al_dia = h.registros_al_dia(codigos, self.dir_historial, hoy, self.base_masiva)
+        de_base = _de_base(al_dia)
         pendientes = [c for c in codigos if al_dia[c] is None]
         if pendientes:
             # Estado del buscador (para no pedir el award cuando no aporta) y fotos que la persona
@@ -771,7 +781,7 @@ class Sesion:
             self._descargador.pedir(clave, pendientes, contexto)
             self._descargador.esperar(espera_s)
         anios = {c: (u["licitaciones"][c].get("fecha_publicacion") or "")[:4] or "sin fecha" for c in codigos}
-        r = {"avance": h.avance_historial(codigos, self.dir_historial, hoy, anios),
+        r = {"avance": h.avance_historial(codigos, self.dir_historial, hoy, anios, de_base),
              "cache": str(self.dir_historial)}
         if self._descargador.error and not self._descargador.activo(clave):
             r["error"] = mensaje_sin_conexion("MP", self._descargador.error)
@@ -788,7 +798,13 @@ class Sesion:
             "con_n_oferentes": sum(x["n_oferentes"] is not None for x in regs),
             "award_omitido_por_estado": sum("ocds_award" in (x.get("omitidas") or {}) for x in regs),
             "desde_fotos_del_usuario": sum(x.get("origen_foto") == "carpeta_usuario" for x in regs),
+            "desde_base_masiva": len(de_base),
         }
+        if de_base:
+            r["nota_base_masiva"] = (
+                f"{len(de_base)} de {len(codigos)} licitaciones salen de los archivos masivos de ChileCompra y OCDS. "
+                "Esos archivos no traen prórrogas del cierre, ponderación de los criterios ni garantías: esas "
+                "cifras se calculan solo con las demás (mira su n).")
         return r, regs
 
     def _enlazar_bip(self, u: dict, identidad: dict, bip: dict, hoy: date, presupuesto_s: float) -> list[str]:
