@@ -1,0 +1,190 @@
+{
+ "uri": "https://api.mercadopublico.cl/APISOCDS/OCDS/tender/6-36-LP26",
+ "version": "1.1",
+ "publishedDate": "2026-12-17T12:59:42Z",
+ "releases": [
+  {
+   "ocid": "ocds-70d2nz-6-36-LP26",
+   "id": "53c264c8-6-36-LP26",
+   "date": "2026-12-16T18:49:01Z",
+   "tag": [
+    "tender"
+   ],
+   "initiationType": "tender",
+   "parties": [
+    {
+     "name": "SERVICIO DE VIVIENDA Y URBANIZACION I REGION | SERVICIO DE VIVIENDA Y URBANIZACION I REGION",
+     "id": "CL-MP-1005",
+     "identifier": {
+      "id": "618380009",
+      "legalName": "SERVICIO DE VIVIENDA Y URBANIZACION I REGION",
+      "scheme": "CL-RUT"
+     },
+     "address": {
+      "streetAddress": "Patricio Lynch Nº 50",
+      "region": "Región de Tarapacá  ",
+      "countryName": "Chile"
+     },
+     "contactPoint": {
+      "name": "Proveedor Sintético 1"
+     },
+     "roles": [
+      "procuringEntity",
+      "buyer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "1005",
+       "legalName": "SERVICIO DE VIVIENDA Y URBANIZACION I REGION",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Comprador/Unidad/1005"
+      }
+     ]
+    }
+   ],
+   "tender": {
+    "id": "6-36-LP26",
+    "title": "AFTO-CONSERVACIÓN CALZADAS SECTOR SUR IQQ",
+    "description": "LP 29-2026 ASISTENCIA A LA FISCALIZACIÓN TÉCNICA DE OBRAS A.F.T.O. – CONSERVACIÓN DE CALZADAS SECTOR SUR DE IQUIQUE",
+    "status": "active",
+    "statusDetails": "5-Publicada",
+    "value": {
+     "amount": 90000000.0,
+     "currency": "CLP"
+    },
+    "procuringEntity": {
+     "name": "SERVICIO DE VIVIENDA Y URBANIZACION I REGION | SERVICIO DE VIVIENDA Y URBANIZACION I REGION",
+     "id": "CL-MP-1005"
+    },
+    "items": [
+     {
+      "id": "43795327",
+      "description": "Servicios profesionales, administrativos y consultorías de gestión empresarial / Servicios de recursos humanos / Contratación de personal / Profesionales",
+      "quantity": 1.0,
+      "unit": {
+       "name": "Unidad"
+      },
+      "classification": {
+       "id": "80111715",
+       "scheme": "UNSPSC",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Productos/Categoria/80111715"
+      }
+     }
+    ],
+    "procurementMethod": "open",
+    "procurementMethodDetails": "Licitación Pública Mayor 1000 UTM (LP)",
+    "tenderPeriod": {
+     "startDate": "2026-12-16T18:49:01Z",
+     "endDate": "2026-12-31T09:00:00Z",
+     "durationInDays": 15
+    },
+    "awardPeriod": {
+     "startDate": "2026-12-31T09:01:00Z",
+     "endDate": "2027-02-01T18:00:00Z",
+     "durationInDays": 1
+    },
+    "hasEnquiries": false,
+    "enquiryPeriod": {
+     "startDate": "2026-12-16T19:00:00Z",
+     "endDate": "2026-12-21T12:00:00Z",
+     "durationInDays": 5
+    }
+   },
+   "language": "es"
+  },
+  {
+   "ocid": "ocds-70d2nz-6-36-LP26",
+   "id": "b2fb0939-6-36-LP26",
+   "date": "2026-12-16T18:49:00Z",
+   "tag": [
+    "tender"
+   ],
+   "initiationType": "tender",
+   "parties": [
+    {
+     "name": "SERVICIO DE VIVIENDA Y URBANIZACION I REGION | SERVICIO DE VIVIENDA Y URBANIZACION I REGION",
+     "id": "CL-MP-1005",
+     "identifier": {
+      "id": "618380009",
+      "legalName": "SERVICIO DE VIVIENDA Y URBANIZACION I REGION",
+      "scheme": "CL-RUT"
+     },
+     "address": {
+      "streetAddress": "Patricio Lynch Nº 50",
+      "region": "Región de Tarapacá  ",
+      "countryName": "Chile"
+     },
+     "contactPoint": {
+      "name": "Proveedor Sintético 1"
+     },
+     "roles": [
+      "procuringEntity",
+      "buyer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "1005",
+       "legalName": "SERVICIO DE VIVIENDA Y URBANIZACION I REGION",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Comprador/Unidad/1005"
+      }
+     ]
+    }
+   ],
+   "tender": {
+    "id": "6-36-LP26",
+    "title": "AFTO-CONSERVACIÓN CALZADAS SECTOR SUR IQQ",
+    "description": "LP 29-2026 ASISTENCIA A LA FISCALIZACIÓN TÉCNICA DE OBRAS A.F.T.O. – CONSERVACIÓN DE CALZADAS SECTOR SUR DE IQUIQUE",
+    "status": "active",
+    "statusDetails": "5-Publicada",
+    "value": {
+     "amount": 90000000.0,
+     "currency": "CLP"
+    },
+    "procuringEntity": {
+     "name": "SERVICIO DE VIVIENDA Y URBANIZACION I REGION | SERVICIO DE VIVIENDA Y URBANIZACION I REGION",
+     "id": "CL-MP-1005"
+    },
+    "items": [
+     {
+      "id": "43795327",
+      "description": "Servicios profesionales, administrativos y consultorías de gestión empresarial / Servicios de recursos humanos / Contratación de personal / Profesionales",
+      "quantity": 1.0,
+      "unit": {
+       "name": "Unidad"
+      },
+      "classification": {
+       "id": "80111715",
+       "scheme": "UNSPSC",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Productos/Categoria/80111715"
+      }
+     }
+    ],
+    "procurementMethod": "open",
+    "procurementMethodDetails": "Licitación Pública Mayor 1000 UTM (LP)",
+    "tenderPeriod": {
+     "startDate": "2026-12-16T18:49:00Z",
+     "endDate": "2026-12-31T09:00:00Z",
+     "durationInDays": 15
+    },
+    "awardPeriod": {
+     "startDate": "2026-12-31T09:01:00Z",
+     "endDate": "2027-03-31T18:00:00Z",
+     "durationInDays": 1
+    },
+    "hasEnquiries": false,
+    "enquiryPeriod": {
+     "startDate": "2026-12-16T19:00:00Z",
+     "endDate": "2026-12-21T12:00:00Z",
+     "durationInDays": 5
+    }
+   },
+   "language": "es"
+  }
+ ],
+ "publisher": {
+  "name": "Dirección de Compras y Contratación Pública"
+ },
+ "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+ "publicationPolicy": "http://api.mercadopublico.cl/APISOCDS/Utilidades/Politicas/Actualizacion"
+}

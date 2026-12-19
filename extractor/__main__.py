@@ -1,0 +1,107 @@
+"""CLI del extractor (la única pieza con red).
+
+  python -m extractor extraer 6-36-LP26 5048-94-O126        # una foto por código
+  python -m extractor adjuntar 6-36-LP26 ~/Descargas/bases.pdf --tipo bases_administrativas
+  python -m extractor adjuntos 6-36-LP26     # abre el listado, tú pasas el CAPTCHA, importa solo
+
+Con varios códigos los consulta de a uno y al final imprime cuántos salieron completos,
+la latencia y las fallas por fuente: sirve como benchmark del extractor.
+"""
+import argparse
+import json
+import statistics
+import sys
+from pathlib import Path
+
+from extractor import adjuntos as adj
+from extractor.foto import TIPOS_DOC, ErrorExtraccion, adjuntar, extraer
+
+DIR_FOTOS = Path(__file__).resolve().parent.parent / "fotos"
+
+
+def _resumen(foto: dict) -> str:
+    estados = ", ".join(f"{f['fuente']}={f['estado']}" for f in foto["fuentes"])
+    monto = foto["monto_estimado_clp"]
+    return (f"{foto['codigo']}: {foto['nombre']}\n"
+            f"  mandante {foto['tipo_mandante']} · {foto['tipo_licitacion']} · estado "
+            f"{foto['estado']} · monto {monto if monto is not None else 'no publicado'}\n"
+            f"  criterios {len(foto['criterios_evaluacion'])} · garantías "
+            f"{len(foto['garantias'])} · discrepancias {len(foto['discrepancias'])} · "
+            f"{foto['tiempo_extraccion_ms']} ms\n  fuentes: {estados}")
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="python -m extractor")
+    sub = ap.add_subparsers(dest="orden", required=True)
+    ex = sub.add_parser("extraer", help="Baja ficha y OCDS y escribe fotos/<codigo>/")
+    ex.add_argument("codigos", nargs="+")
+    ex.add_argument("--dir", type=Path, default=DIR_FOTOS)
+    ex.add_argument("--json", action="store_true", help="Imprime el resumen del lote en JSON")
+    ad = sub.add_parser("adjuntar", help="Registra un adjunto bajado a mano")
+    ad.add_argument("codigo")
+    ad.add_argument("archivo", type=Path)
+    ad.add_argument("--tipo", required=True, choices=sorted(TIPOS_DOC))
+    ad.add_argument("--dir", type=Path, default=DIR_FOTOS)
+    ah = sub.add_parser("adjuntos", help="Abre el listado de anexos y registra lo que descargues")
+    ah.add_argument("codigo")
+    ah.add_argument("--descargas", type=Path, default=Path.home() / "Downloads")
+    ah.add_argument("--timeout", type=int, default=600, help="Segundos de espera (10 min)")
+    ah.add_argument("--archivos", type=Path, nargs="+",
+                    help="Importa estos archivos ya descargados, sin abrir ni esperar")
+    ah.add_argument("--dir", type=Path, default=DIR_FOTOS)
+    ah.add_argument("--guia", action="store_true",
+                    help="Abre una guía con dibujo (para quien no tiene la extensión)")
+    a = ap.parse_args(argv)
+
+    if a.orden == "adjuntos":
+        codigo = a.codigo.strip().upper()
+        if a.archivos:
+            nuevos = a.archivos
+        else:
+            antes = adj._foto_actual(a.descargas)
+            adj.abrir_listado(a.dir / codigo, guia=a.guia)
+            print(adj.INSTRUCCIONES.format(codigo=codigo, descargas=a.descargas, quieto=20,
+                                           timeout=a.timeout), flush=True)
+            nuevos = adj.esperar_descargas(
+                a.descargas, antes, a.timeout,
+                avisar=lambda p: print(f"  llegó {p.name}", flush=True))
+            if not nuevos:
+                print("No llegó ninguna descarga.")
+                return 1
+        r = adj.importar(codigo, nuevos, a.dir)
+        for d in r["registrados"]:
+            print(f"  {d['doc_id']}  {d['tipo']:<22} {d['nombre_original']}")
+        for o in r["omitidos"]:
+            print(f"  omitido  {o['archivo']}: {o['motivo']}")
+        return 0
+
+    if a.orden == "adjuntar":
+        doc = adjuntar(a.codigo, a.archivo, a.tipo, a.dir)
+        print(f"{doc['doc_id']} registrado ({doc['sha256'][:12]}…) en {a.dir / a.codigo.upper()}")
+        return 0
+
+    tiempos, fallas, por_fuente = [], [], {}
+    for codigo in a.codigos:
+        try:
+            foto = extraer(codigo, a.dir)
+        except (ErrorExtraccion, ValueError) as e:
+            fallas.append({"codigo": codigo, "error": str(e)})
+            print(f"{codigo}: FALLÓ · {e}", file=sys.stderr)
+            continue
+        tiempos.append(foto["tiempo_extraccion_ms"])
+        for f in foto["fuentes"]:
+            por_fuente.setdefault(f["fuente"], {}).setdefault(f["estado"], 0)
+            por_fuente[f["fuente"]][f["estado"]] += 1
+        print(_resumen(foto))
+    lote = {"pedidos": len(a.codigos), "con_foto": len(tiempos), "fallas": fallas,
+            "ms_mediana": statistics.median(tiempos) if tiempos else None,
+            "ms_max": max(tiempos) if tiempos else None, "estado_por_fuente": por_fuente}
+    if len(a.codigos) > 1 or a.json:
+        print(json.dumps(lote, ensure_ascii=False, indent=1) if a.json else
+              f"\nLote: {lote['con_foto']}/{lote['pedidos']} con foto · mediana "
+              f"{lote['ms_mediana']} ms · fuentes {por_fuente}")
+    return 0 if not fallas else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

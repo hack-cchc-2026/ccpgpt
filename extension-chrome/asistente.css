@@ -1,0 +1,43 @@
+#ccpgpt-panel {
+  position: fixed; top: 16px; right: 16px; z-index: 2147483647; width: 320px;
+  background: #fff; color: #1d2330; border-radius: 14px; padding: 14px 18px 12px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .18); border-top: 5px solid #0a66c2;
+  font: 15px/1.45 -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+#ccpgpt-panel header { margin-bottom: 4px; }
+#ccpgpt-panel .ccpgpt-logo {
+  font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+  color: #0a66c2;
+}
+#ccpgpt-panel h2 { font-size: 18px; margin: 0 0 10px; color: #1d2330; }
+#ccpgpt-panel ol { list-style: none; margin: 0; padding: 0; counter-reset: paso; }
+#ccpgpt-panel li {
+  counter-increment: paso; position: relative; padding: 6px 0 6px 38px; min-height: 28px;
+}
+#ccpgpt-panel li::before {
+  content: counter(paso); position: absolute; left: 0; top: 4px; width: 26px; height: 26px;
+  border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 14px;
+  background: #e8ebf0; color: #5a6272;
+}
+#ccpgpt-panel li.ccpgpt-hecho { color: #5a6272; }
+#ccpgpt-panel li.ccpgpt-hecho::before { content: "✓"; background: #1a7f37; color: #fff; }
+#ccpgpt-panel li.ccpgpt-actual { font-weight: 600; }
+#ccpgpt-panel li.ccpgpt-actual::before { background: #e4572e; color: #fff; }
+#ccpgpt-panel .ccpgpt-nota {
+  margin: 10px 0 0; padding-top: 10px; border-top: 1px solid #eef0f3; font-size: 13px; color: #5a6272;
+}
+
+.ccpgpt-destacado {
+  outline: 4px solid #e4572e !important; outline-offset: 3px; border-radius: 4px;
+  animation: ccpgpt-pulso 1.6s ease-in-out infinite;
+}
+input.ccpgpt-destacado { font-size: 18px !important; padding: 6px 8px !important; width: 220px !important; }
+.ccpgpt-boton { font-size: 15px !important; padding: 8px 16px !important; cursor: pointer; }
+.ccpgpt-latido {
+  outline: 4px solid #e4572e !important; outline-offset: 3px;
+  animation: ccpgpt-pulso 1s ease-in-out infinite;
+}
+@keyframes ccpgpt-pulso {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(228, 87, 46, .55); }
+  50% { box-shadow: 0 0 0 10px rgba(228, 87, 46, 0); }
+}

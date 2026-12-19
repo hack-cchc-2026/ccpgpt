@@ -1,0 +1,208 @@
+{
+ "uri": "https://api.mercadopublico.cl/APISOCDS/OCDS/tender/5048-94-O126",
+ "version": "1.1",
+ "publishedDate": "2026-12-16T17:01:49Z",
+ "releases": [
+  {
+   "ocid": "ocds-70d2nz-5048-94-O126",
+   "id": "ad255f0a-5048-94-O126",
+   "date": "2026-12-11T10:07:49Z",
+   "tag": [
+    "tender"
+   ],
+   "initiationType": "tender",
+   "parties": [
+    {
+     "name": "MINISTERIO DE OBRAS PUBLICAS DIREC CION GRAL DE OO PP DCYF | MINISTERIO DE OBRAS PUBLICAS DIREC CION GRAL DE OO PP DCYF",
+     "id": "CL-MP-5961",
+     "identifier": {
+      "id": "612020000",
+      "legalName": "MINISTERIO DE OBRAS PUBLICAS DIREC CION GRAL DE OO PP DCYF",
+      "scheme": "CL-RUT"
+     },
+     "address": {
+      "streetAddress": "Morandé 59 piso 2 oficina 217",
+      "region": "Región del Biobío ",
+      "countryName": "Chile"
+     },
+     "contactPoint": {
+      "name": "Proveedor Sintético 1"
+     },
+     "roles": [
+      "procuringEntity",
+      "buyer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "5961",
+       "legalName": "MINISTERIO DE OBRAS PUBLICAS DIREC CION GRAL DE OO PP DCYF",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Comprador/Unidad/5961"
+      }
+     ]
+    }
+   ],
+   "tender": {
+    "id": "5048-94-O126",
+    "title": "EST. ING. AMPLIACIÓN RUTA 154 CONCE -TALCAHUANO, TRAMO II, REG. DEL BIOBÍO",
+    "description": "Desarrollar el diseño de las obras para la ampliación de la Ruta 154, con el objetivo de mejorar la conectividad, movilidad y seguridad vial del Gran Concepción, mediante el aumento de capacidad y la optimización de este importante corredor vial metropolitano.",
+    "status": "active",
+    "statusDetails": "5-Publicada",
+    "procuringEntity": {
+     "name": "MINISTERIO DE OBRAS PUBLICAS DIREC CION GRAL DE OO PP DCYF | MINISTERIO DE OBRAS PUBLICAS DIREC CION GRAL DE OO PP DCYF",
+     "id": "CL-MP-5961"
+    },
+    "items": [
+     {
+      "id": "43838345",
+      "description": "Consultoria / Consultoria / Ingeniería Civil / 1a S",
+      "quantity": 1.0,
+      "unit": {
+       "name": "Unidad"
+      },
+      "classification": {
+       "id": "102104011",
+       "scheme": "UNSPSC",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Productos/Categoria/102104011"
+      }
+     },
+     {
+      "id": "43838346",
+      "description": "Consultoria / Consultoria / Ingeniería Civil / 1a S",
+      "quantity": 1.0,
+      "unit": {
+       "name": "Unidad"
+      },
+      "classification": {
+       "id": "102104091",
+       "scheme": "UNSPSC",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Productos/Categoria/102104091"
+      }
+     }
+    ],
+    "procurementMethod": "open",
+    "procurementMethodDetails": "Licitación Pública MOP (O1)",
+    "tenderPeriod": {
+     "startDate": "2026-12-11T10:07:49Z",
+     "endDate": "2027-02-03T09:30:00Z",
+     "durationInDays": 54
+    },
+    "awardPeriod": {
+     "startDate": "2027-02-03T10:00:00Z",
+     "endDate": "2027-12-30T20:00:00Z",
+     "durationInDays": 1
+    },
+    "hasEnquiries": false,
+    "enquiryPeriod": {
+     "startDate": "2026-12-11T10:15:00Z",
+     "endDate": "2027-01-07T17:00:00Z",
+     "durationInDays": 27
+    }
+   },
+   "language": "es"
+  },
+  {
+   "ocid": "ocds-70d2nz-5048-94-O126",
+   "id": "d556a04a-5048-94-O126",
+   "date": "2026-12-11T10:07:49Z",
+   "tag": [
+    "tender"
+   ],
+   "initiationType": "tender",
+   "parties": [
+    {
+     "name": "MINISTERIO DE OBRAS PUBLICAS DIREC CION GRAL DE OO PP DCYF | MINISTERIO DE OBRAS PUBLICAS DIREC CION GRAL DE OO PP DCYF",
+     "id": "CL-MP-5961",
+     "identifier": {
+      "id": "612020000",
+      "legalName": "MINISTERIO DE OBRAS PUBLICAS DIREC CION GRAL DE OO PP DCYF",
+      "scheme": "CL-RUT"
+     },
+     "address": {
+      "streetAddress": "Morandé 59 piso 2 oficina 217",
+      "region": "Región del Biobío ",
+      "countryName": "Chile"
+     },
+     "contactPoint": {
+      "name": "Proveedor Sintético 1"
+     },
+     "roles": [
+      "procuringEntity",
+      "buyer"
+     ],
+     "additionalIdentifiers": [
+      {
+       "id": "5961",
+       "legalName": "MINISTERIO DE OBRAS PUBLICAS DIREC CION GRAL DE OO PP DCYF",
+       "scheme": "CL-MP",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Comprador/Unidad/5961"
+      }
+     ]
+    }
+   ],
+   "tender": {
+    "id": "5048-94-O126",
+    "title": "EST. ING. AMPLIACIÓN RUTA 154 CONCE -TALCAHUANO, TRAMO II, REG. DEL BIOBÍO",
+    "description": "Desarrollar el diseño de las obras para la ampliación de la Ruta 154, con el objetivo de mejorar la conectividad, movilidad y seguridad vial del Gran Concepción, mediante el aumento de capacidad y la optimización de este importante corredor vial metropolitano.",
+    "status": "active",
+    "statusDetails": "5-Publicada",
+    "procuringEntity": {
+     "name": "MINISTERIO DE OBRAS PUBLICAS DIREC CION GRAL DE OO PP DCYF | MINISTERIO DE OBRAS PUBLICAS DIREC CION GRAL DE OO PP DCYF",
+     "id": "CL-MP-5961"
+    },
+    "items": [
+     {
+      "id": "43838345",
+      "description": "Consultoria / Consultoria / Ingeniería Civil / 1a S",
+      "quantity": 1.0,
+      "unit": {
+       "name": "Unidad"
+      },
+      "classification": {
+       "id": "102104011",
+       "scheme": "UNSPSC",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Productos/Categoria/102104011"
+      }
+     },
+     {
+      "id": "43838346",
+      "description": "Consultoria / Consultoria / Ingeniería Civil / 1a S",
+      "quantity": 1.0,
+      "unit": {
+       "name": "Unidad"
+      },
+      "classification": {
+       "id": "102104091",
+       "scheme": "UNSPSC",
+       "uri": "http://api.mercadopublico.cl/APISOCDS/Productos/Categoria/102104091"
+      }
+     }
+    ],
+    "procurementMethod": "open",
+    "procurementMethodDetails": "Licitación Pública MOP (O1)",
+    "tenderPeriod": {
+     "startDate": "2026-12-11T10:07:49Z",
+     "endDate": "2027-02-03T09:30:00Z",
+     "durationInDays": 54
+    },
+    "awardPeriod": {
+     "startDate": "2027-02-03T10:00:00Z",
+     "endDate": "2027-12-30T20:00:00Z",
+     "durationInDays": 1
+    },
+    "hasEnquiries": false,
+    "enquiryPeriod": {
+     "startDate": "2026-12-11T10:15:00Z",
+     "endDate": "2027-01-07T17:00:00Z",
+     "durationInDays": 27
+    }
+   },
+   "language": "es"
+  }
+ ],
+ "publisher": {
+  "name": "Dirección de Compras y Contratación Pública"
+ },
+ "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+ "publicationPolicy": "http://api.mercadopublico.cl/APISOCDS/Utilidades/Politicas/Actualizacion"
+}

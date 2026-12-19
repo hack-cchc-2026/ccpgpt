@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS hallazgos (
     hallazgo_id TEXT, caso_id TEXT, modulo TEXT, tipo TEXT, severidad TEXT, doc_id TEXT,
     pagina INTEGER, pagina_indicada INTEGER, cita_textual TEXT, explicacion TEXT,
     calculo_ids TEXT, candidato_id TEXT, estado TEXT DEFAULT 'pendiente',
+    citas_adicionales TEXT DEFAULT '[]',
     PRIMARY KEY (caso_id, hallazgo_id));
 CREATE TABLE IF NOT EXISTS intentos (
     caso_id TEXT, herramienta TEXT, resultado TEXT, motivo TEXT, entrada_json TEXT);
@@ -29,6 +30,10 @@ class Registro:
     def __init__(self, db: sqlite3.Connection):
         self.db = db
         self.db.executescript(ESQUEMA)
+        columnas = {f[1] for f in self.db.execute("PRAGMA table_info(hallazgos)")}
+        if "citas_adicionales" not in columnas:        # bases creadas antes de las citas múltiples
+            self.db.execute("ALTER TABLE hallazgos ADD COLUMN citas_adicionales TEXT DEFAULT '[]'")
+            self.db.commit()
 
     # --- Cálculos ------------------------------------------------------------------
     def guardar_calculo(self, caso_id: str, herramienta: str, entrada: dict,
@@ -78,21 +83,25 @@ class Registro:
         hallazgo_id = f"H-{n + 1:03d}"
         self.db.execute(
             "INSERT INTO hallazgos (hallazgo_id, caso_id, modulo, tipo, severidad, doc_id, "
-            "pagina, pagina_indicada, cita_textual, explicacion, calculo_ids, candidato_id) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            "pagina, pagina_indicada, cita_textual, explicacion, calculo_ids, candidato_id, "
+            "citas_adicionales) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (hallazgo_id, caso_id, h["modulo"], h["tipo"], h["severidad"], h["doc_id"],
              h["pagina"], h["pagina_indicada"], h["cita_textual"], h["explicacion"],
-             json.dumps(h["calculo_ids"]), h["candidato_id"]))
+             json.dumps(h["calculo_ids"]), h["candidato_id"],
+             json.dumps(h.get("citas_adicionales") or [], ensure_ascii=False)))
         self.db.commit()
         return hallazgo_id
 
     def hallazgos(self, caso_id: str) -> list[dict]:
         cols = ["hallazgo_id", "modulo", "tipo", "severidad", "doc_id", "pagina",
                 "pagina_indicada", "cita_textual", "explicacion", "calculo_ids",
-                "candidato_id", "estado"]
+                "candidato_id", "estado", "citas_adicionales"]
         filas = self.db.execute(f"SELECT {', '.join(cols)} FROM hallazgos WHERE caso_id=? "
                                 "ORDER BY hallazgo_id", (caso_id,)).fetchall()
-        return [dict(zip(cols, f)) for f in filas]
+        salida = [dict(zip(cols, f)) for f in filas]
+        for h in salida:
+            h["citas_adicionales"] = json.loads(h["citas_adicionales"] or "[]")
+        return salida
 
     # --- Intentos (para medir citas válidas antes del filtro) ------------------------
     def intento(self, caso_id: str, herramienta: str, resultado: str, motivo: str | None,

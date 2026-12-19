@@ -1,0 +1,195 @@
+"""Arma la foto local de una licitación: fotos/<codigo>/licitacion.json + crudo/.
+
+La foto es la frontera entre red y no red: todo lo que viene después (F0 a F5 y las
+herramientas del LLM) lee solo la foto. Cada fuente queda con URL, estado, bytes,
+milisegundos y sha256, y su respuesta cruda en crudo/ (no se sube al repositorio).
+
+Precedencia: la ficha pública manda (es lo que ve el ofertante); OCDS completa lo que la
+ficha no trae. Cuando las dos traen un dato distinto se guarda en «discrepancias» con
+ambos valores, sin elegir en silencio.
+"""
+import hashlib
+import json
+import re
+import shutil
+import time
+from datetime import date
+from pathlib import Path
+from typing import Callable
+
+from extractor import ficha as ficha_mp
+from extractor import ocds
+from extractor.normalizar import (CODIGO, EMAIL, comparable, tipo_licitacion,
+                                  tipo_mandante)
+from extractor.red import ErrorRed, Respuesta, get
+
+FUENTE = "Mercado Público: ficha pública + API OCDS de ChileCompra"
+TIPOS_DOC = {"bases_administrativas": "BA", "eett": "ET", "itemizado": "IT",
+             "laminas": "LA", "otro": "OT"}
+EXTENSIONES = {"itemizado": {".csv"}}                   # lo que hoy lee agente/ingesta
+EXTENSION_POR_DEFECTO = {".pdf"}
+TELEFONO = re.compile(r"\+56[\s-]?9?[\s-]?\d{4}[\s-]?\d{4}\b")
+ADJUNTOS_MOTIVO = ("Los adjuntos (bases, EETT, itemizado) no están en la foto. Para traerlos, pide "
+                   "al usuario que corra «python -m extractor adjuntos CODIGO»: se le abre el "
+                   "listado en su navegador, él resuelve el CAPTCHA y pulsa «Descargar "
+                   "seleccionados», y el sistema los registra solo. Tú no puedes descargarlos.")
+
+
+class ErrorExtraccion(Exception):
+    """Ninguna fuente devolvió la licitación."""
+
+
+def _sin_contactos(obj):
+    """Quita correos y teléfonos que vengan dentro de textos libres (cláusulas, glosas)."""
+    if isinstance(obj, str):
+        return TELEFONO.sub("[teléfono]", EMAIL.sub("[correo]", obj))
+    if isinstance(obj, list):
+        return [_sin_contactos(x) for x in obj]
+    if isinstance(obj, dict):
+        return {k: _sin_contactos(v) for k, v in obj.items()}
+    return obj
+
+
+def _consultar(nombre: str, url: str, obtener, crudo: Path, archivo: str,
+               leer: Callable[[bytes], dict | None]) -> tuple[dict | None, dict]:
+    registro = {"fuente": nombre, "url": url, "estado": "error", "http": None, "ms": None,
+                "bytes": None, "sha256": None, "archivo_crudo": None, "error": None}
+    try:
+        r: Respuesta = obtener(url)
+    except ErrorRed as e:
+        registro["error"] = str(e)
+        return None, registro
+    (crudo / archivo).write_bytes(r.cuerpo)
+    registro.update(http=r.estado, ms=r.ms, bytes=len(r.cuerpo), sha256=r.sha256,
+                    archivo_crudo=f"crudo/{archivo}")
+    datos = leer(r.cuerpo) if r.estado == 200 else None
+    registro["estado"] = "ok" if datos else ("no_encontrada" if r.estado in (200, 404)
+                                             else "error")
+    if r.estado not in (200, 404):
+        registro["error"] = f"HTTP {r.estado}"
+    return datos, registro
+
+
+def _discrepancias(fic: dict | None, ten: dict | None) -> list[dict]:
+    if not fic or not ten:
+        return []
+    pares = [("nombre", fic.get("nombre"), ten.get("nombre")),
+             ("monto_estimado_clp", fic.get("monto_estimado_clp"), ten.get("monto_estimado_clp")),
+             ("estado", fic.get("estado"), re.sub(r"^\d+-", "", ten.get("estado") or ""))]
+    pares += [(f"fechas.{k}", fic["fechas"].get(k), v) for k, v in ten["fechas"].items()]
+    salida = []
+    for campo, a, b in pares:
+        if a is not None and b not in (None, "") and comparable(a) != comparable(b):
+            salida.append({"campo": campo, "ficha": a, "ocds": b,
+                           "se_usa": "ficha", "nota": "Las fuentes oficiales no coinciden."})
+    return salida
+
+
+def extraer(codigo: str, dir_fotos: Path, obtener=get, hoy: date | None = None) -> dict:
+    """Descarga la licitación y escribe fotos/<codigo>/licitacion.json. Devuelve la foto."""
+    codigo = codigo.strip().upper()
+    if not CODIGO.match(codigo):
+        raise ValueError(f"Código con formato inesperado: {codigo} (ej. 6-36-LP26)")
+    dir_foto = Path(dir_fotos) / codigo
+    crudo = dir_foto / "crudo"
+    crudo.mkdir(parents=True, exist_ok=True)
+
+    t0 = time.monotonic()
+    url_ficha = ficha_mp.URL.format(codigo)
+    fic, f1 = _consultar("ficha_publica", url_ficha, obtener, crudo, "ficha.html",
+                         lambda b: ficha_mp.leer(b.decode("utf-8", "replace"), codigo))
+    ten, f2 = _consultar("ocds_tender", ocds.url_tender(codigo), obtener, crudo,
+                         "ocds_tender.json", ocds.leer_tender)
+    adj, f3 = _consultar("ocds_award", ocds.url_award(codigo), obtener, crudo,
+                         "ocds_award.json", ocds.leer_award)
+    if not fic and not ten:
+        raise ErrorExtraccion(f"Ni la ficha ni OCDS devolvieron {codigo}: "
+                              f"{f1['estado']} / {f2['estado']}")
+    fic, ten = fic or {"fechas": {}}, ten or {"fechas": {}}
+
+    def primero(campo):
+        return fic.get(campo) if fic.get(campo) is not None else ten.get(campo)
+
+    mandante = primero("mandante")
+    previa = dir_foto / "licitacion.json"
+    documentos = (json.loads(previa.read_text(encoding="utf-8")).get("documentos", [])
+                  if previa.exists() else [])
+    foto = {
+        "codigo": codigo,
+        "fuente": FUENTE,
+        "fecha_descarga": (hoy or date.today()).isoformat(),
+        "url_ficha": url_ficha,
+        "nombre": primero("nombre"),
+        "descripcion": primero("descripcion"),
+        "estado": primero("estado"),
+        "mandante": mandante,
+        "mandante_id_mp": ten.get("mandante_id"),
+        "unidad_compra": fic.get("unidad_compra"),
+        "tipo_mandante": tipo_mandante(mandante),
+        "tipo_licitacion": tipo_licitacion(codigo),
+        "tipo_texto": fic.get("tipo_texto") or ten.get("metodo"),
+        "region": fic.get("region"),
+        "comuna": fic.get("comuna"),
+        "monto_estimado_clp": primero("monto_estimado_clp"),
+        "monto_publicado": primero("monto_estimado_clp") is not None,
+        "moneda": fic.get("moneda") or ten.get("moneda"),
+        "fechas": {**{k: v for k, v in ten["fechas"].items() if v},
+                   **{k: v for k, v in fic["fechas"].items() if v}},
+        "fechas_otras": fic.get("fechas_otras", []),
+        "items": fic.get("items") or ten.get("items", []),
+        "criterios_evaluacion": fic.get("criterios_evaluacion", []),
+        "garantias": fic.get("garantias", []),
+        "requisitos_oferta": fic.get("requisitos_oferta", {}),
+        "clausulas": fic.get("clausulas", []),
+        "condiciones": {k: fic.get(k) for k in (
+            "estimacion_base", "financiamiento", "tipo_contratacion", "ambito", "tipo_gasto",
+            "codigo_safi", "plazos_pago", "subcontratacion", "contrato_renovacion",
+            "toma_razon", "etapas_apertura", "publicidad_ofertas", "readjudicacion")},
+        "reclamos_pago_12m": fic.get("reclamos_pago_12m"),
+        "demandas_tdcp": fic.get("demandas_tdcp"),
+        "adjudicacion": adj,
+        "campos_ficha": fic.get("campos", []),
+        "discrepancias": _discrepancias(fic if fic.get("codigo") else None,
+                                        ten if ten.get("codigo") else None),
+        "fuentes": [f1, f2, f3],
+        "tiempo_extraccion_ms": int((time.monotonic() - t0) * 1000),
+        "adjuntos": {"estado": "pendiente_humano" if not documentos else "registrados",
+                     "registrados": len(documentos), "motivo": ADJUNTOS_MOTIVO,
+                     "url_ficha": url_ficha},
+        "documentos": documentos,
+    }
+    foto = _sin_contactos(foto)
+    previa.write_text(json.dumps(foto, ensure_ascii=False, indent=1), encoding="utf-8")
+    return foto
+
+
+def adjuntar(codigo: str, ruta: Path, tipo: str, dir_fotos: Path,
+             nombre_original: str | None = None, origen: str = "descarga_humana") -> dict:
+    """Registra un adjunto bajado por una persona: lo copia a la foto con su sha256."""
+    codigo, ruta = codigo.strip().upper(), Path(ruta)
+    dir_foto = Path(dir_fotos) / codigo
+    archivo_foto = dir_foto / "licitacion.json"
+    if not archivo_foto.exists():
+        raise FileNotFoundError(f"No hay foto de {codigo}: corre primero «extraer».")
+    if tipo not in TIPOS_DOC:
+        raise ValueError(f"Tipo {tipo} no válido. Usa uno de: {', '.join(TIPOS_DOC)}.")
+    ext = ruta.suffix.lower()
+    permitidas = EXTENSIONES.get(tipo, EXTENSION_POR_DEFECTO)
+    if ext not in permitidas:
+        raise ValueError(f"Un documento de tipo {tipo} debe ser {', '.join(sorted(permitidas))}; "
+                         f"llegó {ext or 'sin extensión'}. Conviértelo antes de registrarlo.")
+    foto = json.loads(archivo_foto.read_text(encoding="utf-8"))
+    sha = hashlib.sha256(ruta.read_bytes()).hexdigest()
+    for d in foto["documentos"]:
+        if d["sha256"] == sha:
+            return d                                    # ya registrado: no se duplica
+    prefijo = TIPOS_DOC[tipo]
+    n = 1 + sum(d["doc_id"].startswith(prefijo + "-") for d in foto["documentos"])
+    doc = {"doc_id": f"{prefijo}-{n:02d}", "archivo": f"{prefijo}-{n:02d}{ext}", "tipo": tipo,
+           "sha256": sha, "nombre_original": nombre_original or ruta.name,
+           "registrado": date.today().isoformat(), "origen": origen}
+    shutil.copyfile(ruta, dir_foto / doc["archivo"])
+    foto["documentos"].append(doc)
+    foto["adjuntos"].update(estado="registrados", registrados=len(foto["documentos"]))
+    archivo_foto.write_text(json.dumps(foto, ensure_ascii=False, indent=1), encoding="utf-8")
+    return doc

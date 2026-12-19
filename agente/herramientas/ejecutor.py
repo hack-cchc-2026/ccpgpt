@@ -12,6 +12,13 @@ from agente.ingesta.indice import Indice
 from agente.verificacion.citas import _norm, cita_en_texto, verificar_cita
 from agente.verificacion.numeros import huerfanos
 
+MAX_CITAS_ADICIONALES = 3
+AVISO_OCR = ("Página escaneada: el texto se reconoció por OCR y puede tener errores, sobre todo "
+             "en cifras. Cítala tal cual, y si un hallazgo depende de una cifra de esta página, "
+             "dilo en la explicación para que la persona revisora la confirme en el PDF.")
+AVISO_SIN_TEXTO = ("Página escaneada sin texto: no hay OCR disponible en esta máquina. No se "
+                   "puede citar; si es relevante, dilo en el resumen final.")
+
 NOMBRES = [h["name"] for h in CATALOGO]
 MAX_PAGINAS_POR_LLAMADA = 10
 
@@ -69,9 +76,19 @@ class Herramientas:
                                    "Usa docs_buscar para ubicar el texto.")
         tipo = next(d["tipo"] for d in self.indice.documentos(self.caso_id)
                     if d["doc_id"] == e["doc_id"])
-        return _json([{"origen": tipo, "doc_id": e["doc_id"], "pagina": p,
-                       "texto": self.indice.pagina(self.caso_id, e["doc_id"], p)}
-                      for p in paginas])
+        salida = []
+        for p in paginas:
+            pag = {"origen": tipo, "doc_id": e["doc_id"], "pagina": p,
+                   "texto": self.indice.pagina(self.caso_id, e["doc_id"], p)}
+            lectura = self.indice.lectura(self.caso_id, e["doc_id"], p)
+            if lectura == "ocr":
+                pag["lectura"] = "ocr"
+                pag["aviso"] = AVISO_OCR
+            elif lectura == "sin_texto":
+                pag["lectura"] = "sin_texto"
+                pag["aviso"] = AVISO_SIN_TEXTO
+            salida.append(pag)
+        return _json(salida)
 
     def _itemizado_ver(self, e: dict) -> str:
         codigo, capitulo = e["codigo"], e["capitulo"]
@@ -105,16 +122,41 @@ class Herramientas:
             raise ErrorHerramienta("No hay foto de la licitación para este caso.")
         base = {"codigo": lic["codigo"], "fecha_descarga": lic["fecha_descarga"],
                 "fuente": lic["fuente"]}
-        seccion = {
-            "resumen": {k: lic.get(k) for k in ("nombre", "mandante", "tipo_mandante",
-                                                "tipo_licitacion")},
-            "fechas": lic.get("fechas"),
+        condiciones = lic.get("condiciones") or {}
+        secciones = {
+            "resumen": {k: lic.get(k) for k in (
+                "nombre", "descripcion", "estado", "mandante", "unidad_compra", "tipo_mandante",
+                "tipo_licitacion", "tipo_texto", "region", "comuna", "items")},
+            "fechas": {"cronograma": lic.get("fechas"), "otras": lic.get("fechas_otras", [])},
             "montos": {"monto_estimado_clp": lic.get("monto_estimado_clp"),
+                       "monto_publicado": lic.get("monto_publicado",
+                                                  lic.get("monto_estimado_clp") is not None),
+                       "moneda": lic.get("moneda"),
+                       "estimacion_base": condiciones.get("estimacion_base"),
+                       "financiamiento": condiciones.get("financiamiento"),
+                       "adjudicacion": lic.get("adjudicacion"),
                        "advertencia": "Monto tal como se publicó; revísalo con dato_validar."},
-            "documentos": [{"doc_id": d["doc_id"], "tipo": d["tipo"]}
-                           for d in lic["documentos"]],
-        }[e["seccion"]]
-        return _json({**base, e["seccion"]: seccion})
+            "evaluacion": {"criterios": lic.get("criterios_evaluacion", []),
+                           "requisitos_oferta": lic.get("requisitos_oferta", {})},
+            "condiciones": {"contrato": condiciones, "garantias": lic.get("garantias", []),
+                            "clausulas": lic.get("clausulas", []),
+                            "reclamos_pago_12m": lic.get("reclamos_pago_12m"),
+                            "demandas_tdcp": lic.get("demandas_tdcp")},
+            "documentos": {"documentos": [{"doc_id": d["doc_id"], "tipo": d["tipo"]}
+                                          for d in lic["documentos"]],
+                           "adjuntos": lic.get("adjuntos")},
+            "fuentes": {"fuentes": [{k: f.get(k) for k in ("fuente", "url", "estado", "http",
+                                                           "ms", "sha256")}
+                                    for f in lic.get("fuentes", [])],
+                        "discrepancias": lic.get("discrepancias", []),
+                        "ficha_tal_cual": lic.get("campos_ficha", [])},
+        }
+        pedidas = list(secciones) if e["seccion"] == "todo" else [e["seccion"]]
+        salida = {**base, **{s: secciones[s] for s in pedidas}}
+        if lic.get("discrepancias"):
+            salida["avisos"] = [f"{d['campo']}: ficha {d['ficha']} / OCDS {d['ocds']}"
+                                for d in lic["discrepancias"]]
+        return _json(salida)
 
     # --- Registro --------------------------------------------------------------------
     def _rechazar(self, entrada: dict, motivo: str, mensaje: str):
@@ -134,19 +176,35 @@ class Herramientas:
             if c["estado"] != "abierto":
                 self._rechazar(e, "previo:candidato", f"El candidato {h['candidato_id']} ya "
                                f"está cerrado ({c['estado']}).")
-        try:
-            n = self._doc_valido(h["doc_id"])
-        except ErrorHerramienta as err:
-            self._rechazar(e, "previo:documento", str(err))
+        adicionales = h.get("citas_adicionales") or []
+        if len(adicionales) > MAX_CITAS_ADICIONALES:
+            self._rechazar(e, "previo:citas", f"Máximo {MAX_CITAS_ADICIONALES} citas adicionales; "
+                           "deja solo las que respaldan el hallazgo.")
+        citas = [{"doc_id": h["doc_id"], "pagina": h["pagina"],
+                  "cita_textual": h["cita_textual"]}, *({**c} for c in adicionales)]
+        for i, c in enumerate(citas):
+            try:
+                c["_n"] = self._doc_valido(c["doc_id"])
+            except ErrorHerramienta as err:
+                self._rechazar(e, "previo:documento",
+                               f"{'Cita principal' if i == 0 else f'Cita adicional {i}'}: {err}")
+        if len({(c["doc_id"], _norm(c["cita_textual"])) for c in citas}) < len(citas):
+            self._rechazar(e, "previo:citas", "Hay citas repetidas: cada cita adicional debe "
+                           "aportar otro texto.")
 
-        def leer(p):
-            return self.indice.pagina(self.caso_id, h["doc_id"], p)
-
-        pagina = verificar_cita(leer, n, h["pagina"], h["cita_textual"])
-        if pagina is None:
-            self._rechazar(e, "cita", f"La cita no está en {h['doc_id']} p.{h['pagina']} ni en "
-                           "las páginas vecinas. Vuelve a leer la página con docs_leer_pagina "
-                           "y copia el texto exacto, de al menos 15 caracteres.")
+        verificadas = []
+        for i, c in enumerate(citas):
+            def leer(p, doc=c["doc_id"]):
+                return self.indice.pagina(self.caso_id, doc, p)
+            pag = verificar_cita(leer, c["_n"], c["pagina"], c["cita_textual"])
+            if pag is None:
+                cual = "La cita" if i == 0 else f"La cita adicional {i}"
+                self._rechazar(e, "cita", f"{cual} no está en {c['doc_id']} p.{c['pagina']} ni en "
+                               "las páginas vecinas. Vuelve a leer la página con docs_leer_pagina "
+                               "y copia el texto exacto, de al menos 15 caracteres.")
+            verificadas.append({"doc_id": c["doc_id"], "pagina": pag,
+                                "pagina_indicada": c["pagina"], "cita_textual": c["cita_textual"]})
+        pagina = verificadas[0]["pagina"]
 
         calculos = self.registro.calculos(self.caso_id, h["calculo_ids"])
         faltan = [c for c in h["calculo_ids"] if c not in calculos]
@@ -154,13 +212,14 @@ class Herramientas:
             self._rechazar(e, "calculo", f"Los calculo_ids {faltan} no existen en este caso. "
                            "Usa solo ids devueltos por las herramientas.")
 
-        sueltos = huerfanos(h["explicacion"], [h["cita_textual"], str(pagina),
+        sueltos = huerfanos(h["explicacion"], [*(c["cita_textual"] for c in verificadas),
+                                               *(str(c["pagina"]) for c in verificadas),
                                                *calculos.values()])
         if sueltos:
             self._rechazar(e, "numeros", f"La explicación tiene números que no están en la cita "
                            f"ni en los cálculos referenciados: {', '.join(sueltos)}. Agrega el "
-                           "calculo_id que los respalda (por ejemplo, de itemizado_ver) o "
-                           "quítalos.")
+                           "calculo_id que los respalda (por ejemplo, de itemizado_ver), la "
+                           "cita del otro documento en citas_adicionales, o quítalos.")
 
         for previo in self.registro.hallazgos(self.caso_id):
             if (previo["tipo"] == h["tipo"] and previo["doc_id"] == h["doc_id"]
@@ -171,13 +230,17 @@ class Herramientas:
                                f"{previo['hallazgo_id']}.")
 
         hid = self.registro.nuevo_hallazgo(self.caso_id, {**h, "pagina": pagina,
-                                                          "pagina_indicada": h["pagina"]})
+                                                          "pagina_indicada": h["pagina"],
+                                                          "citas_adicionales": verificadas[1:]})
         if h["candidato_id"]:
             self.registro.cerrar_candidato(self.caso_id, h["candidato_id"], "hallazgo", hid)
         self.registro.intento(self.caso_id, "hallazgo_registrar", "aceptado", None, e)
         salida = {"hallazgo_id": hid, "estado": "pendiente"}
-        if pagina != h["pagina"]:
-            salida["nota"] = f"La cita está en la página {pagina}, no en la {h['pagina']}: se corrigió."
+        notas = [f"{c['doc_id']}: la cita está en la página {c['pagina']}, no en la "
+                 f"{c['pagina_indicada']}; se corrigió."
+                 for c in verificadas if c["pagina"] != c["pagina_indicada"]]
+        if notas:
+            salida["nota"] = " ".join(notas)
         return _json(salida)
 
     def _candidato_descartar(self, e: dict) -> str:
