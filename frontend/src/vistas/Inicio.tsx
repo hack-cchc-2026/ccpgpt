@@ -39,7 +39,7 @@ export function Inicio() {
         <header className="inicio__barra">
           <span className="marca">
             <Signo />
-            <span className="marca__nombre">Revisor de licitaciones</span>
+            <span className="marca__nombre">Blueprint</span>
           </span>
           <span className="agente-estado">
             <span className={sinAgente ? 'punto punto--error' : 'punto'} />

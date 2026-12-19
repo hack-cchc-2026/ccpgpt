@@ -113,7 +113,7 @@ function Shell() {
           <div className="lateral__cabeza">
             <Link to="/inicio" className="marca" title="Pantalla de inicio">
               <Signo />
-              <span className="marca__nombre lateral__texto">Revisor de licitaciones<small>Sector privado</small></span>
+              <span className="marca__nombre lateral__texto">Blueprint<small>Sector privado</small></span>
             </Link>
             <button type="button" className="lateral__alternar" onClick={alternarCompacta}
               aria-label={compacta ? 'Mostrar el panel completo' : 'Achicar el panel'} title={compacta ? 'Mostrar el panel completo' : 'Achicar el panel'}>
