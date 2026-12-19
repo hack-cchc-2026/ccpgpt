@@ -403,13 +403,17 @@ def reconstruir(db: sqlite3.Connection) -> int:
             if not f["cod_unidad"]:
                 us = de_prefijo.get(f["codigo"].split("-")[0], set())
                 f["cod_unidad"] = next(iter(us)) if len(us) == 1 else None
-            if not f["cod_organismo"]:           # solo OCDS: el organismo sale de su unidad de compra
+            if not f["cod_organismo"]:           # sin CSV: el organismo sale de su unidad de compra
                 u = por_unidad.get(f["cod_unidad"])
                 if u:
                     f.update({k: u[k] for k in ("cod_organismo", "organismo", "unidad", "comuna", "sector")},
                              region=u["region"] or f["region"])
                 else:
+                    # Varias unidades con el mismo prefijo, o una que nunca salió en el CSV.
                     ids = ids_nombre.get(_plano_org(f["organismo"]), set())
+                    del_prefijo = {por_unidad[x]["cod_organismo"] for x in
+                                   de_prefijo.get(f["codigo"].split("-")[0], ()) if x in por_unidad}
+                    ids = (ids & del_prefijo) or (del_prefijo if len(del_prefijo) == 1 else ids)
                     f["cod_organismo"] = next(iter(ids)) if len(ids) == 1 else None
             yield tuple(f[c] for c in CAMPOS)
     with db:

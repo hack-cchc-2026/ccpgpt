@@ -97,7 +97,15 @@ def plazos(regs: list[dict], hoy: date) -> dict:
     tarde = [c for v, c in sorted(atraso, key=lambda x: -x[0]) if v > TOLERANCIA_ATRASO_DIAS]
     grave = [c for v, c in sorted(atraso, key=lambda x: -x[0]) if v > ATRASO_GRAVE_DIAS]
     prorrogadas = [c for v, c in sorted(prorroga, key=lambda x: -x[0]) if v > 0]
+    de_base = sum(1 for r in regs if r.get("origen_foto") == "base_masiva"
+                  and r["dias"].get("atraso_resolucion") is not None)
+    aviso = {"nota_fecha_reprogramada": (
+        f"En {de_base} de {con_ambas} el atraso se mide contra la ÚLTIMA fecha programada y no la original, "
+        "porque los archivos masivos solo traen esa: los atrasos reales son iguales o mayores (en la "
+        "Municipalidad de Castro, 48% resueltas tarde contra 38% con los archivos). Preséntalo como un mínimo. "
+        "Las desiertas sin ofertas de los archivos no traen fecha de resolución y no entran.")} if de_base else {}
     return {
+        **aviso,
         "atraso_resolucion_dias": _cifra(atraso),
         "resueltas_despues_de_lo_programado": _proporcion(tarde, con_ambas),
         "resueltas_mas_de_30_dias_tarde": _proporcion(grave, con_ambas),

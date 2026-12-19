@@ -324,8 +324,17 @@ def registros_al_dia(codigos: list[str], dir_cache: Path, hoy: date, base=None) 
     en_cache = {p.name for p in Path(dir_cache).iterdir()} if Path(dir_cache).is_dir() else set()
     r = {c: registro_al_dia(dir_cache, c, hoy) if c in en_cache else None for c in codigos}
     faltan = [c for c, x in r.items() if x is None or x.get("error")]
-    if base is not None and faltan:
-        r.update(base.registros(faltan))
+    if base is None:
+        return r
+    # «Sin ofertas recibidas» del buscador quiere decir desierta, no 0 ofertas: en Castro, 36 de 80 sí
+    # tuvieron oferentes. Donde el registro lo dedujo de ese texto, vale el número de los archivos.
+    deducidos = [c for c, x in r.items() if x and x.get("n_oferentes_origen") == "estado_buscador"]
+    de_base = base.registros(faltan + deducidos)
+    for c, x in de_base.items():
+        if c not in deducidos:
+            r[c] = x
+        elif x["n_oferentes"] is not None:
+            r[c] = {**r[c], "n_oferentes": x["n_oferentes"], "n_oferentes_origen": "base_masiva"}
     return r
 
 

@@ -247,7 +247,7 @@ def _buscador(codigos, pedidos, estado="", total=None):
         pedidos.append((filtros["fechaInicio"][:10], filtros["fechaFin"][:10]))
         html = f"<p>Se están encontrando {total or len(codigos)} resultados</p>" + "".join(
             f'<div class="lic-bloq-wrap"><h2>Obra {x}</h2><span class="clearfix estado-texto">{estado}</span>'
-            f'<p><strong>Fecha de publicación</strong></p><span>12-02-2024</span><strong>ID Licitación:</strong> <span>{x}</span></div>'
+            f'<p><strong>Fecha de publicación</strong></p><span>12/02/2024</span><strong>ID Licitación:</strong> <span>{x}</span></div>'
             for x in codigos)
         return Respuesta("u", "u", 200, html.encode(), 1)
     return post
@@ -288,6 +288,21 @@ def test_historial_prefiere_la_cache_y_completa_con_la_base(base, tmp_path):
     assert r["966131-5-LE24"] is None                                # abierta: se baja en vivo
     av = h.avance_historial(codigos, cache, HOY, de_base={"966131-2-LE24": r["966131-2-LE24"]})
     assert (av["listas"], av["pendientes"]) == (2, 1)
+
+
+def test_el_atraso_desde_la_base_se_presenta_como_minimo(base):
+    from agente.reglas.metricas_cliente import plazos
+    regs = list(base[0].registros(["966131-1-LP24"]).values())
+    assert "ÚLTIMA fecha programada" in plazos(regs, HOY)["nota_fecha_reprogramada"]
+    assert "nota_fecha_reprogramada" not in plazos([{**regs[0], "origen_foto": "descarga"}], HOY)
+
+
+def test_los_oferentes_deducidos_del_buscador_se_corrigen_con_la_base(base, tmp_path):
+    h._escribir(tmp_path / "hist", "966131-1-LP24", {
+        "codigo": "966131-1-LP24", "final": True, "version": h.VERSION, "n_oferentes": 0,
+        "n_oferentes_origen": "estado_buscador", "garantias": ["seriedad"]})
+    x = h.registros_al_dia(["966131-1-LP24"], tmp_path / "hist", HOY, base[0])["966131-1-LP24"]
+    assert (x["n_oferentes"], x["n_oferentes_origen"], x["garantias"]) == (2, "base_masiva", ["seriedad"])
 
 
 # --- Descarga ---------------------------------------------------------------------------------------
