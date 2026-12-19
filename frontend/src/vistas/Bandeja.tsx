@@ -215,7 +215,7 @@ function Oportunidades() {
       </section>
 
       <section className="lectura lectura--doble vidrio">
-        <div>
+        <div data-tour="cierres">
           <h2 className="tarjeta__t">Cuándo cierran</h2>
           <p className="texto">
             {semana.length
@@ -226,14 +226,14 @@ function Oportunidades() {
           <LineaCierres puntos={cierres} onElegir={(ruta) => navegar(ruta)} />
           <p className="nota">Cada punto es una obra; el tamaño es su monto estimado. Los huecos son obras sin monto publicado.</p>
         </div>
-        <div>
+        <div data-tour="regiones">
           <h2 className="tarjeta__t">Dónde están</h2>
           <Ranking items={items} activo={region || undefined} onElegir={(r) => setRegion(region === r ? '' : r)} />
           <p className="nota">{region ? 'Vuelve a tocar la región para ver todas.' : 'Toca una región para filtrar la lista.'}</p>
         </div>
       </section>
 
-      <section className="tabla-caja vidrio">
+      <section className="tabla-caja vidrio" data-tour="lista">
         <div className="pestanas" role="tablist" aria-label="Filtrar oportunidades">
           {FILTROS.map((f) => (
             <button key={f.id} role="tab" aria-selected={filtro === f.id} className="pestana" onClick={() => setFiltro(f.id)}>

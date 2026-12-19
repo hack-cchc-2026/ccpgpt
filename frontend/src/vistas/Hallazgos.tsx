@@ -30,7 +30,7 @@ export function HallazgosGlass() {
   return (
     <>
       <div className="hallazgos-grid">
-        <div className="columna">
+        <div className="columna" data-tour="hallazgos">
           {esReal ? (
             <BarraAgente corrida={corrida} onLanzar={() => { setSel(null); setVisorManual(null) }} />
           ) : (
@@ -175,7 +175,7 @@ function HallazgoAbierto({ h, perfil, verificado, decision, onDecidir }: {
   const [motivo, setMotivo] = useState('')
   const a = ACCIONES[perfil]
   return (
-    <article className={`hallazgo vidrio ${decision?.tipo === 'descartado' ? 'descartado' : ''}`}>
+    <article className={`hallazgo vidrio ${decision?.tipo === 'descartado' ? 'descartado' : ''}`} data-tour="hallazgo">
       <span className={`sev sev--${h.severidad}`}><i>{ICONO_SEV[h.severidad]}</i>Severidad {h.severidad}</span>
       <h2>{ETIQUETA_TIPO[h.tipo] ?? h.tipo}</h2>
       <p>{decision?.texto_editado ?? h.explicacion}</p>
@@ -190,7 +190,7 @@ function HallazgoAbierto({ h, perfil, verificado, decision, onDecidir }: {
           <button className="enlace" style={{ marginLeft: 'auto' }} onClick={() => onDecidir(null)}>Deshacer</button>
         </div>
       ) : modo === 'ver' ? (
-        <div className="acciones">
+        <div className="acciones" data-tour="decidir">
           <button className="btn btn--primary btn--sm" onClick={() => onDecidir({ tipo: 'aprobado', rol: ROL })}>{a.aprobar}</button>
           <button className="btn btn--secondary btn--sm" onClick={() => setModo('editar')}>{a.editar}</button>
           <button className="enlace enlace--peligro" style={{ marginLeft: 'auto' }} onClick={() => setModo('descartar')}>{a.descartar}</button>
