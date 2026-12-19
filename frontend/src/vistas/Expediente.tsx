@@ -8,6 +8,7 @@ import {
   type EntradaRiesgo,
   type HistoriaBIP,
   type Licitacion,
+  type ElegibilidadDS127,
   type PaquetePostulacion,
   type PreparacionRevision,
   type ResultadoRiesgo,
@@ -15,9 +16,10 @@ import {
 import { casosIlustrativos, documentosOferta } from '../datos/ilustrativos.ts'
 import { buscarFicha, type FichaMP } from '../datos/mercado.ts'
 import { useDecisiones } from '../decisiones.ts'
-import { capitalizar, diasHasta, fechaCorta, montoCorto, nombrePropio, TIPO_LICITACION } from '../formato.ts'
+import { capitalizar, diasHasta, fechaCorta, formatoEntero, montoCorto, nombrePropio, TIPO_LICITACION } from '../formato.ts'
 import { CasoContext, type CasoCtx } from '../ui/contexto.ts'
-import { useEmpresaMOP } from '../ui/empresa.ts'
+import { minvuVigente, useEmpresaMOP } from '../ui/empresa.ts'
+import { etiquetaInscripcionMINVU, topesCategoria } from '../ui/minvu.ts'
 import { escribirMemoria, leerMemoria, useMemoria } from '../ui/memoria.ts'
 import { abrirChat } from '../ui/chats.ts'
 import {
@@ -230,7 +232,8 @@ export function Expediente() {
       const garantias = Array.isArray(checklist.garantias) ? checklist.garantias.length : 0
       const anexos = Array.isArray(checklist.anexos_exigidos) ? checklist.anexos_exigidos.length : 0
       const avisos = Array.isArray(adm.avisos) ? adm.avisos.length : 0
-      const ds75 = res.elegibilidad_ds75
+      // En obras SERVIU/MINVU manda el Registro MINVU (DS 127); en el resto, el MOP (DS 75).
+      const ds75 = res.elegibilidad_ds127 ?? res.elegibilidad_ds75
 
       actualizarCobertura(codigoCanonico, {
         ...(ds75
@@ -516,9 +519,9 @@ export function Expediente() {
           </strong>
         </div>
         <div className="exp-stat">
-          <span>Elegibilidad DS 75</span>
+          <span>{paquete?.elegibilidad_ds127 ? 'Elegibilidad DS 127 (MINVU)' : 'Elegibilidad DS 75'}</span>
           <strong>
-            {paquete?.elegibilidad_ds75?.etiqueta ?? seguido?.cobertura.mop?.etiqueta ?? (rut ? 'Pendiente de cruce' : 'Configura tu RUT')}
+            {paquete?.elegibilidad_ds127?.etiqueta ?? paquete?.elegibilidad_ds75?.etiqueta ?? seguido?.cobertura.mop?.etiqueta ?? (rut ? 'Pendiente de cruce' : 'Configura tu RUT')}
           </strong>
         </div>
         <div className="exp-stat">
@@ -846,7 +849,7 @@ function PasoResumen({
         {/* CRUCE AUTOMÁTICO DS 75 */}
         <section className="tarjeta vidrio">
           <div className="riesgo__cabeza">
-            <h2 className="tarjeta__t">Elegibilidad MOP (DS 75)</h2>
+            <h2 className="tarjeta__t">{paquete?.elegibilidad_ds127 ? 'Elegibilidad: MOP (DS 75) y MINVU (DS 127)' : 'Elegibilidad MOP (DS 75)'}</h2>
             {ds75 && (
               <span className={`veredicto veredicto--${tonoClasificacionDS75(ds75.clasificacion)}`}>
                 {ds75.etiqueta}
@@ -900,7 +903,7 @@ function PasoResumen({
                   disabled={cargandoPaquete}
                   onClick={onCruzarDS75}
                 >
-                  {cargandoPaquete ? 'Consultando ficha y MOP…' : ds75 ? 'Volver a cruzar DS 75' : 'Cruzar elegibilidad DS 75'}
+                  {cargandoPaquete ? 'Consultando ficha y registros…' : ds75 || paquete?.elegibilidad_ds127 ? 'Volver a cruzar' : 'Cruzar elegibilidad'}
                 </button>
                 <button type="button" className="btn btn--secondary btn--sm" onClick={() => onIrAPaso('historia')}>
                   Siguiente: Historia BIP →
@@ -920,6 +923,7 @@ function PasoResumen({
               </div>
             </>
           )}
+          <NotaRegistroMINVU ds127={paquete?.elegibilidad_ds127 ?? null} />
         </section>
 
         {/* NOTAS DEL EQUIPO */}
@@ -1290,6 +1294,53 @@ function CharlasLicitacion({ codigo }: { codigo: string }) {
         </button>
       ))}
       <Link to={`/charlas?codigo=${encodeURIComponent(codigo)}`}>{charlas.length > 3 ? 'Ver todas →' : 'Buscar en las charlas →'}</Link>
+    </div>
+  )
+}
+
+/** Si la empresa declaró registro MINVU (DS 127), lo muestra junto al cruce DS 75 del MOP. */
+function NotaRegistroMINVU({ ds127 }: { ds127: ElegibilidadDS127 | null }) {
+  const { minvu } = useEmpresaMOP()
+  if (!ds127 && (!minvu || minvu.inscripciones.length === 0)) return null
+  const vigente = minvuVigente(minvu)
+  return (
+    <div className="post-ins" style={{ marginTop: 14 }}>
+      <div className="post-ins__top">
+        <div>
+          <h3>{ds127 ? 'Elegibilidad MINVU (DS 127)' : 'Registro MINVU (DS 127)'}</h3>
+          <p className="nota">
+            {ds127
+              ? 'Obra SERVIU/MINVU: se exige el Registro Nacional de Contratistas MINVU, no el DS 75. Cruce contra la inscripción que declaraste.'
+              : 'Si el mandante es SERVIU o MINVU, lo que se exige es este registro, no el DS 75. Confirma en las bases el registro y la categoría pedidos.'}
+          </p>
+        </div>
+        {ds127 ? (
+          <span className={`veredicto veredicto--${tonoClasificacionDS75(ds127.clasificacion)}`}>{ds127.etiqueta}</span>
+        ) : (
+          <span className={`veredicto veredicto--${vigente ? 'ok' : 'alta'}`}>{vigente ? 'Declarado' : 'Certificado vencido'}</span>
+        )}
+      </div>
+      {ds127 && <p className="texto" style={{ marginTop: 8 }}>{ds127.motivo}</p>}
+      {ds127 && !minvu && (
+        <div className="post-lic__acciones" style={{ marginTop: 8 }}>
+          <Link to="/perfil" className="btn btn--secondary btn--sm">
+            Declarar registro MINVU →
+          </Link>
+        </div>
+      )}
+      <div className="post-ds75-tags" style={{ marginTop: 8 }}>
+        {ds127?.monto_uf != null && (
+          <span className="fuente-pill mono">Obra {formatoEntero(Math.round(ds127.monto_uf))} UF</span>
+        )}
+        {(minvu?.inscripciones ?? []).map((ins, i) => {
+          const tope = topesCategoria(ins).monto_max_uf
+          return (
+            <span key={i} className="fuente-pill">
+              {etiquetaInscripcionMINVU(ins)} · tope {tope === null ? 'sin límite' : `${formatoEntero(tope)} UF`}
+            </span>
+          )
+        })}
+      </div>
     </div>
   )
 }

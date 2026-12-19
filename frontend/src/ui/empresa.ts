@@ -1,8 +1,10 @@
 import { useSyncExternalStore } from 'react'
 import type { PerfilMOP } from '../api.ts'
+import { diasVigenciaCertificado, type DeclaracionMINVU } from './minvu.ts'
 
 /**
- * Estado compartido de la empresa (RUT y certificado vigente MOP).
+ * Estado compartido de la empresa (RUT, certificado vigente MOP y, si la
+ * constructora está en el Registro de Contratistas MINVU, su inscripción DS 127).
  * Se guarda una sola vez desde «Mi empresa» (o «Cruce masivo MOP») y alimenta
  * automáticamente Seguimiento, Explorar y cada Expediente.
  */
@@ -13,6 +15,8 @@ export interface EstadoEmpresaMOP {
   rut: string
   perfil: PerfilMOP | null
   actualizadoEn: string | null
+  /** Inscripción en el Registro Nacional de Contratistas MINVU, declarada por la empresa. */
+  minvu: DeclaracionMINVU | null
 }
 
 function cargarInicial(): EstadoEmpresaMOP {
@@ -24,6 +28,7 @@ function cargarInicial(): EstadoEmpresaMOP {
         rut: parsed.rut ?? localStorage.getItem(CLAVE_RUT_LEGADO) ?? '',
         perfil: parsed.perfil ?? null,
         actualizadoEn: parsed.actualizadoEn ?? null,
+        minvu: parsed.minvu ?? null,
       }
     }
   } catch {
@@ -33,6 +38,7 @@ function cargarInicial(): EstadoEmpresaMOP {
     rut: localStorage.getItem(CLAVE_RUT_LEGADO) ?? '',
     perfil: null,
     actualizadoEn: null,
+    minvu: null,
   }
 }
 
@@ -62,6 +68,7 @@ export function guardarRutEmpresa(rut: string) {
 
 export function guardarPerfilMOP(perfil: PerfilMOP) {
   estado = {
+    ...estado,
     rut: perfil.rut || estado.rut,
     perfil,
     actualizadoEn: new Date().toISOString(),
@@ -70,8 +77,25 @@ export function guardarPerfilMOP(perfil: PerfilMOP) {
 }
 
 export function limpiarEmpresaMOP() {
-  estado = { rut: '', perfil: null, actualizadoEn: null }
+  estado = { rut: '', perfil: null, actualizadoEn: null, minvu: null }
   emitir()
+}
+
+export function guardarDeclaracionMINVU(minvu: DeclaracionMINVU) {
+  estado = { ...estado, minvu }
+  emitir()
+}
+
+export function limpiarDeclaracionMINVU() {
+  estado = { ...estado, minvu: null }
+  emitir()
+}
+
+/** true si la empresa declaró una inscripción MINVU con certificado dentro de sus 60 días. */
+export function minvuVigente(minvu: DeclaracionMINVU | null): boolean {
+  if (!minvu || minvu.inscripciones.length === 0) return false
+  const dias = diasVigenciaCertificado(minvu.emitido)
+  return dias === null || dias >= 0
 }
 
 function suscribir(fn: () => void) {

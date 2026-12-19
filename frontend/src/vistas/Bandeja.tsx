@@ -360,7 +360,7 @@ function Oportunidades() {
             </Link>
           ) : (
             <Link to="/perfil" className="btn btn--secondary btn--sm">
-              Configurar RUT MOP →
+              Configurar registro MOP o MINVU →
             </Link>
           )}
           <Link to="/" className="btn btn--primary btn--sm">

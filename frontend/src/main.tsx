@@ -4,7 +4,7 @@ import { HashRouter, Link, Navigate, Outlet, Route, Routes, useLocation, useNavi
 import { api, usePeticion } from './api.ts'
 import './estilo.css'
 import type { Ctx } from './ui/contexto.ts'
-import { useEmpresaMOP } from './ui/empresa.ts'
+import { minvuVigente, useEmpresaMOP } from './ui/empresa.ts'
 import { Icono, type NombreIcono } from './ui/iconos.tsx'
 import { useProyectosSeguidos } from './ui/seguimiento.ts'
 import { Signo } from './ui/signo.tsx'
@@ -114,7 +114,8 @@ function Shell() {
   const iaConectada = (ias ?? []).filter((c) => c.sesion)
   const proyectos = useProyectosSeguidos()
   const activosCount = proyectos.filter((p) => p.etapa !== 'cerrada').length
-  const { perfil: perfilMOP } = useEmpresaMOP()
+  const { perfil: perfilMOP, minvu, rut: rutEmpresa } = useEmpresaMOP()
+  const minvuOk = minvuVigente(minvu)
 
   const { pathname } = useLocation()
   const ir = useNavigate()
@@ -141,8 +142,8 @@ function Shell() {
       {!compacta && insignia === 'activos' && activosCount > 0 && (
         <span className="lateral__contador mono">{activosCount}</span>
       )}
-      {!compacta && insignia === 'mop' && perfilMOP?.estado === 'inscrito' && (
-        <span className="lateral__mop-ok" title={`MOP vigente · ${perfilMOP.rut}`} />
+      {!compacta && insignia === 'mop' && (perfilMOP?.estado === 'inscrito' || minvuOk) && (
+        <span className="lateral__mop-ok" title={perfilMOP?.estado === 'inscrito' ? `MOP vigente · ${perfilMOP.rut}` : `MINVU declarado · ${rutEmpresa}`} />
       )}
     </Link>
   )
@@ -193,6 +194,12 @@ function Shell() {
               <Link to="/perfil" className="agente-estado" title="Certificado MOP vigente">
                 <span className="punto" />
                 MOP · {perfilMOP.rut}
+              </Link>
+            )}
+            {minvuOk && (
+              <Link to="/perfil" className="agente-estado" title="Inscripción MINVU (DS 127) declarada">
+                <span className="punto" />
+                MINVU · {rutEmpresa}
               </Link>
             )}
             {sinAgente ? (

@@ -106,6 +106,8 @@ Cómo trabajar con este conector:
   postulacion_evaluar_ofertante antes de recomendar proyectos. Nunca excluyas licitaciones por
   categoría o estado de inscripción MOP: muéstralas todas e indica cada brecha normativa DS 75.
   Usa postulacion_preparar para armar el paquete de postulación (ficha + admisibilidad + DS 75).
+  Las obras SERVIU/MINVU exigen el Registro Nacional de Contratistas MINVU (DS 127), no el DS 75:
+  si la empresa dice estar inscrita en el MINVU, pásale «minvu» con sus registros y categorías.
 - Inteligencia competitiva de rivales: cuando el usuario nombre competidores interesados o pegue
   un Acta de Visita a Terreno, usa competidores_analizar para devolver su historial público de
   precios en Mercado Público/MOP, el piso esperado de la mínima oferta rival y la probabilidad de
@@ -113,6 +115,19 @@ Cómo trabajar con este conector:
 """
 
 _OBJ = {"type": "object", "additionalProperties": False}
+
+# Inscripción MINVU (DS 127) declarada por la empresa desde su certificado.
+_MINVU_SCHEMA = {
+    "type": ["object", "null"],
+    "description": ("Inscripción opcional en el Registro Nacional de Contratistas MINVU (DS 127), usada para "
+                    "obras SERVIU/MINVU. Registros A1, A2, B1, B2, B3, C1, C2, C3; categorías 1ª a 4ª."),
+    "properties": {
+        "inscripciones": {"type": "array", "items": {"type": "object", "properties": {
+            "registro": {"type": "string", "enum": ["A1", "A2", "B1", "B2", "B3", "C1", "C2", "C3"]},
+            "categoria": {"type": "string", "enum": ["1ª", "2ª", "3ª", "4ª"]}},
+            "required": ["registro", "categoria"]}},
+        "emitido": {"type": ["string", "null"], "description": "Fecha de emisión del certificado (AAAA-MM-DD); vale 60 días."}},
+}
 PROPIAS = [
     {"name": "casos_listar",
      "description": "Lista las licitaciones ya descargadas (con licitacion_descargar o el extractor): "
@@ -577,7 +592,8 @@ PROPIAS = [
                            "description": "Palabra clave de obra (ej. 'pavimentacion', 'escuela', 'obra')."},
          "region": {"type": ["string", "null"], "description": "Región opcional para filtrar en Mercado Público."},
          "limite": {"type": ["integer", "null"], "description": "Cantidad máxima de licitaciones (1 a 20, defecto 8)."},
-         "forzar_recarga_mop": {"type": ["boolean", "null"], "description": "Recargar perfil MOP sin caché diaria."}},
+         "forzar_recarga_mop": {"type": ["boolean", "null"], "description": "Recargar perfil MOP sin caché diaria."},
+         "minvu": _MINVU_SCHEMA},
          "required": ["rut"]},
      "annotations": {"readOnlyHint": True, "openWorldHint": True}},
     {"name": "postulacion_preparar",
@@ -588,7 +604,8 @@ PROPIAS = [
          "la vigencia MOP y requisitos DS 75 de la ficha."),
      "inputSchema": {**_OBJ, "properties": {
          "codigo": {"type": "string", "description": "Código de Mercado Público, ej. 5048-20-O126."},
-         "rut": {"type": ["string", "null"], "description": "RUT opcional de la constructora para cruce MOP/DS 75."}},
+         "rut": {"type": ["string", "null"], "description": "RUT opcional de la constructora para cruce MOP/DS 75."},
+         "minvu": _MINVU_SCHEMA},
          "required": ["codigo"]},
      "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True, "openWorldHint": True}},
     {"name": "competidores_analizar",
@@ -711,7 +728,7 @@ def _ejecutar(sesion: Sesion, nombre: str, args: dict) -> tuple[str, bool]:
         if nombre == "postulacion_evaluar_ofertante":
             return json.dumps(sesion.evaluar_postulacion_ofertante(args), ensure_ascii=False), False
         if nombre == "postulacion_preparar":
-            return json.dumps(sesion.preparar_postulacion(args.get("codigo", ""), args.get("rut")),
+            return json.dumps(sesion.preparar_postulacion(args.get("codigo", ""), args.get("rut"), args.get("minvu")),
                               ensure_ascii=False), False
         if nombre == "competidores_analizar":
             return json.dumps(sesion.analizar_competidores(args), ensure_ascii=False), False

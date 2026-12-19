@@ -1437,13 +1437,16 @@ class Sesion:
                 forzar_recarga_mop=forzar,
                 obtener_post=self._post,
                 obtener_get=self._get,
+                minvu=args.get("minvu"),
             )
         except ValueError as e:
             raise ErrorConector(str(e)) from e
 
-    def preparar_postulacion(self, codigo: str, rut: str | None = None) -> dict:
-        """Prepara el paquete de postulación de una licitación: ficha, admisibilidad y cruce DS 75."""
+    def preparar_postulacion(self, codigo: str, rut: str | None = None, minvu: dict | None = None) -> dict:
+        """Prepara el paquete de postulación: ficha, admisibilidad, cruce DS 75 (MOP) y DS 127 (SERVIU/MINVU)."""
+        from agente.reglas.postulacion_minvu import aplica_ds127, evaluar_ds127, monto_en_uf, parse_ds127_from_text
         from agente.reglas.postulacion_mop import evaluar_ds75, parse_ds75_from_text, verificar_vigencia_mop
+        from extractor.moneda import obtener_uf
 
         if not isinstance(codigo, str) or not codigo.strip():
             raise ErrorConector("Indica el código de la licitación en Mercado Público (ej. 5048-20-O126).")
@@ -1466,6 +1469,29 @@ class Sesion:
             req = parse_ds75_from_text(texto_ficha)
             elegibilidad_ds75 = evaluar_ds75(perfil_mop, req)
 
+        # Obras SERVIU/MINVU: exigen el Registro Nacional de Contratistas MINVU (DS 127), no el DS 75.
+        elegibilidad_ds127 = None
+        texto_ds127 = json.dumps(ficha, ensure_ascii=False)
+        res_ficha = dict(ficha.get("resumen") if isinstance(ficha.get("resumen"), dict) else ficha)
+        # El resumen no trae el monto: se toma de la foto descargada (licitacion.json).
+        try:
+            foto_lic = json.loads((self.fotos()[codigo] / "licitacion.json").read_text(encoding="utf-8"))
+        except (KeyError, OSError, ValueError):
+            foto_lic = {}
+        for clave in ("mandante", "monto_estimado_clp", "monto_estimado_original", "moneda_codigo", "moneda"):
+            if res_ficha.get(clave) is None and isinstance(foto_lic, dict) and foto_lic.get(clave) is not None:
+                res_ficha[clave] = foto_lic[clave]
+        mandante = str(res_ficha.get("mandante") or res_ficha.get("unidad_compra") or res_ficha.get("tipo_mandante") or "")
+        if aplica_ds127(mandante, texto_ds127):
+            monto_original = res_ficha.get("monto_estimado_original")
+            monto_uf = monto_en_uf(
+                res_ficha.get("monto_estimado_clp"),
+                res_ficha.get("moneda_codigo") or res_ficha.get("moneda"),
+                monto_original if isinstance(monto_original, (int, float)) else None,
+                lambda: obtener_uf(obtener=self._get),
+            )
+            elegibilidad_ds127 = evaluar_ds127(minvu, parse_ds127_from_text(texto_ds127), monto_uf)
+
         salida = {
             "codigo": codigo,
             "ficha": ficha,
@@ -1473,6 +1499,7 @@ class Sesion:
             "admisibilidad": adm,
             "perfil_mop": perfil_mop,
             "elegibilidad_ds75": elegibilidad_ds75,
+            "elegibilidad_ds127": elegibilidad_ds127,
             "nota": (
                 "Paquete de postulación armado desde la ficha pública, checklist de admisibilidad y "
                 "(si se entregó RUT) cruce DS 75 contra el certificado MOP. Confirmar requisitos en las bases."

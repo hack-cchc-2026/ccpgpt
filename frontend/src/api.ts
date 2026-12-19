@@ -1,6 +1,7 @@
 /** Cliente del puente local (frontend/servidor/agente.ts). Tipos según docs/contrato-puente.md. */
 import type { Decision } from './decisiones.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { leerEmpresaMOP } from './ui/empresa.ts'
 
 export type Perfil = 'mandante' | 'ofertante'
 export type ModoCliente = 'vivo' | 'repetir' | 'simulado'
@@ -171,10 +172,24 @@ export interface LicitacionEvaluadaMOP {
   fecha_cierre?: string | null
   reclamos_pago_12m?: number | null
   origen_ds75?: string
+  /** DS 75 (Registro MOP) o DS 127 (Registro MINVU, obras SERVIU/MINVU). */
+  regimen?: 'DS 75' | 'DS 127'
+  monto_uf?: number | null
+  tope_uf?: number | null
   clasificacion: ClasificacionDS75
   etiqueta: string
   motivo: string
   requisitos_ds75: RequisitosDS75
+}
+
+export interface ElegibilidadDS127 {
+  regimen: 'DS 127'
+  clasificacion: ClasificacionDS75
+  etiqueta: string
+  motivo: string
+  requisitos_ds75: RequisitosDS75
+  monto_uf: number | null
+  tope_uf: number | null
 }
 
 export interface ResultadoEvaluacionPostulacion {
@@ -199,6 +214,8 @@ export interface PaquetePostulacion {
     motivo: string
     requisitos_ds75: RequisitosDS75
   } | null
+  /** Solo en obras SERVIU/MINVU: cruce contra el Registro de Contratistas MINVU declarado. */
+  elegibilidad_ds127?: ElegibilidadDS127 | null
   nota?: string
 }
 
@@ -731,13 +748,13 @@ export const api = {
     pedir<ResultadoEvaluacionPostulacion>('/api/postulacion/evaluar', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(params),
+      body: JSON.stringify({ ...params, minvu: leerEmpresaMOP().minvu }),
     }),
   prepararPostulacion: (codigo: string, rut?: string) =>
     pedir<PaquetePostulacion>('/api/postulacion/preparar', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ codigo, rut: rut || undefined }),
+      body: JSON.stringify({ codigo, rut: rut || undefined, minvu: leerEmpresaMOP().minvu }),
     }),
   /** Envía un mensaje en una sesión y entrega cada evento SSE del agente en vivo. */
   enviarMensajeChat: async (

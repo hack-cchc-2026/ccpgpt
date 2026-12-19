@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { api, usePeticion } from '../api.ts'
 import { buscarFicha } from '../datos/mercado.ts'
 import { capitalizar, fechaCorta, montoCorto, nombrePropio } from '../formato.ts'
-import { useEmpresaMOP } from '../ui/empresa.ts'
+import { minvuVigente, useEmpresaMOP } from '../ui/empresa.ts'
 import {
   ETAPAS,
   actualizarCobertura,
@@ -55,7 +55,7 @@ function rutaExpediente(p: ProyectoSeguido, paso?: string) {
 export function Seguimiento() {
   const navegar = useNavigate()
   const proyectos = useProyectosSeguidos()
-  const { rut, perfil: perfilMOP } = useEmpresaMOP()
+  const { rut, perfil: perfilMOP, minvu } = useEmpresaMOP()
   const { datos: casosReales } = usePeticion(api.casos)
 
   const [vista, setVista] = useState<ModoVista>('tablero')
@@ -197,9 +197,13 @@ export function Seguimiento() {
               <Link to="/perfil" className="seg-resumen-ok">
                 MOP vigente
               </Link>
+            ) : minvuVigente(minvu) ? (
+              <Link to="/perfil" className="seg-resumen-ok">
+                MINVU declarado
+              </Link>
             ) : (
               <Link to="/perfil" className="seg-resumen-link">
-                {rut ? 'Verificar RUT MOP' : 'Configurar RUT MOP'}
+                {rut ? 'Verificar registro MOP o MINVU' : 'Configurar registro MOP o MINVU'}
               </Link>
             )}
           </p>

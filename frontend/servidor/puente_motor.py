@@ -464,11 +464,12 @@ def main() -> None:
                 region=e.get("region") or None,
                 limite=int(e.get("limite") or 8),
                 forzar_recarga_mop=bool(e.get("forzar_recarga_mop", False)),
+                minvu=e.get("minvu"),
             )
         elif e.get("accion") == "postulacion_preparar":
             from conector.sesion import ErrorConector, Sesion
             try:
-                out = Sesion().preparar_postulacion(str(e.get("codigo") or ""), e.get("rut") or None)
+                out = Sesion().preparar_postulacion(str(e.get("codigo") or ""), e.get("rut") or None, e.get("minvu"))
             except ErrorConector as err:
                 raise ValueError(str(err)) from err
         elif e.get("accion") == "semaforo":
