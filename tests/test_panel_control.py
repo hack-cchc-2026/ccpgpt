@@ -100,3 +100,43 @@ def test_actividad_ignora_simulaciones_sin_licitacion(entorno):
     memoria.guardar_riesgo("1-1-LE26", {"a": 2}, {"semaforo_integrado": "alto_riesgo"})
     act = panel_control.armar(HOY)["actividad"]
     assert [e["codigo"] for e in act] == ["1-1-LE26"]
+
+
+def test_un_solo_seguimiento_etapa_y_decision(entorno):
+    """La decisión del Panel de control es la etapa del proyecto en Seguimiento (proyecto_seguido)."""
+    memoria.seguir("1-1-LE26", "postular", base={"nombre": "Obra de prueba", "organismo": "Municipio"})
+    p = memoria.proyectos_seguidos()[0]
+    assert (p["etapa"], p["nombre"], p["origen"]) == ("oferta", "Obra de prueba", "copiloto")
+    memoria.seguir("1-1-LE26", "no_postular")
+    p = memoria.proyectos_seguidos()[0]
+    assert (p["etapa"], p["resultado"]) == ("cerrada", "descartada")
+    assert memoria.seguimientos()["1-1-LE26"]["decision"] == "no_postular"
+    # lo que mueve la vista Seguimiento (etapa foro) se lee como «en estudio», y «en estudio» no la retrocede
+    memoria.proyecto_guardar({**p, "etapa": "foro", "resultado": None})
+    assert memoria.seguimientos()["1-1-LE26"]["decision"] == "en_estudio"
+    memoria.seguir("1-1-LE26", "en_estudio")
+    assert memoria.proyectos_seguidos()[0]["etapa"] == "foro"
+
+
+def test_los_ejemplos_ficticios_no_entran_a_la_cartera(entorno):
+    memoria.proyecto_guardar({"codigo": "I02", "nombre": "Ejemplo", "etapa": "oferta", "ficticia": True})
+    assert memoria.seguimientos() == {}
+
+
+def test_proyecto_seguido_sin_descargar_usa_los_datos_de_la_ficha(entorno):
+    memoria.proyecto_guardar({"codigo": "9-9-LE26", "nombre": "Obra en radar", "organismo": "Municipio X",
+                              "monto": 50_000_000, "etapa": "radar", "fechas": {"cierre_ofertas": "2026-12-30"}})
+    fila = next(f for f in panel_control.armar(HOY)["cartera"] if f["codigo"] == "9-9-LE26")
+    assert (fila["nombre"], fila["mandante"], fila["monto_clp"]) == ("Obra en radar", "Municipio X", 50_000_000)
+    assert "proyecto" not in fila["seguimiento"]
+
+
+def test_migra_la_tabla_seguimiento_antigua(entorno):
+    import sqlite3
+    with sqlite3.connect(memoria.ruta_base()) as c:
+        memoria.conectar().close()
+        c.execute("INSERT INTO seguimiento VALUES ('2-2-LE26', 'postulada', 'Se envió', '2026-12-01T10:00:00')")
+    p = next(x for x in memoria.proyectos_seguidos() if x["codigo"] == "2-2-LE26")
+    assert (p["etapa"], p["resultado"], p["motivo"]) == ("cerrada", "postulada", "Se envió")
+    with sqlite3.connect(memoria.ruta_base()) as c:
+        assert c.execute("SELECT COUNT(*) FROM seguimiento").fetchone()[0] == 0

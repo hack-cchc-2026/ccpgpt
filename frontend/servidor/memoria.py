@@ -128,6 +128,13 @@ CREATE TABLE IF NOT EXISTS seguimiento (
   motivo       TEXT,
   decidida_en  TEXT NOT NULL
 );
+-- Proyectos que sigue la empresa (vista Seguimiento, Expediente y Panel de control). «datos» es el
+-- ProyectoSeguido del panel en JSON: etapa, resultado, notas, checklist, cobertura y fechas.
+CREATE TABLE IF NOT EXISTS proyecto_seguido (
+  codigo         TEXT PRIMARY KEY,
+  datos          TEXT NOT NULL,
+  actualizado_en TEXT NOT NULL
+);
 -- Conversaciones del chat (copiloto): se pueden retomar después de reiniciar el panel.
 CREATE TABLE IF NOT EXISTS chat_sesion (
   sesion_id         TEXT PRIMARY KEY,
@@ -188,6 +195,19 @@ def conectar() -> sqlite3.Connection:
     # bases creadas antes de poder archivar charlas
     if "archivada_en" not in {r[1] for r in c.execute("PRAGMA table_info(chat_sesion)")}:
         c.execute("ALTER TABLE chat_sesion ADD COLUMN archivada_en TEXT")
+    # la decisión de la cartera vivía en «seguimiento»: pasa a proyecto_seguido (una vez)
+    viejas = c.execute("SELECT * FROM seguimiento").fetchall()
+    if viejas:
+        with c:
+            for r in viejas:
+                if not c.execute("SELECT 1 FROM proyecto_seguido WHERE codigo = ?", (r["codigo_mp"],)).fetchone():
+                    datos = {"codigo": r["codigo_mp"], "nombre": r["codigo_mp"], "organismo": "—", "monto": None,
+                             "fechas": {}, "origen": "caso", "notas": "", "checklist": {}, "cobertura": {},
+                             "agregadoEn": r["decidida_en"], "actualizadoEn": r["decidida_en"],
+                             "motivo": r["motivo"], **ETAPA_DE_DECISION[r["decision"]]}
+                    c.execute("INSERT INTO proyecto_seguido VALUES (?,?,?)",
+                              (r["codigo_mp"], json.dumps(datos, ensure_ascii=False), r["decidida_en"]))
+            c.execute("DELETE FROM seguimiento")
     return c
 
 
@@ -351,28 +371,89 @@ def guardar_preguntas_foro(codigo_mp: str, preguntas: dict[str, str], redactada_
 
 
 # ------------------------------------------------------------------ seguimiento (cartera de la empresa)
+# Un solo seguimiento: los proyectos que sigue la empresa (proyecto_seguido). La «decisión» del Panel de
+# control y del copiloto es una forma de leer su etapa:
+#   radar, estudio, foro → en_estudio · oferta → postular · cerrada+postulada → postulada · cerrada+descartada → no_postular
 DECISIONES_SEGUIMIENTO = ("en_estudio", "postular", "no_postular", "postulada")
+ETAPA_DE_DECISION = {"en_estudio": {"etapa": "estudio"}, "postular": {"etapa": "oferta"},
+                     "postulada": {"etapa": "cerrada", "resultado": "postulada"},
+                     "no_postular": {"etapa": "cerrada", "resultado": "descartada"}}
+MAX_DATOS_PROYECTO = 200_000
+CODIGO_PROYECTO = re.compile(r"[\w.-]{1,40}")
+
+
+def decision_de(p: dict) -> str:
+    if p.get("etapa") == "oferta":
+        return "postular"
+    if p.get("etapa") == "cerrada":
+        return "no_postular" if p.get("resultado") == "descartada" else "postulada"
+    return "en_estudio"
+
+
+def proyectos_seguidos() -> list[dict]:
+    with closing(conectar()) as c:
+        return [json.loads(r["datos"]) for r in
+                c.execute("SELECT datos FROM proyecto_seguido ORDER BY actualizado_en DESC")]
+
+
+def proyecto_guardar(datos: dict) -> dict:
+    """Guarda (o reemplaza) un proyecto seguido tal como lo arma el panel."""
+    if not isinstance(datos, dict):
+        raise ValueError("El proyecto debe ser un objeto.")
+    codigo = str(datos.get("codigo") or "").strip()
+    if not CODIGO_PROYECTO.fullmatch(codigo):
+        raise ValueError(f"«{codigo}» no es un código de proyecto válido.")
+    crudo = json.dumps(datos, ensure_ascii=False)
+    if len(crudo) > MAX_DATOS_PROYECTO:
+        raise ValueError("El proyecto es demasiado grande para guardarlo.")
+    with closing(conectar()) as c, c:
+        c.execute("INSERT OR REPLACE INTO proyecto_seguido VALUES (?,?,?)",
+                  (codigo, crudo, datos.get("actualizadoEn") or ahora()))
+    return datos
+
+
+def proyecto_quitar(codigo: str) -> None:
+    with closing(conectar()) as c, c:
+        c.execute("DELETE FROM proyecto_seguido WHERE codigo = ?", (str(codigo or "").strip(),))
 
 
 def seguimientos() -> dict[str, dict]:
-    with closing(conectar()) as c:
-        return {r["codigo_mp"]: {"decision": r["decision"], "motivo": r["motivo"], "fecha": r["decidida_en"]}
-                for r in c.execute("SELECT * FROM seguimiento")}
+    """Decisión de cada proyecto seguido (sin los ejemplos ficticios), para el Panel de control."""
+    return {p["codigo"]: {"decision": decision_de(p), "motivo": p.get("motivo"),
+                          "fecha": p.get("actualizadoEn"), "etapa": p.get("etapa"), "proyecto": p}
+            for p in proyectos_seguidos() if not p.get("ficticia")}
 
 
-def seguir(codigo_mp: str, decision: str | None, motivo: str | None = None) -> None:
-    """Guarda la decisión de la empresa sobre una licitación (None la quita de la cartera)."""
+def seguir(codigo_mp: str, decision: str | None, motivo: str | None = None, base: dict | None = None) -> None:
+    """Pone la licitación en el seguimiento con la etapa de esa decisión (None deja de seguirla).
+    «base» completa nombre, mandante, fechas y monto si el proyecto no existía."""
     codigo = _codigo(codigo_mp)
     if not codigo or not CODIGO_MP.fullmatch(codigo):
         raise ValueError(f"«{codigo_mp}» no es un código de licitación (ej. 6-36-LP26).")
-    with closing(conectar()) as c, c:
-        if decision is None:
-            c.execute("DELETE FROM seguimiento WHERE codigo_mp = ?", (codigo,))
-            return
-        if decision not in DECISIONES_SEGUIMIENTO:
-            raise ValueError("La decisión debe ser en_estudio, postular, no_postular o postulada.")
-        c.execute("INSERT OR REPLACE INTO seguimiento VALUES (?,?,?,?)",
-                  (codigo, decision, (motivo or "").strip()[:500] or None, ahora()))
+    if decision is None:
+        proyecto_quitar(codigo)
+        return
+    if decision not in DECISIONES_SEGUIMIENTO:
+        raise ValueError("La decisión debe ser en_estudio, postular, no_postular o postulada.")
+    actual = next((p for p in proyectos_seguidos() if p.get("codigo") == codigo), None)
+    momento = datetime.now().isoformat(timespec="milliseconds")
+    p = actual or {"codigo": codigo, "casoId": codigo, "nombre": codigo, "organismo": "—", "monto": None,
+                   "moneda": "CLP", "fechas": {}, "origen": "copiloto", "notas": "", "checklist": {},
+                   "checklistExtra": [], "cobertura": {}, "agregadoEn": momento}
+    for k, v in (base or {}).items():
+        if v not in (None, "", {}) and (not actual or p.get(k) in (None, "", "—", codigo, {})):
+            p[k] = v
+    etapa = ETAPA_DE_DECISION[decision]
+    # «en estudio» no retrocede un proyecto que ya estaba en radar o en foro
+    if not (decision == "en_estudio" and p.get("etapa") in ("radar", "estudio", "foro")):
+        p.update(etapa)
+        if "resultado" not in etapa:
+            p.pop("resultado", None)
+    p.setdefault("etapa", "estudio")
+    if motivo is not None:
+        p["motivo"] = (motivo or "").strip()[:500] or None
+    p["actualizadoEn"] = momento
+    proyecto_guardar(p)
 
 
 # ------------------------------------------------------------------ conversaciones del chat
@@ -630,8 +711,15 @@ def ejecutar(e: dict) -> object:
         return {"ok": chat_borrar(str(e.get("sesion_id") or ""))}
     if op == "chat_ver":
         return chat_ver(str(e.get("sesion_id") or "")) or {"error": "No encontré esa conversación."}
+    if op == "proyectos":
+        return {"proyectos": proyectos_seguidos()}
+    if op == "proyecto_guardar":
+        return {"ok": True, "proyecto": proyecto_guardar(e.get("proyecto"))}
+    if op == "proyecto_quitar":
+        proyecto_quitar(e.get("codigo"))
+        return {"ok": True}
     if op == "seguir":
-        seguir(str(e.get("codigo_mp") or ""), e.get("decision"), e.get("motivo"))
+        seguir(str(e.get("codigo_mp") or ""), e.get("decision"), e.get("motivo"), e.get("base"))
         return {"ok": True, "seguimiento": seguimientos().get(_codigo(str(e.get("codigo_mp") or "")) or "")}
     if op == "cerrar_huerfanas":
         return {"cerradas": cerrar_huerfanas()}

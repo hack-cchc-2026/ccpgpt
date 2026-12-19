@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { recargarSeguimiento } from '../ui/seguimiento.ts'
 import { api, usePeticion, type AccionPanel, type DecisionSeguimiento, type EtapaCartera, type FilaCartera, type PanelControl as Panel } from '../api.ts'
 import { capitalizar, cierreRelativo, fechaCorta, montoCorto, nombrePropio } from '../formato.ts'
 import { abrirChat } from '../ui/chats.ts'
@@ -18,10 +19,11 @@ const ETAPAS: { id: EtapaCartera; texto: string }[] = [
 ]
 
 export const DECISIONES: { id: DecisionSeguimiento; texto: string }[] = [
+  // los mismos nombres que la etapa en Seguimiento y en el expediente
   { id: 'en_estudio', texto: 'En estudio' },
-  { id: 'postular', texto: 'Postular' },
-  { id: 'no_postular', texto: 'No postular' },
-  { id: 'postulada', texto: 'Postulada' },
+  { id: 'postular', texto: 'Preparando oferta' },
+  { id: 'no_postular', texto: 'Descartada' },
+  { id: 'postulada', texto: 'Oferta presentada' },
 ]
 
 export function PanelControl() {
@@ -163,7 +165,7 @@ function Sistema({ panel }: { panel: Panel }) {
   )
 }
 
-/** ¿Postula la empresa? Se guarda en la memoria del agente (tabla seguimiento). */
+/** ¿Postula la empresa? Es la etapa del proyecto en Seguimiento (memoria del agente, proyecto_seguido). */
 export function SelectorDecision({ codigo, valor, onCambio, onError }: {
   codigo: string; valor: DecisionSeguimiento | null | undefined; onCambio: (d: DecisionSeguimiento | null) => void; onError: (m: string) => void
 }) {
@@ -171,9 +173,9 @@ export function SelectorDecision({ codigo, valor, onCambio, onError }: {
     <select className="selector selector--suave" value={valor ?? ''} aria-label={`Tu decisión sobre ${codigo}`}
       onChange={(e) => {
         const d = (e.target.value || null) as DecisionSeguimiento | null
-        api.seguir(codigo, d).then(() => onCambio(d)).catch((err: Error) => onError(err.message))
+        api.seguir(codigo, d).then(() => { onCambio(d); void recargarSeguimiento() }).catch((err: Error) => onError(err.message))
       }}>
-      <option value="">Sin decidir</option>
+      <option value="">Sin seguimiento</option>
       {DECISIONES.map((d) => <option key={d.id} value={d.id}>{d.texto}</option>)}
     </select>
   )

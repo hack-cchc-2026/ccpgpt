@@ -38,7 +38,8 @@ Cómo trabajar con este conector:
   revisa como mandante u ofertante.
 - El panel web tiene estas secciones: «Seguimiento» (los proyectos que la empresa sigue), «Explorar
   obras» (las licitaciones abiertas), «Panel de control» (su cartera por etapa), «Cruce masivo MOP» y
-  «Mi empresa». La persona puede llamar «oportunidades» a Explorar obras. «Registrar», «guardar» o «agregar» una
+  «Mi empresa». La persona puede llamar «oportunidades» a Explorar obras.
+  Registrar, guardar o seguir una licitación es oportunidad_guardar: queda en Seguimiento con su etapa. «Registrar», «guardar» o «agregar» una
   licitación a oportunidades o a la cartera es oportunidad_guardar; no preguntes qué significa.
   Toda licitación que revisas con hallazgos queda sola en Explorar obras, pestaña «Revisadas por el
   agente»: dilo así al confirmar.
@@ -201,9 +202,10 @@ PROPIAS = [
      "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True,
                      "openWorldHint": True}},
     {"name": "oportunidad_guardar",
-     "description": "Guarda una licitación en la cartera de la empresa: el «Panel de control» y la pestaña de revisadas de «Explorar obras» "
-                    "de control» del panel web. Úsala cuando la persona pida registrarla, guardarla, seguirla o "
-                    "agregarla a oportunidades o a su cartera. decision=en_estudio (por defecto) solo la sigue; "
+     "description": "Guarda una licitación en el «Seguimiento» de la empresa (vista Seguimiento, Panel de control y "
+                    "expediente de la licitación) con una etapa. Úsala cuando la persona pida registrarla, guardarla, "
+                    "seguirla o agregarla a oportunidades, a su cartera o a seguimiento. decision=en_estudio (por "
+                    "defecto) la deja en la etapa En estudio; postular = Preparando oferta; "
                     "postular, no_postular o postulada solo si la persona lo dijo con esas palabras: esa decisión "
                     "es suya, nunca la tomes tú.",
      "inputSchema": {**_OBJ, "properties": {

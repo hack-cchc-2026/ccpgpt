@@ -62,10 +62,11 @@ def test_oportunidad_guardar_deja_la_licitacion_en_la_cartera(sesion, tmp_path, 
     from conector.sesion import RAIZ
     monkeypatch.setenv("CCPGPT_MEMORIA", str(tmp_path / "memoria.sqlite"))
     texto, es_error = servidor.ejecutar(sesion, "oportunidad_guardar", {"codigo": "1-1-LE26"})
-    assert not es_error and "en estudio" in json.loads(texto)["mensaje"]
+    assert not es_error and "Seguimiento" in json.loads(texto)["mensaje"]
     spec = importlib.util.spec_from_file_location("m", RAIZ / "frontend" / "servidor" / "memoria.py")
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
     assert m.seguimientos()["1-1-LE26"]["decision"] == "en_estudio"
+    assert m.proyectos_seguidos()[0]["etapa"] == "estudio"
     texto, es_error = servidor.ejecutar(sesion, "oportunidad_guardar", {"codigo": "no-es-codigo"})
     assert es_error

@@ -657,6 +657,20 @@ export function crearPuente(opciones: Opciones) {
         return json(res, r && typeof r === 'object' && 'error' in r ? 422 : 200, r)
       }
 
+      // Proyectos que sigue la empresa (vista Seguimiento, Expediente, Panel de control y copiloto)
+      // GET /api/seguimiento · PUT /api/seguimiento/:codigo {proyecto} · DELETE /api/seguimiento/:codigo
+      if (partes[1] === 'seguimiento' && partes.length <= 3) {
+        const codigo = partes[2] ? decodeURIComponent(partes[2]) : null
+        let r: unknown = null
+        if (req.method === 'GET' && !codigo) r = await correrMemoria({ op: 'proyectos' })
+        else if (req.method === 'PUT' && codigo) {
+          const { proyecto } = await leerCuerpo(req)
+          r = await correrMemoria({ op: 'proyecto_guardar', proyecto: { ...(proyecto ?? {}), codigo } })
+        } else if (req.method === 'DELETE' && codigo) r = await correrMemoria({ op: 'proyecto_quitar', codigo })
+        else return json(res, 405, { error: 'Método no permitido' })
+        return json(res, r && typeof r === 'object' && 'error' in r ? 422 : 200, r)
+      }
+
       // GET /api/carpeta: carpeta de licitaciones que eligió la persona (herramienta carpeta_licitaciones)
       if (req.method === 'GET' && partes[1] === 'carpeta' && partes.length === 2) {
         let carpeta: string | null = null

@@ -294,23 +294,35 @@ class Sesion:
         return {} if lic.get("documentos") else {"que_bajar": _que_bajar(lic, carpeta)}
 
     def oportunidad(self, codigo: str | None, decision: str | None = "en_estudio", motivo: str | None = None) -> dict:
-        """Deja la licitación en la cartera de la empresa (Panel de control y Explorar obras del panel web),
-        con su estado de seguimiento. Lo guarda en la misma memoria que usa el panel (estado/memoria.sqlite)."""
+        """Deja la licitación en el Seguimiento de la empresa (vista Seguimiento, Panel de control y expediente),
+        con la etapa de esa decisión. Lo guarda en la misma memoria que usa el panel (estado/memoria.sqlite)."""
         import importlib.util
         codigo = (codigo or self._leer("caso") or "").strip().upper()
         decision = (decision or "en_estudio").strip()
         spec = importlib.util.spec_from_file_location("ccpgpt_memoria", RAIZ / "frontend" / "servidor" / "memoria.py")
         memoria = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(memoria)
+        base = {}
+        carpeta = self.fotos().get(codigo)
+        if carpeta:
+            try:
+                lic = json.loads((carpeta / "licitacion.json").read_text(encoding="utf-8"))
+                f = lic.get("fechas") or {}
+                base = {"casoId": codigo, "nombre": lic.get("nombre"), "organismo": lic.get("mandante"),
+                        "comuna": lic.get("comuna"), "region": lic.get("region"), "monto": lic.get("monto_estimado_clp"),
+                        "fechas": {k: f.get(k) for k in ("publicacion", "cierre_foro", "cierre_ofertas") if f.get(k)},
+                        "origen": "copiloto"}
+            except (OSError, ValueError):
+                pass
         try:
-            memoria.seguir(codigo, decision, motivo)
+            memoria.seguir(codigo, decision, motivo, base)
         except ValueError as e:
             raise ErrorConector(str(e)) from None
-        textos = {"en_estudio": "en estudio", "postular": "decidida: postular", "no_postular": "decidida: no postular",
-                  "postulada": "oferta presentada"}
-        return {"codigo": codigo, "decision": decision, "motivo": motivo,
-                "donde_se_ve": "Panel de control del panel web (y en Explorar obras, si ya la revisaste)",
-                "mensaje": f"{codigo} quedó en tu cartera como «{textos[decision]}». La puedes cambiar ahí mismo."}
+        textos = {"en_estudio": "En estudio", "postular": "Preparando oferta", "no_postular": "Descartada (no postular)",
+                  "postulada": "Oferta presentada"}
+        return {"codigo": codigo, "decision": decision, "motivo": motivo, "etapa": textos[decision],
+                "donde_se_ve": "Seguimiento (con su etapa), el Panel de control y el expediente de la licitación",
+                "mensaje": f"{codigo} quedó en tu Seguimiento, en la etapa «{textos[decision]}». La puedes cambiar ahí mismo."}
 
     def foro(self, codigo: str | None = None, buscar: str | None = None) -> dict:
         """Preguntas y respuestas del foro de la licitación (vienen en los datos OCDS ya descargados)."""

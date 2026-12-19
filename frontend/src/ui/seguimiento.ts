@@ -7,7 +7,9 @@ import { diasHasta } from '../formato.ts'
 /**
  * Cartera de seguimiento de proyectos y licitaciones.
  * Centraliza el estado del flujo de decisión (etapa, notas, checklist y cobertura
- * de herramientas ya ejecutadas) en localStorage, sincronizado en vivo entre vistas.
+ * de herramientas ya ejecutadas), sincronizado en vivo entre vistas.
+ * Se guarda en la memoria del agente (estado/memoria.sqlite, /api/seguimiento): es el mismo seguimiento
+ * que leen el Panel de control y el copiloto. localStorage queda solo como copia para abrir rápido.
  */
 
 export type EtapaProyecto = 'radar' | 'estudio' | 'foro' | 'oferta' | 'cerrada'
@@ -84,6 +86,10 @@ export interface ProyectoSeguido {
   codigoBip?: string | null
   fechas: FechasProyecto
   etapa: EtapaProyecto
+  /** Solo en etapa «cerrada»: si se presentó la oferta o se descartó (Panel de control: postulada / no postular). */
+  resultado?: 'postulada' | 'descartada'
+  /** Por qué se decidió, en palabras de la persona (opcional). */
+  motivo?: string | null
   origen: 'mercado' | 'caso' | 'copiloto' | 'postulacion' | 'ejemplo'
   ficticia?: boolean
   notas: string
@@ -103,6 +109,18 @@ export interface HitoProximo {
 }
 
 const CLAVE_SEGUIMIENTO = 'ccpgpt:seguimiento-v1'
+const CLAVE_SEMBRADO = 'ccpgpt:seguimiento-sembrado'
+
+/** Opciones del selector de etapa: «cerrada» se abre en ofertada o descartada. */
+export const OPCIONES_ETAPA: { valor: string; etapa: EtapaProyecto; resultado?: ProyectoSeguido['resultado']; titulo: string }[] = [
+  ...ETAPAS.filter((e) => e.id !== 'cerrada').map((e) => ({ valor: e.id, etapa: e.id, titulo: e.titulo })),
+  { valor: 'cerrada:postulada', etapa: 'cerrada', resultado: 'postulada', titulo: 'Oferta presentada' },
+  { valor: 'cerrada:descartada', etapa: 'cerrada', resultado: 'descartada', titulo: 'Descartada (no postular)' },
+]
+
+export function valorEtapa(p: Pick<ProyectoSeguido, 'etapa' | 'resultado'>): string {
+  return p.etapa === 'cerrada' ? `cerrada:${p.resultado === 'descartada' ? 'descartada' : 'postulada'}` : p.etapa
+}
 
 export function tonoClasificacionDS75(c: ClasificacionDS75): TonoCobertura {
   if (c === 'elegible') return 'ok'
@@ -234,7 +252,7 @@ function crearSemillaInicial(): ProyectoSeguido[] {
   return semilla
 }
 
-function cargarInicial(): ProyectoSeguido[] {
+function leerCopia(): ProyectoSeguido[] | null {
   try {
     const crudo = localStorage.getItem(CLAVE_SEGUIMIENTO)
     if (crudo) {
@@ -242,27 +260,128 @@ function cargarInicial(): ProyectoSeguido[] {
       if (Array.isArray(parsed)) return parsed as ProyectoSeguido[]
     }
   } catch {
-    /* reiniciar semilla */
+    /* copia dañada */
   }
-  const semilla = crearSemillaInicial()
-  try {
-    localStorage.setItem(CLAVE_SEGUIMIENTO, JSON.stringify(semilla))
-  } catch {
-    /* sin persistencia */
-  }
-  return semilla
+  return null
 }
 
-let proyectos: ProyectoSeguido[] = cargarInicial()
-const oyentes = new Set<() => void>()
-
-function emitir() {
+function guardarCopia() {
   try {
     localStorage.setItem(CLAVE_SEGUIMIENTO, JSON.stringify(proyectos))
   } catch {
     /* cuota llena */
   }
+}
+
+let proyectos: ProyectoSeguido[] = leerCopia() ?? []
+/** Lo último que el servidor tiene, por código: para mandar solo lo que cambió. */
+let enServidor = new Map<string, ProyectoSeguido>()
+let servidorDisponible = false
+const oyentes = new Set<() => void>()
+
+function avisar() {
+  guardarCopia()
   oyentes.forEach((fn) => fn())
+}
+
+/** Manda al servidor los proyectos que cambiaron y borra los que se dejaron de seguir. */
+function emitir() {
+  avisar()
+  if (!servidorDisponible) return
+  const actuales = new Map(proyectos.map((p) => [p.codigo, p]))
+  for (const p of proyectos) {
+    if (enServidor.get(p.codigo) === p) continue
+    fetch(`/api/seguimiento/${encodeURIComponent(p.codigo)}`, {
+      method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ proyecto: p }),
+    }).catch(() => {})
+  }
+  for (const codigo of enServidor.keys()) {
+    if (!actuales.has(codigo)) fetch(`/api/seguimiento/${encodeURIComponent(codigo)}`, { method: 'DELETE' }).catch(() => {})
+  }
+  enServidor = actuales
+}
+
+/**
+ * Trae el seguimiento del servidor (lo que guardaron el Panel de control o el copiloto).
+ * La primera vez sube lo que había solo en este navegador o, si no hay nada, la semilla de ejemplo.
+ */
+export async function recargarSeguimiento(): Promise<void> {
+  let lista: ProyectoSeguido[]
+  try {
+    const r = await fetch('/api/seguimiento')
+    if (!r.ok) throw new Error(String(r.status))
+    lista = ((await r.json()) as { proyectos?: ProyectoSeguido[] }).proyectos ?? []
+  } catch {
+    // sin servidor (el pitch o una vista previa estática): queda la copia local, o la semilla
+    if (!servidorDisponible && !leerCopia()) {
+      proyectos = crearSemillaInicial()
+      avisar()
+    }
+    return
+  }
+  const primeraVez = !servidorDisponible
+  servidorDisponible = true
+  let sembrado = false
+  try { sembrado = localStorage.getItem(CLAVE_SEMBRADO) === '1' } catch { /* sin almacenamiento */ }
+  if (primeraVez && !sembrado) {
+    // primera vez en este navegador: se suma lo que había guardado solo aquí (o la semilla de ejemplo
+    // si no hay nada en ningún lado) a lo que ya tiene el servidor
+    try { localStorage.setItem(CLAVE_SEMBRADO, '1') } catch { /* sin almacenamiento */ }
+    const local = leerCopia() ?? (lista.length ? [] : crearSemillaInicial())
+    const codigos = new Set(lista.map((p) => p.codigo))
+    enServidor = new Map(lista.map((p) => [p.codigo, p]))
+    proyectos = [...lista, ...local.filter((p) => !codigos.has(p.codigo))]
+    emitir()
+    return
+  }
+  // si la lista no cambió, no se re-renderiza
+  if (JSON.stringify(lista) === JSON.stringify(proyectos)) {
+    enServidor = new Map(proyectos.map((p) => [p.codigo, p]))
+    return
+  }
+  proyectos = lista
+  enServidor = new Map(lista.map((p) => [p.codigo, p]))
+  avisar()
+}
+
+/**
+ * Lo que guardó el copiloto (o lo migrado de la tabla antigua) trae solo el código: se completa con la
+ * ficha descargada (nombre, mandante, fechas, monto) y queda guardado.
+ */
+let completando = false
+async function completarDesdeCasos(): Promise<void> {
+  const incompletos = proyectos.filter((p) => !p.ficticia && (p.nombre === p.codigo || p.organismo === '—'))
+  if (!incompletos.length || completando) return
+  completando = true
+  try {
+    const r = await fetch('/api/casos')
+    if (!r.ok) return
+    const casos = (await r.json()) as CasoReal[]
+    let cambio = false
+    proyectos = proyectos.map((p) => {
+      if (!incompletos.includes(p)) return p
+      const c = casos.find((x) => x.licitacion?.codigo === p.codigo || x.caso === p.codigo)
+      if (!c) return p
+      const d = proyectoDesdeCaso(c, p.etapa)
+      cambio = true
+      return { ...p, casoId: p.casoId ?? d.casoId, nombre: d.nombre, organismo: d.organismo,
+        comuna: p.comuna ?? d.comuna, region: p.region ?? d.region, monto: p.monto ?? d.monto,
+        fechas: { ...d.fechas, ...p.fechas }, cobertura: { ...d.cobertura, ...p.cobertura },
+        actualizadoEn: new Date().toISOString() }
+    })
+    if (cambio) emitir()
+  } catch {
+    /* sin casos: queda el código */
+  } finally {
+    completando = false
+  }
+}
+
+if (typeof window !== 'undefined') {
+  void recargarSeguimiento().then(completarDesdeCasos)
+  // lo que guarde el copiloto o el Panel de control aparece al volver a la pestaña o en medio minuto
+  window.addEventListener('focus', () => void recargarSeguimiento().then(completarDesdeCasos))
+  setInterval(() => { if (document.visibilityState === 'visible') void recargarSeguimiento().then(completarDesdeCasos) }, 30_000)
 }
 
 function suscribir(fn: () => void) {
@@ -336,11 +455,13 @@ export function dejarDeSeguir(codigo: string) {
   emitir()
 }
 
-export function moverEtapa(codigo: string, etapa: EtapaProyecto) {
+export function moverEtapa(codigo: string, etapa: EtapaProyecto, resultado?: ProyectoSeguido['resultado']) {
   const ahora = new Date().toISOString()
-  proyectos = proyectos.map((p) =>
-    p.codigo === codigo || p.casoId === codigo ? { ...p, etapa, actualizadoEn: ahora } : p,
-  )
+  proyectos = proyectos.map((p) => {
+    if (p.codigo !== codigo && p.casoId !== codigo) return p
+    const { resultado: _anterior, ...resto } = p
+    return { ...resto, etapa, ...(etapa === 'cerrada' ? { resultado: resultado ?? 'postulada' } : {}), actualizadoEn: ahora }
+  })
   emitir()
 }
 

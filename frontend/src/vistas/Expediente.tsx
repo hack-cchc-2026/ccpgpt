@@ -4,6 +4,7 @@ import {
   api,
   useCorrida,
   usePeticion,
+  type ConversacionGuardada,
   type EntradaRiesgo,
   type HistoriaBIP,
   type Licitacion,
@@ -18,8 +19,10 @@ import { capitalizar, diasHasta, fechaCorta, montoCorto, nombrePropio, TIPO_LICI
 import { CasoContext, type CasoCtx } from '../ui/contexto.ts'
 import { useEmpresaMOP } from '../ui/empresa.ts'
 import { escribirMemoria, leerMemoria, useMemoria } from '../ui/memoria.ts'
+import { abrirChat } from '../ui/chats.ts'
 import {
-  ETAPAS,
+  OPCIONES_ETAPA,
+  valorEtapa,
   actualizarCobertura,
   agregarItemChecklist,
   coberturaDesdeHallazgos,
@@ -440,6 +443,7 @@ export function Expediente() {
             {region && `, ${region}`}
             {!esReal && <span title="Datos ficticios para la demostración"> · ejemplo</span>}
           </p>
+          {esReal && <CharlasLicitacion codigo={codigoCanonico} />}
         </div>
 
         <div className="exp-cab__controles">
@@ -448,12 +452,15 @@ export function Expediente() {
               <select
                 className="campo exp-etapa-sel"
                 aria-label="Etapa del proyecto"
-                value={seguido.etapa}
-                onChange={(e) => moverEtapa(codigoCanonico, e.target.value as EtapaProyecto)}
+                value={valorEtapa(seguido)}
+                onChange={(e) => {
+                  const op = OPCIONES_ETAPA.find((o) => o.valor === e.target.value)
+                  if (op) moverEtapa(codigoCanonico, op.etapa, op.resultado)
+                }}
               >
-                {ETAPAS.map((et) => (
-                  <option key={et.id} value={et.id}>
-                    Etapa: {et.titulo}
+                {OPCIONES_ETAPA.map((op) => (
+                  <option key={op.valor} value={op.valor}>
+                    Etapa: {op.titulo}
                   </option>
                 ))}
               </select>
@@ -1261,6 +1268,28 @@ function PasoPostulacion({
 
       {/* PREGUNTAS PARA EL FORO (cuando el caso tiene hallazgos) */}
       {tieneCaso && <Oferta ocultarChecklist />}
+    </div>
+  )
+}
+
+/** Las charlas con el copiloto sobre esta licitación, a un clic desde su expediente. */
+function CharlasLicitacion({ codigo }: { codigo: string }) {
+  const [charlas, setCharlas] = useState<ConversacionGuardada[]>([])
+  const ir = useNavigate()
+  useEffect(() => {
+    api.conversaciones(4, { codigo }).then(setCharlas).catch(() => setCharlas([]))
+  }, [codigo])
+  if (!charlas.length) return null
+  return (
+    <div className="charlas-caso">
+      <span>Charlas sobre esta licitación:</span>
+      {charlas.slice(0, 3).map((c) => (
+        <button key={c.sesion_id} type="button" className="charlas-caso__item" title={c.titulo ?? undefined}
+          onClick={() => { abrirChat(c.sesion_id); ir('/consulta') }}>
+          {c.titulo ?? 'Conversación'}
+        </button>
+      ))}
+      <Link to={`/charlas?codigo=${encodeURIComponent(codigo)}`}>{charlas.length > 3 ? 'Ver todas →' : 'Buscar en las charlas →'}</Link>
     </div>
   )
 }

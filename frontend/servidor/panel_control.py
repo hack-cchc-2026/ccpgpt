@@ -136,6 +136,14 @@ def armar(hoy: date | None = None) -> dict:
     cartera = []
     for codigo in sorted(set(lics) | set(segs)):
         lic, m, hs = lics.get(codigo) or {}, mem.get(codigo) or {}, halls.get(codigo) or []
+        seg = segs.get(codigo)
+        # un proyecto seguido que aún no se descarga trae sus datos de la ficha (vista Seguimiento)
+        pro = (seg or {}).get("proyecto") or {}
+        if not lic and pro:
+            lic = {"nombre": pro.get("nombre"), "mandante": pro.get("organismo"), "region": pro.get("region"),
+                   "monto_estimado_clp": pro.get("monto"),
+                   "fechas": {"cierre_ofertas": (pro.get("fechas") or {}).get("cierre_ofertas"),
+                              "cierre_foro": (pro.get("fechas") or {}).get("cierre_foro")}}
         decididos = m.get("decisiones") or {}
         fechas = lic.get("fechas") or {}
         docs = [d for d in lic.get("documentos") or [] if d.get("tipo") != "ficha"]
@@ -157,7 +165,7 @@ def armar(hoy: date | None = None) -> dict:
             "preguntas_foro": m.get("preguntas_foro") or 0,
             "revision": m.get("revision"),
             "riesgo": m.get("riesgo"),
-            "seguimiento": segs.get(codigo),
+            "seguimiento": {k: v for k, v in seg.items() if k != "proyecto"} if seg else None,
         }
         fila["etapa"] = _etapa(fila)
         fechas_actividad = [lic.get("fecha_descarga"), (m.get("revision") or {}).get("fecha"),
@@ -256,9 +264,12 @@ def _actividad(cartera: set[str], limite: int = 8) -> list[dict]:
                            " GROUP BY codigo_mp ORDER BY creado_en DESC LIMIT ?", (limite,)):
             eventos.append({"tipo": "riesgo", "fecha": r["creado_en"], "codigo": r["codigo_mp"],
                             "texto": f"Riesgo calculado para {r['codigo_mp']}" + (f": {r['semaforo']}" if r["semaforo"] else "")})
-        for r in c.execute("SELECT codigo_mp, decision, decidida_en FROM seguimiento ORDER BY decidida_en DESC LIMIT ?", (limite,)):
-            eventos.append({"tipo": "seguimiento", "fecha": r["decidida_en"], "codigo": r["codigo_mp"],
-                            "texto": f"{r['codigo_mp']} marcada como «{r['decision'].replace('_', ' ')}»"})
+        for r in c.execute("SELECT datos, actualizado_en FROM proyecto_seguido ORDER BY actualizado_en DESC LIMIT ?", (limite,)):
+            p = json.loads(r["datos"])
+            if p.get("ficticia"):
+                continue
+            eventos.append({"tipo": "seguimiento", "fecha": r["actualizado_en"], "codigo": p.get("codigo"),
+                            "texto": f"{p.get('codigo')} marcada como «{memoria.decision_de(p).replace('_', ' ')}»"})
     for ch in memoria.chat_listar(limite):
         eventos.append({"tipo": "charla", "fecha": ch["actualizada_en"], "codigo": (ch["codigos"] or [None])[0],
                         "sesion_id": ch["sesion_id"], "texto": f"Charla: {ch['titulo'] or 'sin título'}"})
