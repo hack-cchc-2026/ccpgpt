@@ -1,0 +1,19 @@
+grupo,licitaciones,con_termino,tasa,odds
+Todas las originales con razón calculable,,,,
+bajo 1,3175,10,0.31%,0.0032
+"entre 1 y 1,2",849,5,0.59%,0.0059
+"sobre 1,2",533,3,0.56%,0.0057
+"odds ratio sobre 1,2 vs bajo 1",1.792,IC95% Woolf (referencia),0.491 a 6.531,"celdas 3,530,10,3165"
+"Solo presupuesto no redondeado y razon 0,3-3",,,,
+bajo 1,1961,9,0.46%,0.0046
+"entre 1 y 1,2",758,4,0.53%,0.0053
+"sobre 1,2",436,3,0.69%,0.0069
+"odds ratio sobre 1,2 vs bajo 1",1.503,IC95% Woolf (referencia),0.405 a 5.574,"celdas 3,433,9,1952"
+
+anio_original,originales_con_razon,con_termino
+2019,802,3
+2020,935,9
+2021,752,6
+2022,751,0
+2023,602,0
+2024,715,0

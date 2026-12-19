@@ -1,0 +1,8 @@
+factor,OR,IC95_inf,IC95_sup
+Presupuesto: por cada 20% más pagado sobre el estimado,1.39,1.11,1.73
+Tamaño (monto estimado): por cada vez que se duplica,1.62,1.31,1.99
+Oferentes: por cada oferente más,1.08,0.93,1.26
+Ganadora más de 10% bajo la segunda oferta,1.18,0.48,2.91
+Sin segunda oferta aceptada,0.53,0.14,1.93
+Unidad de Vialidad (vs. otras direcciones),4.82,1.32,17.56
+Cartera: por cada obra MOP ganada en los 12 meses previos,0.99,0.9,1.08
