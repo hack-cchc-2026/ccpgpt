@@ -456,6 +456,9 @@ def main() -> None:
         elif e.get("accion") == "mop_vigencia":
             from agente.reglas.postulacion_mop import verificar_vigencia_mop
             out = verificar_vigencia_mop(str(e.get("rut") or ""), forzar_recarga=bool(e.get("forzar_recarga", False)))
+        elif e.get("accion") == "renac_vigencia":
+            from agente.reglas.renac_minvu import verificar_renac
+            out = verificar_renac(str(e.get("rut") or ""), forzar_recarga=bool(e.get("forzar_recarga", False)))
         elif e.get("accion") == "postulacion_evaluar":
             from agente.reglas.postulacion_mop import evaluar_licitaciones_para_ofertante
             out = evaluar_licitaciones_para_ofertante(

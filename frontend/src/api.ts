@@ -2,6 +2,7 @@
 import type { Decision } from './decisiones.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { leerEmpresaMOP } from './ui/empresa.ts'
+import type { PerfilRENAC } from './ui/minvu.ts'
 
 export type Perfil = 'mandante' | 'ofertante'
 export type ModoCliente = 'vivo' | 'repetir' | 'simulado'
@@ -194,10 +195,13 @@ export interface ElegibilidadDS127 {
   requisitos_ds75: RequisitosDS75
   monto_uf: number | null
   tope_uf: number | null
+  /** Si no había registro MINVU declarado, la consulta en vivo al RENAC que se usó. */
+  perfil_renac?: PerfilRENAC | null
 }
 
 export interface ResultadoEvaluacionPostulacion {
   perfil_mop: PerfilMOP
+  perfil_renac?: PerfilRENAC | null
   filtros: { palabra_clave: string; region: string | null; limite: number }
   resumen: { total: number; elegibles: number; con_brecha: number; revisar_bases: number }
   licitaciones: LicitacionEvaluadaMOP[]
@@ -747,6 +751,12 @@ export const api = {
   conversacion: (sesionId: string) => pedir<ConversacionGuardada>(`/api/chat/conversaciones/${encodeURIComponent(sesionId)}`),
   eliminarSesionChat: (sesionId: string) =>
     pedir<{ ok: boolean }>(`/api/chat/sesiones/${encodeURIComponent(sesionId)}`, { method: 'DELETE' }),
+  verificarRENAC: (rut: string, forzarRecarga = false) =>
+    pedir<PerfilRENAC>('/api/postulacion/renac', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rut, forzar_recarga: forzarRecarga }),
+    }),
   verificarVigenciaMOP: (rut: string, forzarRecarga = false) =>
     pedir<PerfilMOP>('/api/postulacion/vigencia', {
       method: 'POST',

@@ -640,6 +640,8 @@ def _evaluar_ds127_licitacion(
     texto = _texto_ficha_para_ds75(f) if f else nombre
     if f and not aplica_ds127(organismo or f.get("mandante"), texto):
         return None
+    if callable(minvu):  # declaración perezosa: se consulta el RENAC solo si hay obras MINVU
+        minvu = minvu()
     monto_clp = item.get("monto_clp") if isinstance(item.get("monto_clp"), (int, float)) else (f or {}).get("monto_estimado_clp")
     monto_uf = monto_en_uf(
         monto_clp, (f or {}).get("moneda_codigo"), (f or {}).get("monto_estimado_original"), obtener_uf
@@ -737,6 +739,18 @@ def evaluar_licitaciones_para_ofertante(
 
     resultados = (busq.get("resultados") or [])[:limite_seguro]
     uf_fn = obtener_uf or _uf_del_dia(obtener_get)
+    renac: dict[str, Any] = {}
+    if minvu is None:
+        # Sin registro MINVU declarado: se consulta el RENAC por RUT la primera vez que aparece una obra SERVIU/MINVU.
+        def minvu() -> dict | None:  # noqa: F811
+            if "perfil" not in renac:
+                from agente.reglas.renac_minvu import verificar_renac
+
+                try:
+                    renac["perfil"] = verificar_renac(rut)
+                except ValueError:
+                    renac["perfil"] = None
+            return (renac["perfil"] or {}).get("declaracion")
     evaluadas: list[dict[str, Any]] = []
     elegibles = 0
     con_brecha = 0
@@ -787,6 +801,7 @@ def evaluar_licitaciones_para_ofertante(
 
     return {
         "perfil_mop": perfil,
+        "perfil_renac": renac.get("perfil"),
         "filtros": {"palabra_clave": kw or "obras", "region": region or None, "limite": limite_seguro},
         "resumen": {
             "total": len(evaluadas),

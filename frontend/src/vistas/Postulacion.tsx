@@ -8,7 +8,7 @@ import {
   type ResultadoEvaluacionPostulacion,
 } from '../api.ts'
 import { capitalizar, fechaCorta, formatoEntero, montoCorto, nombrePropio } from '../formato.ts'
-import { guardarPerfilMOP, guardarRutEmpresa, useEmpresaMOP } from '../ui/empresa.ts'
+import { guardarDesdeRENAC, guardarPerfilMOP, guardarRutEmpresa, useEmpresaMOP } from '../ui/empresa.ts'
 import {
   dejarDeSeguir,
   seguirProyecto,
@@ -108,6 +108,7 @@ export function Postulacion() {
       })
       setEvaluacion(res)
       guardarPerfilMOP(res.perfil_mop)
+      if (res.perfil_renac) guardarDesdeRENAC(res.perfil_renac)
       setFiltroEstado('todas')
     } catch (err) {
       setErrorEval((err as Error).message)

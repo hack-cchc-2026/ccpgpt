@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import type { PerfilMOP } from '../api.ts'
-import { diasVigenciaCertificado, type DeclaracionMINVU } from './minvu.ts'
+import { diasVigenciaCertificado, type DeclaracionMINVU, type PerfilRENAC } from './minvu.ts'
 
 /**
  * Estado compartido de la empresa (RUT, certificado vigente MOP y, si la
@@ -84,6 +84,19 @@ export function limpiarEmpresaMOP() {
 export function guardarDeclaracionMINVU(minvu: DeclaracionMINVU) {
   estado = { ...estado, minvu }
   emitir()
+}
+
+/** Guarda en «Mi empresa» la inscripción leída del RENAC, si trae registros vigentes. */
+export function guardarDesdeRENAC(perfil: PerfilRENAC): boolean {
+  if (!perfil.declaracion) return false
+  guardarDeclaracionMINVU({
+    ...perfil.declaracion,
+    declaradoEn: new Date().toISOString(),
+    fuente: 'renac',
+    rol: perfil.rol ?? null,
+    region: perfil.region ?? null,
+  })
+  return true
 }
 
 export function limpiarDeclaracionMINVU() {

@@ -40,8 +40,8 @@ export function PerfilVista() {
           <span className="chat-bienvenida__eyebrow mono">IDENTIDAD DE LA CONSTRUCTORA · DS 75 · DS 127</span>
           <h1>Mi empresa</h1>
           <p>
-            Registra tu constructora una sola vez: verifica tu RUT en el Registro de Contratistas MOP (DS 75) o declara tu
-            inscripción en el Registro Nacional de Contratistas MINVU (DS 127). Toda la plataforma usa ese registro en
+            Registra tu constructora una sola vez: verifica tu RUT en el Registro de Contratistas MOP (DS 75) o en el
+            Registro Nacional de Contratistas MINVU (RENAC, DS 127). Toda la plataforma usa ese registro en
             Explorar, Seguimiento y cada Expediente.
           </p>
         </div>

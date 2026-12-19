@@ -1417,6 +1417,19 @@ class Sesion:
         self._guardar_antecedente("mop_vigencia_verificar", {"rut": res.get("rut")}, res, "mop")
         return res
 
+    def verificar_renac(self, rut: str, forzar_recarga: bool = False) -> dict:
+        """Consulta el RENAC (Registro Nacional de Contratistas MINVU, DS 127) por RUT."""
+        from agente.reglas.renac_minvu import verificar_renac
+
+        if not isinstance(rut, str) or not rut.strip():
+            raise ErrorConector("Indica el RUT de la empresa (ej. 76.123.456-K).")
+        try:
+            res = verificar_renac(rut, forzar_recarga=bool(forzar_recarga))
+        except ValueError as e:
+            raise ErrorConector(str(e)) from e
+        self._guardar_antecedente("renac_verificar", {"rut": res.get("rut")}, res, "renac")
+        return res
+
     def evaluar_postulacion_ofertante(self, args: dict) -> dict:
         """Cruza el perfil MOP de un RUT con licitaciones activas en Mercado Público (DS 75)."""
         from agente.reglas.postulacion_mop import evaluar_licitaciones_para_ofertante
@@ -1490,7 +1503,19 @@ class Sesion:
                 monto_original if isinstance(monto_original, (int, float)) else None,
                 lambda: obtener_uf(obtener=self._get),
             )
+            perfil_renac = None
+            if minvu is None and rut and isinstance(rut, str) and rut.strip():
+                # Sin registro MINVU declarado: se consulta el RENAC en vivo (caché diaria).
+                from agente.reglas.renac_minvu import verificar_renac
+
+                try:
+                    perfil_renac = verificar_renac(rut.strip())
+                    minvu = perfil_renac.get("declaracion")
+                except ValueError:
+                    perfil_renac = None
             elegibilidad_ds127 = evaluar_ds127(minvu, parse_ds127_from_text(texto_ds127), monto_uf)
+            if perfil_renac is not None:
+                elegibilidad_ds127["perfil_renac"] = perfil_renac
 
         salida = {
             "codigo": codigo,

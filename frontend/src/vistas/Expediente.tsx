@@ -18,7 +18,7 @@ import { buscarFicha, type FichaMP } from '../datos/mercado.ts'
 import { useDecisiones } from '../decisiones.ts'
 import { capitalizar, diasHasta, fechaCorta, formatoEntero, montoCorto, nombrePropio, TIPO_LICITACION } from '../formato.ts'
 import { CasoContext, type CasoCtx } from '../ui/contexto.ts'
-import { minvuVigente, useEmpresaMOP } from '../ui/empresa.ts'
+import { guardarDesdeRENAC, minvuVigente, useEmpresaMOP } from '../ui/empresa.ts'
 import { etiquetaInscripcionMINVU, topesCategoria } from '../ui/minvu.ts'
 import { escribirMemoria, leerMemoria, useMemoria } from '../ui/memoria.ts'
 import { abrirChat } from '../ui/chats.ts'
@@ -234,6 +234,7 @@ export function Expediente() {
       const avisos = Array.isArray(adm.avisos) ? adm.avisos.length : 0
       // En obras SERVIU/MINVU manda el Registro MINVU (DS 127); en el resto, el MOP (DS 75).
       const ds75 = res.elegibilidad_ds127 ?? res.elegibilidad_ds75
+      if (res.elegibilidad_ds127?.perfil_renac) guardarDesdeRENAC(res.elegibilidad_ds127.perfil_renac)
 
       actualizarCobertura(codigoCanonico, {
         ...(ds75
@@ -1310,7 +1311,7 @@ function NotaRegistroMINVU({ ds127 }: { ds127: ElegibilidadDS127 | null }) {
           <h3>{ds127 ? 'Elegibilidad MINVU (DS 127)' : 'Registro MINVU (DS 127)'}</h3>
           <p className="nota">
             {ds127
-              ? 'Obra SERVIU/MINVU: se exige el Registro Nacional de Contratistas MINVU, no el DS 75. Cruce contra la inscripción que declaraste.'
+              ? 'Obra SERVIU/MINVU: se exige el Registro Nacional de Contratistas MINVU, no el DS 75. Cruce contra tu inscripción MINVU (RENAC o declarada).'
               : 'Si el mandante es SERVIU o MINVU, lo que se exige es este registro, no el DS 75. Confirma en las bases el registro y la categoría pedidos.'}
           </p>
         </div>

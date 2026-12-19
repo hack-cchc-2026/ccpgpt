@@ -87,9 +87,36 @@ export interface DeclaracionMINVU {
   razon_social: string
   inscripciones: InscripcionMINVU[]
   certificado_n: string
-  /** Fecha de emisión del certificado (YYYY-MM-DD); vigencia de 60 días. */
+  /** Fecha de emisión del certificado, o de la consulta al RENAC (YYYY-MM-DD); vale 60 días. */
   emitido: string
   declaradoEn: string
+  /** 'renac' si se leyó en vivo de appregistrostecnicos.minvu.cl; si no, la declaró la empresa. */
+  fuente?: 'renac' | 'declarada'
+  rol?: string | null
+  region?: string | null
+}
+
+/** Respuesta de la consulta en vivo al RENAC (Registro Nacional de Contratistas MINVU). */
+export interface PerfilRENAC {
+  rut: string
+  nombre: string | null
+  estado: 'vigente' | 'no_vigente' | 'sin_inscripcion' | 'error'
+  rol?: string | null
+  region?: string | null
+  registros: { rol: string; region: string; registro: string; estado: string }[]
+  inscripciones: {
+    texto: string
+    registro: CodigoRegistroMINVU | null
+    categoria: CategoriaMINVU | null
+    resolucion: string | null
+    fecha: string | null
+    estado: string | null
+    vigente: boolean
+  }[]
+  declaracion: Omit<DeclaracionMINVU, 'declaradoEn'> | null
+  mensaje: string
+  desde_cache?: boolean
+  fuente: string
 }
 
 export const VIGENCIA_CERTIFICADO_DIAS = 60

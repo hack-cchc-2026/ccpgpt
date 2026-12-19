@@ -99,6 +99,7 @@ def normalizar_declaracion(declaracion: Any) -> dict | None:
         "emitido": emitido if isinstance(emitido, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", emitido) else None,
         "certificado_n": str(declaracion.get("certificado_n") or "") or None,
         "razon_social": str(declaracion.get("razon_social") or "") or None,
+        "fuente": "renac" if declaracion.get("fuente") == "renac" else "declarada",
     }
 
 
@@ -200,6 +201,11 @@ def evaluar_ds127(declaracion: Any, req: dict | None, monto_uf: float | None = N
 
     dias = dias_vigencia(decl["emitido"], hoy)
     if dias is not None and dias < 0:
+        if decl["fuente"] == "renac":
+            return _resultado(
+                "no_verificado", "Consulta RENAC antigua", pide_txt,
+                f"la consulta al RENAC tiene {VIGENCIA_CERTIFICADO_DIAS - dias} días: vuelve a consultarla en Mi empresa",
+            )
         return _resultado("no_habilitada", "Certificado MINVU vencido", pide_txt, f"el certificado venció hace {-dias} días")
 
     tenidas = {ins["registro"]: ins for ins in decl["inscripciones"]}

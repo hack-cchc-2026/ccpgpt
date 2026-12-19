@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
+import { api } from '../api.ts'
 import { formatoEntero } from '../formato.ts'
-import { guardarDeclaracionMINVU, guardarRutEmpresa, limpiarDeclaracionMINVU, minvuVigente } from '../ui/empresa.ts'
+import { guardarDeclaracionMINVU, guardarDesdeRENAC, guardarRutEmpresa, limpiarDeclaracionMINVU, minvuVigente } from '../ui/empresa.ts'
 import {
   CATEGORIAS_MINVU,
   ESPECIALIDADES_C3,
@@ -15,12 +16,14 @@ import {
   type CodigoRegistroMINVU,
   type DeclaracionMINVU,
   type InscripcionMINVU,
+  type PerfilRENAC,
 } from '../ui/minvu.ts'
+
 
 /**
  * Inscripción en el Registro Nacional de Contratistas MINVU (DS 127).
- * La empresa la declara desde su certificado y la plataforma calcula el tope
- * por obra del art. 15.
+ * Se lee en vivo del RENAC por RUT o la empresa la declara desde su certificado;
+ * la plataforma calcula el tope por obra del art. 15.
  */
 export function TarjetaMINVU({ rut, minvu }: { rut: string; minvu: DeclaracionMINVU | null }) {
   const [editando, setEditando] = useState(minvu === null)
@@ -30,6 +33,36 @@ export function TarjetaMINVU({ rut, minvu }: { rut: string; minvu: DeclaracionMI
   const [inscripciones, setInscripciones] = useState<InscripcionMINVU[]>(
     minvu?.inscripciones.length ? minvu.inscripciones : [{ registro: 'A1', categoria: '3ª', especialidades: [] }],
   )
+
+  const [consultando, setConsultando] = useState(false)
+  const [renac, setRenac] = useState<PerfilRENAC | null>(null)
+  const [errorRenac, setErrorRenac] = useState<string | null>(null)
+
+  async function consultarRENAC(forzar = false) {
+    if (!rut.trim() || consultando) return
+    setConsultando(true)
+    setErrorRenac(null)
+    try {
+      const res = await api.verificarRENAC(rut.trim(), forzar)
+      setRenac(res)
+      if (guardarDesdeRENAC(res) && res.declaracion) {
+        setRazonSocial(res.declaracion.razon_social)
+        setCertificado('')
+        setEmitido(res.declaracion.emitido)
+        setInscripciones(res.declaracion.inscripciones)
+        setEditando(false)
+      } else if (res.estado !== 'error' && minvu?.fuente === 'renac') {
+        // El RENAC no trae registros vigentes para este RUT: no se arrastra la inscripción de otra consulta.
+        limpiarDeclaracionMINVU()
+        setRazonSocial(res.nombre ?? '')
+        setEditando(true)
+      }
+    } catch (err) {
+      setErrorRenac((err as Error).message)
+    } finally {
+      setConsultando(false)
+    }
+  }
 
   const actualizar = (i: number, cambio: Partial<InscripcionMINVU>) =>
     setInscripciones((xs) => xs.map((x, j) => (j === i ? { ...x, ...cambio } : x)))
@@ -43,6 +76,7 @@ export function TarjetaMINVU({ rut, minvu }: { rut: string; minvu: DeclaracionMI
       emitido,
       inscripciones: inscripciones.map((x) => (x.registro === 'C3' ? x : { ...x, especialidades: [] })),
       declaradoEn: new Date().toISOString(),
+      fuente: 'declarada',
     })
     setEditando(false)
   }
@@ -50,6 +84,7 @@ export function TarjetaMINVU({ rut, minvu }: { rut: string; minvu: DeclaracionMI
   const dias = minvu ? diasVigenciaCertificado(minvu.emitido) : null
   const vigente = minvuVigente(minvu)
   const mostrarFormulario = editando || !minvu
+  const deRenac = minvu?.fuente === 'renac'
 
   return (
     <section className="tarjeta vidrio post-bloque">
@@ -57,35 +92,55 @@ export function TarjetaMINVU({ rut, minvu }: { rut: string; minvu: DeclaracionMI
         <div>
           <h2 className="tarjeta__t">Inscripción en Registro Nacional de Contratistas MINVU</h2>
           <p className="nota">
-            DS 127 de 1977: lo exigen SERVIU y MINVU para obras de vivienda, urbanización y especialidades. Declárala
-            desde tu certificado (vigencia de {VIGENCIA_CERTIFICADO_DIAS} días). Puedes revisar tu inscripción por RUT
-            en el RENAC:{' '}
+            DS 127 de 1977: lo exigen SERVIU y MINVU para obras de vivienda, urbanización y especialidades. Se lee
+            en vivo por RUT desde el RENAC,{' '}
             <a href={URL_REGISTRO_MINVU} target="_blank" rel="noreferrer" className="mono">
               appregistrostecnicos.minvu.cl
             </a>
-            .
+            , o la declaras desde tu certificado (vale {VIGENCIA_CERTIFICADO_DIAS} días).
           </p>
         </div>
         {minvu && !mostrarFormulario && (
           <span className={`veredicto veredicto--${vigente ? 'ok' : 'alta'}`}>
-            {vigente ? 'Declarada · vigente' : 'Certificado vencido'}
+            {deRenac
+              ? vigente
+                ? 'Vigente en RENAC'
+                : 'Consulta RENAC antigua'
+              : vigente
+                ? 'Declarada · vigente'
+                : 'Certificado vencido'}
           </span>
         )}
       </div>
 
+      <div className="post-form-rut" style={{ marginBottom: 14 }}>
+        <label className="post-campo">
+          <span className="nota">RUT de la constructora (con dígito verificador)</span>
+          <input
+            className="campo mono"
+            value={rut}
+            onChange={(e) => guardarRutEmpresa(e.target.value)}
+            placeholder="Ej.: 76.123.456-K"
+            aria-label="RUT de la empresa para el RENAC"
+          />
+        </label>
+        <button type="button" className="btn btn--primary" disabled={!rut.trim() || consultando} onClick={() => consultarRENAC(deRenac)}>
+          {consultando ? 'Consultando RENAC…' : deRenac ? 'Actualizar desde RENAC' : 'Consultar RENAC en vivo'}
+        </button>
+      </div>
+      {errorRenac && <p className="aviso aviso--caja">{errorRenac}</p>}
+      {renac && !renac.declaracion && (
+        <p className={`aviso${renac.estado === 'error' ? ' aviso--caja' : ''}`}>
+          {renac.nombre ? <b>{renac.nombre}: </b> : null}
+          {renac.mensaje}
+          {renac.estado !== 'error' && ' Si tienes un certificado más reciente, declara tu inscripción abajo.'}
+        </p>
+      )}
+
       {mostrarFormulario ? (
         <form onSubmit={onGuardar} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <p className="nota" style={{ margin: 0 }}>O decláralo a mano desde tu certificado:</p>
           <div className="post-form-rut">
-            <label className="post-campo">
-              <span className="nota">RUT de la constructora</span>
-              <input
-                className="campo mono"
-                value={rut}
-                onChange={(e) => guardarRutEmpresa(e.target.value)}
-                placeholder="Ej.: 76.123.456-K"
-                aria-label="RUT de la empresa"
-              />
-            </label>
             <label className="post-campo">
               <span className="nota">Razón social</span>
               <input className="campo" value={razonSocial} onChange={(e) => setRazonSocial(e.target.value)} placeholder="Constructora…" />
@@ -210,7 +265,9 @@ export function TarjetaMINVU({ rut, minvu }: { rut: string; minvu: DeclaracionMI
                 <span className="mono nota"> · {rut}</span>
               </div>
               <span className="nota">
-                Declarada por la empresa, no verificada en vivo
+                {deRenac
+                  ? `Leída en vivo del RENAC${minvu.rol ? ` · rol ${minvu.rol}` : ''}${minvu.region ? ` · región ${minvu.region}` : ''}`
+                  : 'Declarada por la empresa, no verificada en vivo'}
                 {minvu.certificado_n && ` · Cert. N° ${minvu.certificado_n}`}
               </span>
             </div>
@@ -227,14 +284,28 @@ export function TarjetaMINVU({ rut, minvu }: { rut: string; minvu: DeclaracionMI
                 <small>Según categoría (DS 127, art. 15)</small>
               </div>
               <div className="seg-kpi">
-                <span>Certificado</span>
-                <strong>{dias === null ? 'Sin fecha' : dias >= 0 ? `${dias} días` : 'Vencido'}</strong>
+                <span>{deRenac ? 'Consulta RENAC' : 'Certificado'}</span>
+                <strong>
+                  {dias === null
+                    ? 'Sin fecha'
+                    : deRenac
+                      ? VIGENCIA_CERTIFICADO_DIAS - dias === 0
+                        ? 'Hoy'
+                        : `Hace ${VIGENCIA_CERTIFICADO_DIAS - dias} días`
+                      : dias >= 0
+                        ? `${dias} días`
+                        : 'Vencido'}
+                </strong>
                 <small>
                   {dias === null
                     ? 'Indica la fecha de emisión'
-                    : dias >= 0
-                      ? `Vigencia restante de ${VIGENCIA_CERTIFICADO_DIAS} días`
-                      : `Venció hace ${-dias} días: pide uno nuevo`}
+                    : deRenac
+                      ? dias >= 0
+                        ? `Se usa hasta ${VIGENCIA_CERTIFICADO_DIAS} días; actualízala antes de postular`
+                        : 'Tiene más de 60 días: vuelve a consultar'
+                      : dias >= 0
+                        ? `Vigencia restante de ${VIGENCIA_CERTIFICADO_DIAS} días`
+                        : `Venció hace ${-dias} días: pide uno nuevo`}
                 </small>
               </div>
             </div>
@@ -253,7 +324,7 @@ export function TarjetaMINVU({ rut, minvu }: { rut: string; minvu: DeclaracionMI
                           capital mínimo {formatoEntero(topes.capital_uf)} UF
                         </p>
                       </div>
-                      <span className="estado estado--listo">Declarada</span>
+                      <span className="estado estado--listo">{deRenac ? 'Vigente (RENAC)' : 'Declarada'}</span>
                     </div>
                   </article>
                 )

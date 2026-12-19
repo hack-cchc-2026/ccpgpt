@@ -107,7 +107,8 @@ Cómo trabajar con este conector:
   categoría o estado de inscripción MOP: muéstralas todas e indica cada brecha normativa DS 75.
   Usa postulacion_preparar para armar el paquete de postulación (ficha + admisibilidad + DS 75).
   Las obras SERVIU/MINVU exigen el Registro Nacional de Contratistas MINVU (DS 127), no el DS 75:
-  si la empresa dice estar inscrita en el MINVU, pásale «minvu» con sus registros y categorías.
+  usa renac_verificar para leer en vivo sus registros y categorías; si no pasas «minvu», el cruce
+  de obras SERVIU/MINVU consulta el RENAC por el RUT.
 - Inteligencia competitiva de rivales: cuando el usuario nombre competidores interesados o pegue
   un Acta de Visita a Terreno, usa competidores_analizar para devolver su historial público de
   precios en Mercado Público/MOP, el piso esperado de la mínima oferta rival y la probabilidad de
@@ -566,6 +567,19 @@ PROPIAS = [
          "n_iteraciones": {"type": ["integer", "null"]}},
          "required": []},
      "annotations": {"readOnlyHint": True}},
+    {"name": "renac_verificar",
+     "description": (
+         "Consulta en vivo el RENAC, Registro Nacional de Contratistas del MINVU (DS 127), en "
+         "appregistrostecnicos.minvu.cl para un RUT chileno. Devuelve razón social, rol, región, "
+         "estado (vigente, no vigente, sin inscripción) y cada inscripción con registro (A1…C3), "
+         "categoría (1ª a 4ª), resolución y fecha; las vigentes vienen además como «declaracion», "
+         "lista para el parámetro «minvu» del cruce. Caché diaria en SQLite."),
+     "inputSchema": {**_OBJ, "properties": {
+         "rut": {"type": "string", "description": "RUT de la empresa con dígito verificador, ej. 76.123.456-K."},
+         "forzar_recarga": {"type": ["boolean", "null"],
+                            "description": "Si es true, omite la caché diaria y vuelve a consultar el RENAC."}},
+         "required": ["rut"]},
+     "annotations": {"readOnlyHint": True, "openWorldHint": True}},
     {"name": "mop_vigencia_verificar",
      "description": (
          "Consulta el Registro de Contratistas y Consultores del MOP "
@@ -722,6 +736,9 @@ def _ejecutar(sesion: Sesion, nombre: str, args: dict) -> tuple[str, bool]:
             return json.dumps(sesion.revisar_admisibilidad(args), ensure_ascii=False), False
         if nombre == "diagnostico_armar":
             return json.dumps(sesion.diagnostico_armar(args), ensure_ascii=False), False
+        if nombre == "renac_verificar":
+            return json.dumps(sesion.verificar_renac(args.get("rut", ""), bool(args.get("forzar_recarga", False))),
+                              ensure_ascii=False), False
         if nombre == "mop_vigencia_verificar":
             return json.dumps(sesion.verificar_vigencia_mop(args.get("rut", ""), bool(args.get("forzar_recarga", False))),
                               ensure_ascii=False), False

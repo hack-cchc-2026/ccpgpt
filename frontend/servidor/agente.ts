@@ -1013,6 +1013,11 @@ export function crearPuente(opciones: Opciones) {
       if (req.method === 'POST' && partes[1] === 'postulacion' && partes.length === 3) {
         const cuerpo = await leerCuerpo(req)
         const sub = partes[2]
+        if (sub === 'renac') {
+          const r = await correrRiesgo({ accion: 'renac_vigencia', ...cuerpo }, 120_000)
+          const conError = r && typeof r === 'object' && !Array.isArray(r) && 'error' in r
+          return json(res, conError ? 422 : 200, r)
+        }
         if (sub === 'vigencia') {
           const r = await correrRiesgo({ accion: 'mop_vigencia', ...cuerpo }, 120_000)
           const conError = r && typeof r === 'object' && !Array.isArray(r) && 'error' in r
