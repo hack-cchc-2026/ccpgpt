@@ -249,6 +249,7 @@ class Sesion:
         self.dir_descargas = Path(dir_descargas) if dir_descargas else _dir_descargas_por_defecto()
         self.db.execute("CREATE TABLE IF NOT EXISTS conector (clave TEXT PRIMARY KEY, valor TEXT)")
         self.db.execute("CREATE TABLE IF NOT EXISTS cliente_universo (clave TEXT PRIMARY KEY, valor TEXT)")
+        self.db.execute("CREATE TABLE IF NOT EXISTS cliente_patrones (clave TEXT PRIMARY KEY, valor TEXT)")
         # Caché del historial del análisis de cliente: una carpeta por licitación, fuera de las
         # descargas del usuario (son cientos o miles).
         self.dir_historial = Path(dir_historial or os.environ.get("CCPGPT_HISTORIAL")
@@ -468,10 +469,17 @@ class Sesion:
                     salida["etapa"] = "metricas"
                     salida["metricas"] = metricas_cliente(list(u["licitaciones"].values()), regs,
                                                           historial_completo=h["completo"])
-                cifras = ("Presenta las métricas tal como vienen: cada cifra con su n y, si la citas como "
-                          "patrón, uno o dos códigos de ejemplo; marca las que traen pocos_datos y respeta "
-                          "las notas (IVA, definición de relicitación, award omitido). Los juicios sobre el "
-                          "cliente (confiable, aplaza, etc.) aún no están conectados: describe cifras, no califiques.")
+                    from agente.reglas.patrones_cliente import metricas_id, senales
+                    salida["metricas_id"] = metricas_id(salida["metricas"])
+                    salida["senales"] = senales(salida["metricas"])
+                cifras = ("Con las métricas y las señales (lecturas sugeridas con umbrales fijos), redacta los "
+                          "patrones del cliente (máximo 8: si resuelve tarde, si deja desiertas, si relicita, la "
+                          "competencia, los reclamos por pago…) y regístralos con cliente_patrones_registrar "
+                          f"(ids = {r['identidad']['ids']}): cada patrón con su tema, la afirmación con cifras "
+                          "exactas (n incluido), las rutas de las cifras y 1–2 códigos de su evidencia; un juicio "
+                          "global (confiable, riesgoso…) solo en la síntesis y con al menos dos temas. Presenta "
+                          "al usuario SOLO lo que la herramienta acepte; si rechaza, corrige lo que indica. "
+                          "Respeta las notas (IVA, relicitación, award omitido, pago de todo el organismo).")
                 preliminar = ("Son métricas PRELIMINARES de una muestra: dilo al principio con la cobertura "
                               "(metricas.cobertura: n de N y por año) y no saques conclusiones definitivas hasta "
                               "que el historial esté completo; pueden cambiar. ")
@@ -518,6 +526,75 @@ class Sesion:
                 "Dile al usuario que no se encontró el organismo en Mercado Público y pídele el nombre "
                 "oficial (ej. «Municipalidad de …») o el código de una de sus licitaciones.")
         return _sin_pii(salida)
+
+    def _metricas_guardadas(self, ids: list[str], hoy: date | None = None) -> tuple[dict, set[str], dict]:
+        """Métricas desde lo ya guardado (universo + caché del historial), sin red ni descargas."""
+        from agente.reglas.metricas_cliente import metricas_cliente
+        from extractor import historial as h
+        hoy = hoy or date.today()
+        u = self._universo_guardado(ids)
+        if u is None:
+            raise ErrorConector("No hay universo guardado para esos ids: llama primero cliente_analizar.")
+        lic = u["licitaciones"]
+        regs = [x for x in (h.registro_al_dia(self.dir_historial, c, hoy) for c in lic) if x and not x.get("error")]
+        anios = {c: (x.get("fecha_publicacion") or "")[:4] or "sin fecha" for c, x in lic.items()}
+        av = h.avance_historial(list(lic), self.dir_historial, hoy, anios)
+        if not regs or not (av["completo"] or av["muestra_preliminar"]):
+            raise ErrorConector(f"Aún no hay métricas: el historial va en {av['listas']} de {av['total']} y la "
+                                f"muestra pide {av['muestra']['minimo']} con al menos {av['muestra']['por_anio_minimo']} "
+                                "por año. Informa el avance y vuelve a llamar cliente_analizar más tarde.")
+        return metricas_cliente(list(lic.values()), regs, hoy, historial_completo=av["completo"]), set(lic), av
+
+    def cliente_patrones_registrar(self, args: dict) -> dict:
+        """Etapa 6: verifica y guarda los patrones que redactó la IA. Solo pasa lo que tiene respaldo."""
+        from agente.reglas.patrones_cliente import metricas_id, verificar_patrones
+        ids = args.get("ids")
+        if not isinstance(ids, list) or not ids or not all(isinstance(x, (str, int)) for x in ids):
+            raise ErrorConector("«ids» debe ser la lista de ids del organismo que devolvió cliente_analizar "
+                                "(identidad.ids).")
+        ids = sorted(str(x) for x in ids)
+        patrones = args.get("patrones")
+        if not isinstance(patrones, list) or not all(isinstance(p, dict) for p in patrones):
+            raise ErrorConector("«patrones» debe ser una lista de objetos {tema, afirmacion, cifras, codigos}.")
+        sintesis = args.get("sintesis")
+        if sintesis is not None and not isinstance(sintesis, str):
+            raise ErrorConector("«sintesis» debe ser texto.")
+        m, codigos, av = self._metricas_guardadas(ids)
+        mid = metricas_id(m)
+        v = verificar_patrones(m, codigos, patrones, sintesis)
+        aviso = None
+        if args.get("metricas_id") and args["metricas_id"] != mid:
+            aviso = ("Las métricas cambiaron desde que las leíste (el historial siguió bajando): se verificó "
+                     "contra las actuales.")
+        if not v["aceptado"]:
+            raise ErrorConector("No se registraron los patrones. Corrige y vuelve a llamar:\n- "
+                                + "\n- ".join(v["problemas"]) + (f"\n{aviso}" if aviso else ""))
+        informe = {"ids": ids, "metricas_id": mid, "preliminar": v["preliminar"],
+                   "cobertura": {k: m["cobertura"][k] for k in ("con_historial", "universo", "pct", "por_anio")},
+                   "patrones": v["patrones"], "sintesis": v["sintesis"], "fecha": date.today().isoformat()}
+        self.db.execute("INSERT OR REPLACE INTO cliente_patrones (clave, valor) VALUES (?, ?)",
+                        (",".join(ids), json.dumps(informe, ensure_ascii=False)))
+        self.db.commit()
+        salida = {"estado": "registrado", "informe": informe,
+                  "siguiente_paso": (
+                      ("Presenta al usuario estos patrones como PRELIMINARES (cobertura n de N, por año): pueden "
+                       "cambiar cuando termine el historial. " if v["preliminar"] else
+                       "Presenta al usuario estos patrones. ")
+                      + "Usa las afirmaciones tal como quedaron registradas, con sus cifras y códigos; no "
+                        "agregues cifras ni juicios que no estén aquí.")}
+        if aviso:
+            salida["aviso"] = aviso
+        return _sin_pii(salida)
+
+    def cliente_patrones_ver(self, args: dict) -> dict:
+        ids = args.get("ids")
+        if not isinstance(ids, list) or not ids:
+            raise ErrorConector("«ids» debe ser la lista de ids del organismo (identidad.ids).")
+        fila = self.db.execute("SELECT valor FROM cliente_patrones WHERE clave = ?",
+                               (",".join(sorted(str(x) for x in ids)),)).fetchone()
+        if not fila:
+            return {"estado": "sin_patrones", "siguiente_paso": "No hay patrones registrados para ese organismo."}
+        return {"estado": "ok", "informe": json.loads(fila[0])}
 
     # Universo del cliente: se guarda entre llamadas porque un organismo grande (MOP: ~600 páginas)
     # no cabe en una sola llamada de herramienta.

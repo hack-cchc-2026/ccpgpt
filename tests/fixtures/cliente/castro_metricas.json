@@ -1,0 +1,965 @@
+{
+"nota": "Métricas reales de la I Municipalidad de Castro (comprador 100127), historial completo 231/231, 19-12-2026. Datos públicos de Mercado Público.",
+"metricas": {
+"cobertura": {
+"universo": 231,
+"con_historial": 231,
+"pct": 100.0,
+"completa": true,
+"preliminar": false,
+"por_anio": {
+"2021": {
+"con_historial": 2,
+"universo": 2
+},
+"2022": {
+"con_historial": 63,
+"universo": 63
+},
+"2023": {
+"con_historial": 42,
+"universo": 42
+},
+"2024": {
+"con_historial": 51,
+"universo": 51
+},
+"2025": {
+"con_historial": 34,
+"universo": 34
+},
+"2026": {
+"con_historial": 39,
+"universo": 39
+}
+},
+"consultas_omitidas": {
+"ocds_award": 97
+}
+},
+"plazos": {
+"atraso_resolucion_dias": {
+"n": 222,
+"mediana": 0,
+"p25": -3,
+"p75": 7,
+"min": -69,
+"max": 445,
+"pocos_datos": false,
+"mayores": [
+{
+"codigo": "966131-15-LQ25",
+"valor": 445
+},
+{
+"codigo": "966131-11-LP26",
+"valor": 70
+},
+{
+"codigo": "966131-35-LP25",
+"valor": 65
+},
+{
+"codigo": "966131-67-LP23",
+"valor": 49
+},
+{
+"codigo": "966131-110-LQ24",
+"valor": 45
+}
+]
+},
+"resueltas_despues_de_lo_programado": {
+"n": 222,
+"casos": 85,
+"pct": 38.3,
+"pocos_datos": false,
+"ejemplos": [
+"966131-15-LQ25",
+"966131-11-LP26",
+"966131-35-LP25",
+"966131-67-LP23",
+"966131-110-LQ24"
+]
+},
+"resueltas_mas_de_30_dias_tarde": {
+"n": 222,
+"casos": 13,
+"pct": 5.9,
+"pocos_datos": false,
+"ejemplos": [
+"966131-15-LQ25",
+"966131-11-LP26",
+"966131-35-LP25",
+"966131-67-LP23",
+"966131-110-LQ24"
+]
+},
+"cierre_a_resolucion_dias": {
+"n": 222,
+"mediana": 16,
+"p25": 10,
+"p75": 23,
+"min": 0,
+"max": 483,
+"pocos_datos": false,
+"mayores": [
+{
+"codigo": "966131-15-LQ25",
+"valor": 483
+},
+{
+"codigo": "966131-11-LP26",
+"valor": 94
+},
+{
+"codigo": "966131-35-LP25",
+"valor": 76
+},
+{
+"codigo": "966131-40-LP26",
+"valor": 64
+},
+{
+"codigo": "966131-74-LE25",
+"valor": 61
+}
+]
+},
+"cierres_prorrogados": {
+"n": 231,
+"casos": 53,
+"pct": 22.9,
+"pocos_datos": false,
+"ejemplos": [
+"966131-82-LE22",
+"966131-67-LP23",
+"966131-71-LE23",
+"966131-65-LE23",
+"966131-68-LE23"
+]
+},
+"prorroga_cierre_dias": {
+"n": 53,
+"mediana": 4,
+"p25": 3,
+"p75": 11,
+"min": 1,
+"max": 44,
+"pocos_datos": false,
+"mayores": [
+{
+"codigo": "966131-82-LE22",
+"valor": 44
+},
+{
+"codigo": "966131-67-LP23",
+"valor": 30
+},
+{
+"codigo": "966131-71-LE23",
+"valor": 28
+},
+{
+"codigo": "966131-65-LE23",
+"valor": 23
+},
+{
+"codigo": "966131-68-LE23",
+"valor": 21
+}
+]
+},
+"publicacion_a_cierre_dias": {
+"n": 231,
+"mediana": 15,
+"p25": 12,
+"p75": 22,
+"min": 6,
+"max": 65,
+"pocos_datos": false,
+"mayores": [
+{
+"codigo": "966131-82-LE22",
+"valor": 65
+},
+{
+"codigo": "966131-32-LP25",
+"valor": 61
+},
+{
+"codigo": "966131-67-LP23",
+"valor": 51
+},
+{
+"codigo": "966131-108-LE23",
+"valor": 50
+},
+{
+"codigo": "966131-86-LR24",
+"valor": 42
+}
+]
+},
+"abiertas_con_resolucion_vencida": {
+"n": 4,
+"dias_vencidas": {
+"n": 4,
+"mediana": 520,
+"p25": 2,
+"p75": 1127,
+"min": 1,
+"max": 1394,
+"pocos_datos": true,
+"mayores": [
+{
+"codigo": "966131-6-LE23",
+"valor": 1394
+},
+{
+"codigo": "966131-100-LP23",
+"valor": 1038
+},
+{
+"codigo": "2730-157-LE26",
+"valor": 3
+},
+{
+"codigo": "966131-83-LE26",
+"valor": 1
+}
+]
+}
+},
+"definicion": "atraso = resolución real (award o ficha ya resuelta) − adjudicación programada (OCDS al publicar), en días; negativo = antes de lo programado. Tolerancia 1 día."
+},
+"resultados": {
+"finales_con_historial": {
+"adjudicada": {
+"n": 222,
+"casos": 125,
+"pct": 56.3,
+"pocos_datos": false,
+"ejemplos": [
+"966131-8-LQ25",
+"966131-49-LP22",
+"966131-101-LE24",
+"966131-84-LE22",
+"966131-10-LE22"
+]
+},
+"desierta": {
+"n": 222,
+"casos": 80,
+"pct": 36.0,
+"pocos_datos": false,
+"ejemplos": [
+"966131-102-LQ24",
+"966131-72-LE25",
+"966131-3-LE22",
+"966131-85-LE22",
+"966131-73-LP26"
+]
+},
+"revocada": {
+"n": 222,
+"casos": 17,
+"pct": 7.7,
+"pocos_datos": false,
+"ejemplos": [
+"966131-69-LE22",
+"966131-20-LP22",
+"966131-112-LP23",
+"966131-89-LP24",
+"966131-44-LP23"
+]
+}
+},
+"n_finales": 222,
+"universo_por_estado": {
+"adjudicada": 125,
+"desierta": 80,
+"cancelada": 17,
+"cerrada": 8,
+"publicada": 1
+},
+"n_universo": 231
+},
+"relicitaciones": {
+"objetos_relicitados": 44,
+"licitaciones_involucradas": 104,
+"pct_del_universo": 45.0,
+"mas_repetidos": [
+{
+"por": "nombre",
+"veces": 4,
+"nombre": "Mejoramiento Área Verde Ex Feria Lillo",
+"secuencia": [
+{
+"codigo": "966131-106-LE22",
+"fecha": "2022-10-26",
+"estado": "Sin ofertas recibidas"
+},
+{
+"codigo": "966131-123-LE22",
+"fecha": "2022-11-30",
+"estado": "Sin ofertas recibidas"
+},
+{
+"codigo": "966131-5-LE23",
+"fecha": "2023-01-23",
+"estado": "Sin ofertas recibidas"
+},
+{
+"codigo": "966131-29-LE23",
+"fecha": "2023-03-21",
+"estado": "Adjudicada a uno o varios proveedores"
+}
+]
+},
+{
+"por": "nombre",
+"veces": 4,
+"nombre": "Construcción Nichos Cementerio Municipal de Castro",
+"secuencia": [
+{
+"codigo": "966131-81-LE22",
+"fecha": "2022-09-13",
+"estado": "Adjudicada a uno o varios proveedores"
+},
+{
+"codigo": "966131-61-LE23",
+"fecha": "2023-07-25",
+"estado": "Sin ofertas recibidas"
+},
+{
+"codigo": "966131-69-LE23",
+"fecha": "2023-08-25",
+"estado": "Adjudicada a uno o varios proveedores"
+},
+{
+"codigo": "966131-33-LE24",
+"fecha": "2024-03-13",
+"estado": "Adjudicada a uno o varios proveedores"
+}
+]
+},
+{
+"por": "nombre",
+"veces": 4,
+"nombre": "EJECUCION PROGRAMA DE HABITABILIDAD",
+"secuencia": [
+{
+"codigo": "966131-84-LE22",
+"fecha": "2022-09-23",
+"estado": "Adjudicada a uno o varios proveedores"
+},
+{
+"codigo": "966131-11-LE23",
+"fecha": "2023-01-27",
+"estado": "Sin ofertas recibidas"
+},
+{
+"codigo": "966131-20-LE23",
+"fecha": "2023-02-15",
+"estado": "Adjudicada a uno o varios proveedores"
+},
+{
+"codigo": "966131-66-LE23",
+"fecha": "2023-08-21",
+"estado": "Adjudicada a uno o varios proveedores"
+}
+]
+},
+{
+"por": "nombre",
+"veces": 3,
+"nombre": "CONSTRUCCIÓN GARITAS URBANAS Y RURALES COMUNA DE CASTRO",
+"secuencia": [
+{
+"codigo": "966131-110-LE22",
+"fecha": "2022-11-15",
+"estado": "Adjudicada a uno o varios proveedores"
+},
+{
+"codigo": "966131-32-LE26",
+"fecha": "2026-05-19",
+"estado": "Sin ofertas recibidas"
+},
+{
+"codigo": "966131-44-CO26",
+"fecha": "2026-07-03",
+"estado": "Sin ofertas recibidas"
+}
+]
+},
+{
+"por": "nombre",
+"veces": 3,
+"nombre": "convenio de suministro de elementos verticales en la comuna de Castro",
+"secuencia": [
+{
+"codigo": "966131-78-LE22",
+"fecha": "2022-09-02",
+"estado": "Sin ofertas recibidas"
+},
+{
+"codigo": "966131-85-LE22",
+"fecha": "2022-10-05",
+"estado": "Sin ofertas recibidas"
+},
+{
+"codigo": "966131-105-LE22",
+"fecha": "2022-10-28",
+"estado": "Sin ofertas recibidas"
+}
+]
+}
+],
+"definicion": "mismo nombre sin «segundo llamado», «relicitación» ni números de llamado (3 palabras o más), o mismo código BIP. Puede juntar obras distintas de nombre genérico: revisa la secuencia antes de afirmarlo."
+},
+"montos": {
+"adjudicado_sobre_estimado": {
+"n": 63,
+"mediana": 0.84,
+"p25": 0.82,
+"p75": 0.84,
+"min": 0.01,
+"max": 1.59,
+"pocos_datos": false,
+"mayores": [
+{
+"codigo": "966131-127-L122",
+"valor": 1.59
+},
+{
+"codigo": "966131-117-L122",
+"valor": 1.5
+},
+{
+"codigo": "966131-75-LE22",
+"valor": 1.07
+},
+{
+"codigo": "966131-26-L122",
+"valor": 0.99
+},
+{
+"codigo": "966131-20-LE23",
+"valor": 0.99
+}
+]
+},
+"adjudicadas_sobre_el_estimado": {
+"n": 63,
+"casos": 3,
+"pct": 4.8,
+"pocos_datos": false,
+"ejemplos": [
+"966131-127-L122",
+"966131-75-LE22",
+"966131-117-L122"
+]
+},
+"adjudicado_igual_al_estimado_sin_iva": {
+"n": 63,
+"casos": 29,
+"pct": 46.0,
+"pocos_datos": false,
+"ejemplos": [
+"966131-8-LQ25",
+"966131-49-LP22",
+"966131-10-LE22",
+"966131-113-LE22",
+"966131-81-LE22"
+]
+},
+"nota_iva": "El estimado de la ficha suele incluir IVA y el monto del award de OCDS a menudo no: una razón ≈ 0,84 (1/1,19) es el mismo monto sin IVA, no una rebaja. No concluyas ahorros ni sobrecostos sin mirar «adjudicado_igual_al_estimado_sin_iva».",
+"monto_estimado_clp": {
+"n": 134,
+"mediana": 45000000,
+"p25": 20000000,
+"p75": 120000000,
+"min": 2000000,
+"max": 1640279000,
+"pocos_datos": false,
+"mayores": [
+{
+"codigo": "966131-60-LR24",
+"valor": 1640279000
+},
+{
+"codigo": "966131-34-LR22",
+"valor": 900000000
+},
+{
+"codigo": "966131-69-LR26",
+"valor": 584136000
+},
+{
+"codigo": "966131-92-LR26",
+"valor": 584136000
+},
+{
+"codigo": "966131-64-LP26",
+"valor": 336417000
+}
+]
+},
+"monto_adjudicado_clp": {
+"n": 117,
+"mediana": 32762340,
+"p25": 15960000,
+"p75": 67226891,
+"min": 357000,
+"max": 780772000,
+"pocos_datos": false,
+"mayores": [
+{
+"codigo": "966131-34-LR22",
+"valor": 780772000
+},
+{
+"codigo": "966131-64-LP26",
+"valor": 282703361
+},
+{
+"codigo": "966131-11-LP26",
+"valor": 269619125
+},
+{
+"codigo": "966131-110-LQ24",
+"valor": 213743750
+},
+{
+"codigo": "966131-8-LQ25",
+"valor": 171105088
+}
+]
+},
+"total_adjudicado_clp": 6737723292,
+"sin_monto_publicado": {
+"n": 231,
+"casos": 97,
+"pct": 42.0,
+"pocos_datos": false,
+"ejemplos": [
+"966131-72-LE25",
+"966131-101-LE24",
+"966131-84-LE22",
+"966131-85-LE22",
+"966131-117-LE23"
+]
+},
+"adjudicadas_sin_monto_adjudicado": {
+"n": 125,
+"casos": 8,
+"pct": 6.4,
+"pocos_datos": false,
+"ejemplos": [
+"966131-58-LQ25",
+"966131-44-LE25",
+"966131-52-LQ25",
+"966131-56-LE25",
+"966131-45-LP25"
+]
+},
+"sin_adjudicacion_award_omitido": 97
+},
+"competencia": {
+"oferentes": {
+"n": 203,
+"mediana": 1,
+"p25": 0,
+"p75": 2,
+"min": 0,
+"max": 11,
+"pocos_datos": false,
+"mayores": [
+{
+"codigo": "966131-37-LE25",
+"valor": 11
+},
+{
+"codigo": "966131-80-LE25",
+"valor": 8
+},
+{
+"codigo": "966131-7-LQ24",
+"valor": 8
+},
+{
+"codigo": "966131-87-LP26",
+"valor": 7
+},
+{
+"codigo": "2730-157-LE26",
+"valor": 7
+}
+]
+},
+"con_un_oferente": {
+"n": 203,
+"casos": 31,
+"pct": 15.3,
+"pocos_datos": false,
+"ejemplos": [
+"966131-8-LQ25",
+"966131-84-LE22",
+"966131-71-LE26",
+"966131-104-LP24",
+"966131-52-LP22"
+]
+},
+"sin_oferentes": {
+"n": 203,
+"casos": 80,
+"pct": 39.4,
+"pocos_datos": false,
+"ejemplos": [
+"966131-102-LQ24",
+"966131-72-LE25",
+"966131-3-LE22",
+"966131-85-LE22",
+"966131-73-LP26"
+]
+},
+"ceros_por_estado_sin_ofertas": 80,
+"fuera_por_award_omitido": [
+"966131-69-LE22",
+"966131-20-LP22",
+"966131-112-LP23",
+"966131-89-LP24",
+"966131-44-LP23"
+],
+"n_fuera_por_award_omitido": 17
+},
+"pago": {
+"reclamos_pago_12m": 17,
+"compras_12m": 241,
+"reclamos_por_100_compras": 7.05,
+"al": "2026-12-19",
+"nota": "Lo informa Mercado Público para todo el organismo (todas sus compras, no solo obras)."
+},
+"condiciones": {
+"peso_precio_pct": {
+"n": 261,
+"mediana": 50,
+"p25": 40,
+"p75": 60,
+"min": 5,
+"max": 80,
+"pocos_datos": false,
+"mayores": [
+{
+"codigo": "966131-72-LE25",
+"valor": 80
+},
+{
+"codigo": "966131-73-LP26",
+"valor": 80
+},
+{
+"codigo": "966131-87-LP26",
+"valor": 80
+},
+{
+"codigo": "966131-71-LE26",
+"valor": 80
+},
+{
+"codigo": "966131-61-LE26",
+"valor": 80
+}
+]
+},
+"criterios_frecuentes": {
+"plazo de ejecucion": 162,
+"experiencia": 140,
+"oferta economica": 137,
+"precio": 91,
+"cumplimiento de requisitos formales": 60,
+"plazo de entrega": 40,
+"programa de integridad del proveedor": 36,
+"capacidad economica": 30
+},
+"con_criterios": 231,
+"garantias_frecuentes": {
+"Garantía fiel de Cumplimiento de Contrato": 175,
+"Garantías de Seriedad de Ofertas": 127,
+"Otras Garantías": 126
+}
+},
+"por_anio": {
+"2021": {
+"licitaciones": 2,
+"con_historial": 2,
+"atraso_mediano_dias": 0,
+"n_atraso": 2
+},
+"2022": {
+"licitaciones": 63,
+"con_historial": 63,
+"atraso_mediano_dias": 0,
+"n_atraso": 63
+},
+"2023": {
+"licitaciones": 42,
+"con_historial": 42,
+"atraso_mediano_dias": 2,
+"n_atraso": 40
+},
+"2024": {
+"licitaciones": 51,
+"con_historial": 51,
+"atraso_mediano_dias": 0,
+"n_atraso": 51
+},
+"2025": {
+"licitaciones": 34,
+"con_historial": 34,
+"atraso_mediano_dias": 0,
+"n_atraso": 34
+},
+"2026": {
+"licitaciones": 39,
+"con_historial": 39,
+"atraso_mediano_dias": -1,
+"n_atraso": 32
+}
+}
+},
+"codigos": [
+"2730-157-LE26",
+"2730-161-LE26",
+"2730-62-L126",
+"2730-70-L126",
+"2730-97-LE24",
+"966131-1-LE23",
+"966131-1-LP24",
+"966131-10-LE22",
+"966131-10-LE26",
+"966131-100-LP23",
+"966131-100-LQ22",
+"966131-101-LE24",
+"966131-101-LP23",
+"966131-101-LQ22",
+"966131-102-LE22",
+"966131-102-LQ24",
+"966131-103-LE22",
+"966131-103-LQ24",
+"966131-104-LP24",
+"966131-104-LQ23",
+"966131-105-LE22",
+"966131-105-LP24",
+"966131-105-LQ23",
+"966131-106-LE22",
+"966131-106-LP24",
+"966131-107-L122",
+"966131-107-LE21",
+"966131-107-LE24",
+"966131-108-LE21",
+"966131-108-LE23",
+"966131-109-LE23",
+"966131-11-LE23",
+"966131-11-LP26",
+"966131-110-LE22",
+"966131-110-LQ24",
+"966131-111-LQ22",
+"966131-112-LE22",
+"966131-112-LE24",
+"966131-112-LP23",
+"966131-113-H224",
+"966131-113-LE22",
+"966131-115-H224",
+"966131-116-LQ22",
+"966131-117-L122",
+"966131-117-LE23",
+"966131-12-LP26",
+"966131-120-LE22",
+"966131-121-LE22",
+"966131-122-LQ22",
+"966131-123-LE22",
+"966131-126-LE22",
+"966131-127-L122",
+"966131-13-LP22",
+"966131-13-LP24",
+"966131-130-LP22",
+"966131-133-LE22",
+"966131-14-LE23",
+"966131-14-LQ25",
+"966131-15-LE26",
+"966131-15-LP24",
+"966131-15-LQ25",
+"966131-16-LE22",
+"966131-16-LE26",
+"966131-16-LP25",
+"966131-17-LE24",
+"966131-17-LE26",
+"966131-17-LP25",
+"966131-18-LE22",
+"966131-18-LE25",
+"966131-18-LP24",
+"966131-19-LE24",
+"966131-20-L125",
+"966131-20-LE23",
+"966131-20-LP22",
+"966131-21-LE23",
+"966131-21-LQ22",
+"966131-21-LQ25",
+"966131-22-LP22",
+"966131-24-LE22",
+"966131-24-LQ24",
+"966131-24-LQ25",
+"966131-26-L122",
+"966131-26-LE24",
+"966131-27-LE22",
+"966131-29-LE22",
+"966131-29-LE23",
+"966131-3-LE22",
+"966131-30-LE22",
+"966131-30-LE24",
+"966131-31-LE24",
+"966131-31-LE25",
+"966131-31-LE26",
+"966131-32-LE26",
+"966131-32-LP23",
+"966131-32-LP25",
+"966131-33-L122",
+"966131-33-LE23",
+"966131-33-LE24",
+"966131-33-LP25",
+"966131-34-LE24",
+"966131-34-LE26",
+"966131-34-LR22",
+"966131-35-LE23",
+"966131-35-LP25",
+"966131-36-LQ25",
+"966131-37-LE25",
+"966131-37-LE26",
+"966131-38-L122",
+"966131-4-LE22",
+"966131-40-LE23",
+"966131-40-LE24",
+"966131-40-LP26",
+"966131-41-L122",
+"966131-41-LE24",
+"966131-42-LE23",
+"966131-42-LE26",
+"966131-42-LP22",
+"966131-43-LE25",
+"966131-44-CO26",
+"966131-44-LE25",
+"966131-44-LP23",
+"966131-44-LQ24",
+"966131-45-LP25",
+"966131-47-LE23",
+"966131-47-LE26",
+"966131-47-LP22",
+"966131-48-LE24",
+"966131-48-LP22",
+"966131-49-LE24",
+"966131-49-LP22",
+"966131-5-B222",
+"966131-5-LE23",
+"966131-50-E222",
+"966131-50-LE23",
+"966131-50-LE25",
+"966131-51-LE26",
+"966131-51-LQ25",
+"966131-52-LE26",
+"966131-52-LP22",
+"966131-52-LP23",
+"966131-52-LQ25",
+"966131-54-LE24",
+"966131-55-LP23",
+"966131-55-LR24",
+"966131-56-LE25",
+"966131-56-LP23",
+"966131-57-LE24",
+"966131-57-LE26",
+"966131-58-LP24",
+"966131-58-LQ25",
+"966131-59-LE23",
+"966131-59-LQ25",
+"966131-6-LE22",
+"966131-6-LE23",
+"966131-6-LQ24",
+"966131-60-LE25",
+"966131-60-LR24",
+"966131-61-LE23",
+"966131-61-LE26",
+"966131-63-LP22",
+"966131-64-LP26",
+"966131-65-LE23",
+"966131-65-LE24",
+"966131-65-LE25",
+"966131-66-LE23",
+"966131-67-LE26",
+"966131-67-LP23",
+"966131-68-LE23",
+"966131-68-LE24",
+"966131-68-LP26",
+"966131-69-LE22",
+"966131-69-LE23",
+"966131-69-LR26",
+"966131-7-LE22",
+"966131-7-LP23",
+"966131-7-LQ24",
+"966131-70-LE22",
+"966131-70-LP26",
+"966131-71-LE23",
+"966131-71-LE26",
+"966131-71-LP25",
+"966131-72-LE23",
+"966131-72-LE25",
+"966131-73-LE25",
+"966131-73-LP26",
+"966131-73-LR24",
+"966131-74-LE22",
+"966131-74-LE25",
+"966131-74-LE26",
+"966131-75-LE22",
+"966131-75-LE26",
+"966131-75-LP25",
+"966131-76-LE23",
+"966131-76-LP24",
+"966131-77-L124",
+"966131-77-LE23",
+"966131-77-LE26",
+"966131-78-LE22",
+"966131-8-LQ25",
+"966131-80-LE24",
+"966131-80-LE25",
+"966131-81-LE22",
+"966131-82-LE22",
+"966131-82-LP23",
+"966131-82-LQ24",
+"966131-83-LE25",
+"966131-83-LE26",
+"966131-84-LE22",
+"966131-85-LE22",
+"966131-85-LE23",
+"966131-85-LP26",
+"966131-86-LP26",
+"966131-86-LR24",
+"966131-87-LP26",
+"966131-88-LP24",
+"966131-88-LP26",
+"966131-89-LP24",
+"966131-9-LE26",
+"966131-9-LQ25",
+"966131-90-LQ22",
+"966131-91-LE24",
+"966131-91-LQ22",
+"966131-92-LE22",
+"966131-92-LP24",
+"966131-92-LR26",
+"966131-93-L124",
+"966131-93-LP23",
+"966131-94-LQ24",
+"966131-95-LQ24",
+"966131-98-LE22",
+"966131-99-LP22"
+]
+}

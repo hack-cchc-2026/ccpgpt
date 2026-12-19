@@ -293,7 +293,10 @@ def metricas_cliente(universo: list[dict], registros: list[dict], hoy: date | No
     """Todas las métricas. `registros`: los historial.json sin error (pueden ser parciales).
     historial_completo: lo que dice el avance del historial; si falta, preliminar = cobertura < 100%."""
     hoy = hoy or date.today()
-    regs = [r for r in registros if r and not r.get("error")]
+    # Orden fijo: con empates, «mayores» y «ejemplos» dependían del orden de llegada y las mismas
+    # cifras daban códigos de ejemplo (y un metricas_id) distintos entre llamadas.
+    regs = sorted((r for r in registros if r and not r.get("error")), key=lambda r: r["codigo"])
+    universo = sorted(universo, key=lambda x: x["codigo"])
     return {
         "cobertura": cobertura(regs, universo, historial_completo),
         "plazos": plazos(regs, hoy),

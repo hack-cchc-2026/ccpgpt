@@ -13,7 +13,7 @@ comprador** (mandante): una municipalidad, un SERVIU, el MOP, un gobierno region
 | 3. Universo | Licitaciones de obras del organismo en los últimos 5 años (Mercado Público por ventanas de fechas + proyectos BIP del organismo), unidas sin duplicados. | **Implementada** |
 | 4. Historial | Foto de cada licitación (ficha + OCDS), todas, con caché en `fotos/`; historia BIP del proyecto vinculado. | **Implementada** (sin historia BIP) |
 | 5. Métricas | Python: plazos (adjudicación programada vs real, días cierre→adjudicación, relicitaciones), resultado, montos, competencia, pago. Cada cifra con su n y sus códigos. | **Implementada** |
-| 6. Patrones | El LLM describe patrones solo con esas cifras, citando código y n. | Pendiente |
+| 6. Patrones | El LLM describe patrones solo con esas cifras, citando código y n; `cliente_patrones_registrar` los verifica. | **Implementada** |
 
 ## Etapa 2: identificar
 
@@ -273,3 +273,60 @@ Castro con el historial completo (231 de 231, no preliminar): atraso mediano 0 d
 445, n 222), 38,3% resueltas después de lo programado, 5,9% más de 30 días tarde, 4 abiertas con la
 resolución vencida; 125 adjudicadas, 80 desiertas, 17 revocadas; oferentes mediana 1 (n 203), 15,3%
 con uno solo y 39,4% sin oferentes; 44 objetos relicitados (45% del universo).
+
+## Etapa 6: patrones del cliente
+
+Quien redacta es el LLM que usa el servidor MCP; Python no escribe el informe, pero tampoco deja
+pasar lo que no tiene respaldo. Es el mismo modelo que `hallazgo_registrar` con las citas.
+
+```
+cliente_analizar ──► metricas + metricas_id + senales
+        │
+        └─ el LLM redacta ≤ 8 patrones {tema, afirmacion, cifras: [rutas], codigos} + sintesis
+                 │
+                 ▼
+cliente_patrones_registrar ──► rechazado: lista de problemas → el LLM corrige y vuelve a llamar
+                           └─► registrado: informe guardado (cliente_patrones_ver) → se presenta tal cual
+```
+
+**Señales** (`agente/reglas/patrones_cliente.py`, `senales`): lecturas sugeridas con umbrales
+fijos (`UMBRALES`), por ejemplo resolver tarde en ≥ 50% («suele»), ≥ 25% («con frecuencia»),
+desiertas ≥ 30%, relicitadas ≥ 25% del universo, ≥ 5 reclamos por pago cada 100 compras. Cada
+una trae el texto con sus cifras exactas, las rutas, códigos de su evidencia, el nivel y la
+fuerza: «fuerte» con n ≥ 30 y métricas no preliminares, «moderada» con n ≥ 10, «débil» con menos.
+Los umbrales son criterios de lectura, no normas: por eso la señal muestra la cifra. Toda señal
+pasa su propio verificador (test).
+
+**Verificación** (`verificar_patrones`), punto por punto:
+
+- las rutas citadas deben existir en las métricas;
+- los números de la afirmación deben estar en esas cifras o en la cobertura (`numeros.huerfanos`,
+  §8). Constantes como «30 días» o «12 meses» valen solo para la cifra cuya definición las trae;
+- los códigos deben ser del universo y aparecer en la evidencia de las cifras citadas;
+- una cifra con `pocos_datos` obliga a decirlo («con pocos casos»…);
+- los juicios globales («confiable», «riesgoso», «buen pagador»…) van solo en la síntesis y con
+  patrones de al menos dos temas distintos;
+- con métricas preliminares, la síntesis (o cada patrón) debe decir «preliminar»;
+- como máximo 8 patrones y 900 caracteres de síntesis.
+
+`cliente_patrones_registrar` recalcula las métricas desde lo guardado (universo + caché del
+historial), sin red ni descargas, y no registra nada antes de la muestra preliminar. Si el
+`metricas_id` que trae el LLM ya no coincide (el historial siguió bajando), verifica contra las
+actuales y lo avisa. El informe aceptado queda en la tabla `cliente_patrones` de la base del
+conector.
+
+**Probado en vivo** con Castro por el servidor MCP (identificación real en Mercado Público;
+universo e historial de la caché). Los patrones los redacté yo haciendo de LLM del cliente: no
+hubo llamada a un modelo externo. Un borrador con «atrasa en promedio 12 días» y «poco cumplidor»
+dentro de un patrón fue rechazado con los dos motivos; el corregido (plazos, desiertas,
+relicitaciones, competencia y pago, más una síntesis) quedó registrado.
+
+Esa prueba destapó dos fallas, corregidas y con test:
+- el verificador traía constantes fijas (30, 100, 5, 12) válidas para cualquier patrón, así que
+  el «12» inventado pasaba por los «12 meses» del pago;
+- las métricas dependían del orden de llegada de los registros: con empates, los ejemplos y el
+  `metricas_id` cambiaban entre una llamada y otra, y un código correcto se rechazaba. Ahora
+  `metricas_cliente` ordena registros y universo por código.
+
+`tests/fixtures/cliente/castro_metricas.json` guarda las métricas reales de Castro completo (datos
+públicos de Mercado Público) para probar señales y verificación con datos verdaderos.

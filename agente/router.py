@@ -1034,7 +1034,7 @@ def _pasos_caso(ruta: DecisionRuta, codigo: str | None) -> list[dict]:
 
 
 def _plan_cliente(ruta: DecisionRuta, base: dict) -> dict:
-    """Análisis de cliente. Etapa implementada: identificar al organismo comprador."""
+    """Análisis de cliente: identificar, universo, historial, métricas y patrones verificados."""
     if not (ruta.cliente or ruta.codigo_mp):
         return {**base, "accion": "sin_entender", "pasos": [], "modulos_conectados": [],
                 "modulos_desconectados": [],
@@ -1049,18 +1049,26 @@ def _plan_cliente(ruta: DecisionRuta, base: dict) -> dict:
                         "comprador_id = el id que elija; no elijas por él.",
                         {"nombre": ruta.cliente, "codigo_mp": ruta.codigo_mp, "region": ruta.region,
                          "comprador_id": None},
-                        completar={"comprador_id": "solo tras una respuesta «ambiguo»: id elegido por el usuario"})],
+                        completar={"comprador_id": "solo tras una respuesta «ambiguo»: id elegido por el usuario"}),
+                  _paso("cliente_patrones_registrar",
+                        "Con las métricas y señales de cliente_analizar, redactar los patrones del cliente y "
+                        "registrarlos: la herramienta verifica cifras, códigos y juicios contra las métricas.",
+                        {"ids": None, "metricas_id": None, "patrones": None, "sintesis": None},
+                        si="cliente_analizar devolvió métricas (etapa «metricas»)",
+                        completar={"ids": "identidad.ids de cliente_analizar",
+                                   "metricas_id": "metricas_id de cliente_analizar",
+                                   "patrones": "hasta 8 {tema, afirmacion, cifras, codigos}",
+                                   "sintesis": "cierre breve; aquí, y solo aquí, un juicio global"})],
         "modulos_conectados": ["identificacion_cliente", "universo_licitaciones", "historial_licitaciones",
-                               "metricas_cliente"],
-        "modulos_desconectados": ["patrones_llm"],
-        "nota": ("Análisis de cliente (etapas 1 a 4 de 5): identifica al organismo, reúne sus licitaciones "
-                 "de obras de 5 años (Mercado Público y BIP), descarga en segundo plano el historial de cada "
-                 "una y calcula métricas (plazos programado vs real, resultados, relicitaciones, montos, "
-                 "competencia, pago). Si universo.avance.completo es false, vuelve a llamar cliente_analizar "
-                 "con los mismos argumentos. Mientras baja el historial solo hay avance; al llegar a la muestra "
-                 "(historial.avance.muestra_preliminar) salen métricas PRELIMINARES con su cobertura n de N. "
-                 "Cita cada cifra con su n; los juicios sobre el cliente aún no están conectados: describe "
-                 "cifras, no califiques al cliente."),
+                               "metricas_cliente", "patrones_llm"],
+        "modulos_desconectados": [],
+        "nota": ("Análisis de cliente (5 etapas): identifica al organismo, reúne sus licitaciones de obras de "
+                 "5 años (Mercado Público y BIP), descarga en segundo plano el historial de cada una, calcula "
+                 "métricas con n y códigos, y la IA redacta los patrones, que cliente_patrones_registrar "
+                 "verifica. Si universo.avance.completo es false, vuelve a llamar cliente_analizar con los "
+                 "mismos argumentos. Mientras baja el historial solo hay avance; al llegar a la muestra salen "
+                 "métricas PRELIMINARES (cobertura n de N) y los patrones también lo son. Presenta solo los "
+                 "patrones aceptados; no inventes cifras ni juicios."),
     }
 
 
