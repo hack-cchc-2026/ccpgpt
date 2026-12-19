@@ -201,72 +201,58 @@ def test_datos_puntuales_siguen_en_fast_path(pedido):
     assert "riesgo_hibrido_evaluar" not in herramientas
 
 
-def test_mandante_antes_de_publicar_simula_con_monto_sin_licitacion():
+def test_simulacion_directa_ofertante_con_monto_sin_licitacion():
     r, plan, herramientas = _ruta_y_pasos(
-        "Soy del MOP y voy a publicar una licitación de 800 millones, ¿qué riesgo tiene?")
+        "Como constructora quiero simular el riesgo de ofertar en una obra MOP de 800 millones")
     assert r.condicion == "condicion_1_vida_proyecto"
-    assert r.modo == "mandante" and r.institucion == "MOP"
+    assert r.modo == "ofertante" and r.institucion == "MOP"
     assert r.monto_clp == 800_000_000 and r.codigo_mp is None
-    assert plan["accion"] == "output_1_simulacion_mandante"
+    assert plan["accion"] == "output_1_simulacion_ofertante"
+    assert plan["preguntar_antes"] == []
     assert herramientas[:2] == ["presupuesto_actualizar", "riesgo_hibrido_evaluar"]
     assert "licitacion_descargar" not in herramientas and "proyecto_historial" not in herramientas
     riesgo = plan["pasos"][1]["argumentos"]
     assert riesgo["monto_clp"] == 800_000_000 and riesgo["institucion"] == "MOP"
 
 
-def test_mandante_antes_de_publicar_sin_monto_lo_pregunta():
-    r = clasificar_rapido("Vamos a licitar la reposición del CESFAM de Lota antes de fin de año, "
-                          "¿qué riesgo hay?")
-    assert r.modo == "mandante" and r.necesita_aclaracion is True
-    assert "presupuesto" in r.pregunta_usuario
-    # Tras el tope de aclaraciones no pregunta más, pero el plan sigue pidiendo el monto
-    r2 = clasificar_rapido("Vamos a licitar el CESFAM de Lota", aclaraciones=["no sé", "aún no"])
-    plan = plan_ejecucion(r2)
-    assert r2.necesita_aclaracion is False
-    assert plan["accion"] == "output_1_simulacion_mandante"
-    assert any("presupuesto" in q for q in plan["preguntar_antes"])
-
-
 @pytest.mark.parametrize("texto,monto", [
-    ("voy a publicar una obra de 800 millones", 800_000_000),
-    ("voy a publicar una obra de 1,5 mil millones", 1_500_000_000),
-    ("voy a publicar una obra de 1.200 millones", 1_200_000_000),
-    ("voy a publicar una obra de $450.000.000", 450_000_000),
-    ("voy a publicar una obra grande", None),
+    ("simular una obra de 800 millones", 800_000_000),
+    ("simular una obra de 1,5 mil millones", 1_500_000_000),
+    ("simular una obra de 1.200 millones", 1_200_000_000),
+    ("simular una obra de $450.000.000", 450_000_000),
+    ("simular una obra grande", None),
 ])
 def test_monto_escrito_por_el_usuario(texto, monto):
-    assert clasificar_rapido("Soy de la municipalidad y " + texto).monto_clp == monto
+    assert clasificar_rapido("Como constructora quiero " + texto).monto_clp == monto
 
 
-@pytest.mark.parametrize("pedido,modo", [
-    ("Soy del MOP y quiero revisar la 6-36-LP26 antes de publicar", "mandante"),
-    ("Trabajo en el SERVIU y vamos a licitar una obra de 300 millones", "mandante"),
-    ("Como constructora, ¿qué riesgo tiene la licitación de la Municipalidad de Lota 6-36-LP26?", "ofertante"),
-    ("¿Qué riesgo tiene la licitación del MOP 6-36-LP26?", None),     # nombrar al MOP no basta
-    ("Quiero postular a la 6-36-LP26", "ofertante"),
+@pytest.mark.parametrize("pedido", [
+    "Como constructora, ¿qué riesgo tiene la licitación de la Municipalidad de Lota 6-36-LP26?",
+    "¿Qué riesgo tiene la licitación del MOP 6-36-LP26?",
+    "Quiero postular a la 6-36-LP26",
+    "Revisa la 6-36-LP26",
 ])
-def test_modo_por_identidad_en_primera_persona(pedido, modo):
-    assert clasificar_rapido(pedido).modo == modo
+def test_enfoque_privado_siempre_usa_ofertante_sin_preguntar_modo(pedido):
+    r, plan, _ = _ruta_y_pasos(pedido)
+    assert r.modo == "ofertante"
+    assert plan.get("preguntar_antes", []) == []
+    for p in plan["pasos"]:
+        if p["herramienta"] == "caso_abrir":
+            assert p["argumentos"]["modo"] == "ofertante"
 
 
-def test_plan_condicion_1_sin_modo_pide_preguntarlo():
-    r, plan, _ = _ruta_y_pasos("¿Qué riesgo hay de que 6-36-LP26 quede desierta?")
-    assert r.modo is None
-    assert any("mandante" in q for q in plan["preguntar_antes"])
-    assert plan["pasos"][1]["argumentos"]["modo"] == "<mandante u ofertante>"
-
-
-def test_router_llm_conserva_monto_e_institucion_detectados():
+def test_router_llm_conserva_monto_e_institucion_y_fija_ofertante():
     salida_llm = {
         "condicion": "condicion_1_vida_proyecto", "necesita_aclaracion": False,
-        "pregunta_usuario": None, "modo": "mandante", "codigo_mp": None, "codigo_bip": None,
+        "pregunta_usuario": None, "modo": "ofertante", "codigo_mp": None, "codigo_bip": None,
         "consulta_proyecto": None, "dato_solicitado": None, "fuentes": [],
-        "motivo": "Simulación previa a publicar.",
+        "motivo": "Simulación directa para constructora.",
     }
     cliente = ClienteFalso([paso([bloque_texto(json.dumps(salida_llm))], "end_turn")])
-    r = enrutar_pedido("Soy del SERVIU y voy a publicar una de 300 millones", cliente=cliente)
+    r = enrutar_pedido("Simula el riesgo de una obra SERVIU de 300 millones", cliente=cliente)
+    assert r.modo == "ofertante"
     assert r.monto_clp == 300_000_000 and r.institucion == "SERVIU"
-    assert plan_ejecucion(r)["accion"] == "output_1_simulacion_mandante"
+    assert plan_ejecucion(r)["accion"] == "output_1_simulacion_ofertante"
 
 
 def test_plan_ruta_rapida_trae_seccion_y_admisibilidad():
@@ -280,12 +266,12 @@ def test_plan_ruta_rapida_trae_seccion_y_admisibilidad():
     assert abrir["argumentos"]["modo"] == "ofertante"
 
 
-def test_plan_ofertante_incluye_admisibilidad_y_mandante_no():
+def test_plan_condicion_1_incluye_admisibilidad_y_diagnostico_armar():
     of = plan_ejecucion(clasificar_rapido("Como constructora, ¿vale la pena ofertar en 3296-30-LP26?"))
-    assert "oferta_revisar_admisibilidad" in [p["herramienta"] for p in of["pasos"]]
-    ma = plan_ejecucion(clasificar_rapido("Soy del MOP, ¿qué riesgo tiene la 3296-30-LP26 antes de adjudicar?"))
-    if ma["ruta"]["modo"] == "mandante":
-        assert "oferta_revisar_admisibilidad" not in [p["herramienta"] for p in ma["pasos"]]
+    herramientas = [p["herramienta"] for p in of["pasos"]]
+    assert "oferta_revisar_admisibilidad" in herramientas
+    assert "diagnostico_armar" in herramientas
+    assert herramientas.index("riesgo_hibrido_evaluar") < herramientas.index("diagnostico_armar")
 
 
 def test_plan_busqueda_abierta_parte_por_buscar_con_filtros():
@@ -302,9 +288,9 @@ def test_plan_busqueda_abierta_parte_por_buscar_con_filtros():
     assert plan["pasos"][0]["argumentos"]["comprador"] == "junji"
 
 
-def test_plan_mandante_sin_placeholders_en_fecha():
+def test_plan_simulacion_sin_placeholders_en_fecha():
     plan = plan_ejecucion(clasificar_rapido(
-        "Soy del MOP, voy a publicar una obra vial de 800 millones en Biobío, ¿qué riesgo tiene?"))
+        "Quiero simular el riesgo de ofertar en una obra vial MOP de 800 millones en Biobío"))
     for p in plan["pasos"]:
         if p["herramienta"] in ("presupuesto_actualizar", "riesgo_hibrido_evaluar"):
             assert p["argumentos"]["fecha_base"] is None

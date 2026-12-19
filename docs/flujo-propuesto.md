@@ -1,52 +1,51 @@
-# Flujo propuesto del agente revisor de licitaciones
+# Flujo del copiloto de ofertas para constructoras (`ccpgpt`)
 
-Hack CChC 2026 · propuesta del 18-dic-2026, pendiente de aprobación.
+Hack CChC 2026 · actualizado al 19-dic-2026 (enfoque **100% privado / constructora ofertante**).
 
 ## Diagrama
 
 ```mermaid
 flowchart TD
-    U["Usuario: código de licitación<br/>(modo mandante u ofertante)"] --> EX
+    U["Constructora (ofertante): pedido libre, código MP o BIP"] --> RT["1. Router único (pedido_enrutar)<br/>Clasifica Condición 1 vs Condición 2 (modo ofertante por defecto)"]
 
-    subgraph RED["Única zona con red"]
-        EX["Extractor (código)<br/>MCP propio · dominios fijos · solo GET<br/>API / datos abiertos ChileCompra"]
+    RT -->|"Condición 2 (fast-path)<br/>dato puntual: fechas, monto, garantías, admisibilidad"| FAST["MP / BIP → Foto local → licitacion_ver + dato_validar<br/>(+ oferta_revisar_admisibilidad si aplica)"]
+    FAST --> OUT2["Output 2: respuesta directa<br/>con cita verificada y calculo_id"]
+
+    RT -->|"Condición 1 (vida del proyecto / decisión de ofertar)"| RED
+
+    subgraph RED["Única zona con red (solo lectura, dominios fijos)"]
+        EX["Extractor MP (Ficha + OCDS + PresupuestoMOP + UF mindicador)<br/>+ Buscador MP + Mercado en vivo (mindicador/INE)"]
+        BIP["BIP (proyecto_historial) + SEIA asistido (seia_expediente)"]
     end
 
-    EX --> FOTO[("Foto local<br/>JSON + PDF de bases<br/>con fecha y hash")]
+    EX --> FOTO[("Foto local inmutable<br/>JSON + adjuntos .pdf/.docx/.xlsx + hash SHA-256")]
+    BIP --> HIST["Línea de tiempo BIP + MP + SEIA"]
 
-    subgraph LOCAL["Sin red: todo lee la foto local"]
-        FOTO --> F0["F0 Ingesta (código)<br/>PDF a texto por página · borrado de RUT y nombres · índice FTS5"]
-        F0 --> F1["F1 Ficha (LLM + parse)<br/>monto, plazo, tipo de contrato, mandante"]
-        F1 --> F2["F2 Reglas (código)<br/>candidatos de problemas"]
-        F2 --> AG["F3 Agente (LLM con herramientas)"]
-
-        AG <-->|"lee"| T1["docs_buscar · docs_leer_pagina<br/>itemizado_ver · licitacion_ver"]
-        AG <-->|"valida"| T2["dato_validar (código)<br/>¿monto redondeado? ¿IVA mezclado?<br/>¿mandante fuera del entrenamiento?"]
-        AG <-->|"predice"| ML["riesgo_predecir<br/>Modelo ML local<br/>variables armadas por el código<br/>→ predicción + intervalo + confianza + calculo_id"]
-        AG <-->|"pondera"| PO["riesgo_ponderar (código)<br/>pesos en YAML del equipo<br/>→ puntaje + desglose + calculo_id"]
-        AG -->|"propone"| CO["dato_corregir_proponer<br/>con cita, sin sobrescribir el original"]
-        AG -->|"registra"| HA["hallazgo_registrar"]
-
-        CO --> F4{"F4 Verificador (código)<br/>¿la cita está en la página?<br/>¿cada número viene de un calculo_id?"}
-        HA --> F4
-        F4 -->|"falla"| AG
-        F4 -->|"pasa"| F5["F5 Informe (LLM redacta)<br/>las cifras las inserta el código"]
+    subgraph LOCAL["Núcleo Harness Local (sin red, determinista + F4)"]
+        FOTO --> F02["F0 Ingesta/OCR/PII/FTS5 + F2 Reglas<br/>consistencia itemizado/EETT + dato_validar"]
+        F02 --> PRES["presupuesto_actualizar (INE IPMIC)<br/>por partida o global · freno de cuadratura · sensibilidad rezago"]
+        PRES --> HIB["riesgo_hibrido_evaluar<br/>M7 + Logit O1 brecha + P(ganar) calibrado O1<br/>+ Monte Carlo con acoplamiento de cola + Matriz 3x3 + Reducción incertidumbre"]
+        F02 --> ADM["oferta_revisar_admisibilidad<br/>checklist garantías, anexos y cierre"]
+        HIB --> DIAG["diagnostico_armar (Output 1)<br/>puertos conectados + supuestos_activos + preguntas foro + calculo_id inmutable"]
+        ADM --> DIAG
+        HIST --> DIAG
+        F02 --> F3["Revisión documental F3 → hallazgo_registrar"]
+        F3 --> F4{"F4 Verificador (código)<br/>¿citas en página? ¿números ligados a calculo_id?"}
+        F4 -->|"rechaza"| F3
+        F4 -->|"aprueba"| ESP["esperando_aprobacion"]
+        DIAG --> ESP
     end
 
-    F5 --> ESP["esperando_aprobacion"]
-    ESP --> HUM["Humano aprueba, edita o descarta"]
-    HUM --> COR[("Tabla de correcciones")]
-    COR -.->|"correcciones_consultar"| AG
-    COR -.->|"el equipo ajusta pesos y reglas"| PO
+    ESP --> HUM["Equipo de estudios aprueba, edita o descarta"]
 ```
 
-## ¿Cumple con lo que buscamos?
+## Principios operativos
 
-| Lo que buscan | En la propuesta | ¿Cumple? |
-| --- | --- | --- |
-| Conectarse mediante un MCP a páginas públicas (ChileCompra, Mercado Público) | Un MCP propio (el extractor) descarga los datos y los guarda en una foto local | **Sí**. El agente no navega libre, pero pide la licitación por su código. |
-| Llevar los datos al modelo de ML | La herramienta `riesgo_predecir` le pasa al modelo variables armadas por el código | **Sí** |
-| Que el modelo prediga y se lo devuelva a la IA | La predicción vuelve con intervalo, confianza y `calculo_id` | **Sí**, y con más información que un número suelto |
-| Que la IA actualice sus datos | La IA *propone* correcciones con cita, el código las valida y un humano las aprueba | **Cambia**: no sobrescribe datos por su cuenta |
-| Que la IA genere la ponderación del riesgo | La calcula el código con pesos del equipo; la IA la interpreta y la explica | **Cambia**: el número es reproducible y la IA no lo inventa |
-| Herramientas que validen | `dato_validar`, el verificador de citas y el de números | **Sí** |
+| Regla | Cómo se cumple en código |
+| :--- | :--- |
+| **Foco 100% constructora privada** | `agente/router.py` y `conector/servidor.py` operan en modo `ofertante` por defecto, sin preguntar por modo estatal. |
+| **Frontera red vs. local** | Toda lectura externa pasa por `extractor/red.py` (dominios fijos: `mercadopublico.cl`, `mindicador.cl`, `ine.gob.cl`); `agente/` es 100% sin red. |
+| **Cero cifras inventadas (F4)** | Cada cálculo emite un `calculo_id` inmutable (`agente/herramientas/registro.py`); `hallazgo_registrar` rechaza citas inexistentes o números huérfanos. |
+| **Freno de cuadratura** | Si el itemizado no calza con la ficha (fuera de `[0,80, 1,22]`), `presupuesto.py` ancla el monto a la ficha oficial y propone pregunta al foro. |
+| **Supuestos a la vista** | `diagnostico_armar` devuelve explícitamente `supuestos_activos` (fecha base, costo base 88%, competidores, alcance MOP O1) y `sensibilidad_rezago`. |
+| **Humano en el ciclo** | Ninguna herramienta envía ofertas ni publica nada; todos los hallazgos quedan en estado `pendiente`. |

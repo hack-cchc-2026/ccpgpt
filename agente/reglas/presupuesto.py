@@ -996,7 +996,27 @@ def actualizar_presupuesto_caso(
         )
         avisos.extend(actualizacion_global["avisos"])
 
-    principal = actualizacion_partidas or actualizacion_global
+    # Freno de cuadratura (D9): si existe ficha e itemizado pero el itemizado no cuadra
+    # con la ficha (fuera de [0,80, 1,22], es decir ni coincide ni es diferencia de IVA),
+    # no simular sobre una fracción de la obra: usar el monto oficial de la ficha como base
+    # principal conservando el desglose de partidas como referencia de canasta IPMIC.
+    cuad = extraccion["cuadratura_ficha_itemizado"]
+    freno_cuadratura = False
+    if actualizacion_partidas and actualizacion_global and cuad is not None:
+        razon_cuad = float(cuad.get("razon_itemizado_sobre_ficha") or 0.0)
+        if razon_cuad < 0.80 or razon_cuad > 1.22:
+            freno_cuadratura = True
+            cuad["freno_aplicado"] = True
+            cuad["motivo_freno"] = (
+                f"El itemizado ({cuad['total_itemizado_clp']:,} CLP) equivale al "
+                f"{round(razon_cuad * 100, 1)}% del monto publicado en la ficha "
+                f"({cuad['monto_ficha_clp']:,} CLP). Se aplicó el freno de cuadratura usando "
+                "el monto oficial de ficha como base para no simular sobre una fracción de la obra; "
+                "consultar esta discrepancia en el foro de Mercado Público."
+            )
+            avisos.append(cuad["motivo_freno"])
+
+    principal = actualizacion_global if freno_cuadratura else (actualizacion_partidas or actualizacion_global)
     if principal is None:
         raise ValueError(
             f"El caso {caso_id} no tiene monto_estimado_clp publicado ni itemizado valorizado; "
@@ -1005,6 +1025,8 @@ def actualizar_presupuesto_caso(
             "si lo sabe y vuelve a llamar con monto_clp (y fecha_base si conoce el mes de los "
             "precios), o adjunta el itemizado valorizado. No lo estimes por tu cuenta."
         )
+
+    metodo_principal = "global_freno_cuadratura" if freno_cuadratura else principal["modo"]
 
     pesos_canasta = (
         actualizacion_partidas["cobertura_clasificacion"]["pesos_canasta"]
@@ -1023,7 +1045,11 @@ def actualizar_presupuesto_caso(
         extraccion["monto_estimado_clp"] or principal["monto_original_clp"],
         fecha_destino=ym_dest,
         division=div_cod,
-        partidas=extraccion["partidas"] if extraccion["tiene_itemizado_valorizado"] else None,
+        partidas=(
+            extraccion["partidas"]
+            if (extraccion["tiene_itemizado_valorizado"] and not freno_cuadratura)
+            else None
+        ),
         capitulos_nombres=extraccion["capitulos"],
         ipmic=datos_ipmic,
     )
@@ -1037,7 +1063,8 @@ def actualizar_presupuesto_caso(
         "ultimo_mes_ine": datos_ipmic["metadata"]["ultimo_mes"],
         "origen_fecha_base": origen_fecha,
         "resumen": {
-            "metodo_principal": principal["modo"],
+            "metodo_principal": metodo_principal,
+            "freno_cuadratura_aplicado": freno_cuadratura,
             "monto_original_clp": principal["monto_original_clp"],
             "monto_actualizado_clp": principal["monto_actualizado_clp"],
             "delta_clp": principal["delta_clp"],

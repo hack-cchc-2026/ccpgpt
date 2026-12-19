@@ -26,7 +26,7 @@ from agente.reglas.riesgo_hibrido import (
     evaluar_riesgo_hibrido,
     evaluar_riesgo_hibrido_caso,
 )
-from agente.router import enrutar_pedido, plan_ejecucion
+from agente.router import armar_salida_condicion_1, clasificar_rapido, enrutar_pedido, plan_ejecucion
 
 RAIZ = Path(__file__).resolve().parent.parent
 MODOS = ("mandante", "ofertante")
@@ -144,9 +144,10 @@ class Sesion:
         f = self.db.execute("SELECT valor FROM conector WHERE clave=?", (clave,)).fetchone()
         return f[0] if f else None
 
-    def abrir(self, codigo: str, modo: str) -> dict:
+    def abrir(self, codigo: str, modo: str | None = None) -> dict:
+        modo = (modo or "ofertante").strip()
         if modo not in MODOS:
-            raise ErrorConector(f"modo debe ser mandante u ofertante, no {modo}.")
+            raise ErrorConector(f"modo debe ser ofertante (o mandante por compatibilidad), no {modo}.")
         fotos = self.fotos()
         if codigo not in fotos:
             raise ErrorConector(
@@ -502,6 +503,125 @@ class Sesion:
                 "nota": "Datos de mercado en vivo. Cita este calculo_id si usas estas cifras en un hallazgo.",
             }
         return res
+
+    def diagnostico_armar(self, args: dict) -> dict:
+        """Consolida Output 1 (SalidaCondicion1) para la constructora con supuestos a la vista."""
+        from agente.reglas.riesgo_hibrido import evaluar_riesgo_hibrido_caso, puertos_hibridos_para_caso
+
+        codigo, _ = self.caso()
+        fecha_base = args.get("fecha_base")
+        fecha_destino = args.get("fecha_destino")
+        rezago_meses = 12 if args.get("rezago_meses") is None else int(args["rezago_meses"])
+        plazo_meses = 12 if args.get("plazo_meses") is None else int(args["plazo_meses"])
+        oferta_clp = args.get("oferta_clp")
+        costo_estimado_clp = args.get("costo_estimado_clp")
+        costo_ofertar_clp = args.get("costo_ofertar_clp")
+        tipo_contrato = args.get("tipo_contrato") or "suma_alzada"
+        reajuste = bool(args.get("reajuste_polinomico", False))
+        n_comp = int(args["n_competidores"]) if args.get("n_competidores") is not None else None
+        margen_meta = 8.0 if args.get("margen_meta_pct") is None else float(args["margen_meta_pct"])
+        n_iter = 3000 if args.get("n_iteraciones") is None else int(args["n_iteraciones"])
+        oferta_adm = args.get("oferta")
+
+        kwargs_hib = dict(
+            fecha_base=fecha_base,
+            fecha_destino=fecha_destino,
+            rezago_meses_defecto=rezago_meses,
+            plazo_meses=plazo_meses,
+            oferta_clp=oferta_clp,
+            costo_estimado_clp=costo_estimado_clp,
+            costo_ofertar_clp=costo_ofertar_clp,
+            tipo_contrato=tipo_contrato,
+            reajuste_polinomico=reajuste,
+            n_competidores=n_comp,
+            margen_meta_pct=margen_meta,
+            n_iteraciones=n_iter,
+        )
+        try:
+            pres = actualizar_presupuesto_caso(
+                self.indice,
+                codigo,
+                fecha_base=fecha_base,
+                fecha_destino=fecha_destino,
+                rezago_meses_defecto=rezago_meses,
+                plazo_meses=plazo_meses,
+            )
+            hib = evaluar_riesgo_hibrido_caso(self.indice, codigo, **kwargs_hib)
+        except ValueError as e:
+            raise ErrorConector(str(e)) from e
+
+        adm = revisar_admisibilidad(self.indice, codigo, oferta_adm if isinstance(oferta_adm, dict) else None)
+        hallazgos = self.registro.hallazgos(codigo)
+        ruta = clasificar_rapido(f"Diagnóstico integral y decisión de ofertar para {codigo}")
+        puertos = puertos_hibridos_para_caso(self.indice, codigo, registro=self.registro, **kwargs_hib)
+
+        origen_fb = pres["origen_fecha_base"]
+        cuad = pres.get("cuadratura_ficha_itemizado") or {}
+        params = hib["parametros_simulacion"]
+        supuestos_activos = {
+            "fecha_base_es_supuesto": origen_fb.get("tipo") == "supuesto_rezago",
+            "fecha_base_detalle": origen_fb.get("detalle") or f"Detectada en {origen_fb.get('tipo')}",
+            "costo_base_es_supuesto": costo_estimado_clp is None,
+            "costo_base_detalle": (
+                "Entregado por la constructora."
+                if costo_estimado_clp is not None
+                else "Supuesto por defecto: 88% del presupuesto actualizado (pedir costo propio a la constructora)."
+            ),
+            "competidores_es_supuesto": n_comp is None,
+            "competidores_esperados": params["n_competidores_esperados"],
+            "modelo_ganar_estado": hib["probabilidad_ganar"]["estado"],
+            "modelo_desierta_brecha_confianza": (hib.get("desierta_brecha_o1") or {}).get("confianza"),
+            "freno_cuadratura_aplicado": bool(pres["resumen"].get("freno_cuadratura_aplicado")),
+        }
+
+        preguntas_foro: list[str] = []
+        if cuad.get("freno_aplicado"):
+            preguntas_foro.append(
+                "Aclarar la discrepancia entre el monto oficial publicado en la ficha y la suma del itemizado."
+            )
+        if cuad.get("nota_iva"):
+            preguntas_foro.append("Confirmar si el presupuesto oficial publicado y el itemizado incluyen IVA.")
+        if origen_fb.get("tipo") == "supuesto_rezago":
+            preguntas_foro.append("Confirmar el mes y año base de los precios del presupuesto oficial.")
+
+        resumen_txt = (
+            f"Diagnóstico constructora ({codigo}): semáforo {hib['semaforo_integrado']}, "
+            f"presupuesto {pres['resumen']['monto_original_clp']:,} → "
+            f"{pres['resumen']['monto_actualizado_clp']:,} CLP ({pres['resumen']['delta_pct']:+.2f}%), "
+            f"VE oferta evaluada {hib['valor_esperado_oferta']['valor_esperado_clp']:,} CLP, "
+            f"hallazgos pendientes {len(hallazgos)}."
+        )
+        salida1 = armar_salida_condicion_1(
+            ruta,
+            resumen=resumen_txt,
+            fuentes_consultadas=["MP"],
+            hallazgos_pendientes=len(hallazgos),
+            avisos=list(dict.fromkeys([*pres.get("avisos", []), *hib.get("advertencias", [])])),
+            puertos=puertos,
+        )
+        resultado = {
+            "caso": codigo,
+            "salida_condicion_1": salida1.model_dump(mode="json"),
+            "semaforo_integrado": hib["semaforo_integrado"],
+            "supuestos_activos": supuestos_activos,
+            "sensibilidad_rezago": pres["sensibilidad_rezago"],
+            "cuadratura_ficha_itemizado": cuad or None,
+            "recomendaciones_precio": hib["recomendaciones_precio"],
+            "matriz_riesgo_resumen": hib["matriz_riesgo"]["resumen"],
+            "reduccion_incertidumbre_top": hib["reduccion_incertidumbre"]["accion_mayor_reduccion"],
+            "admisibilidad_resumen": adm.get("resumen"),
+            "preguntas_foro_sugeridas": preguntas_foro,
+            "hallazgos_pendientes": len(hallazgos),
+        }
+        cid = self.registro.guardar_calculo(codigo, "diagnostico_armar", args, resultado, "diag")
+        return {
+            "calculo_id": cid,
+            **resultado,
+            "nota": (
+                "Output 1 consolidado para la constructora. Presenta explícitamente supuestos_activos "
+                "y sensibilidad_rezago junto al resumen, y cita este calculo_id."
+            ),
+        }
 
 
 HERRAMIENTAS_CASO = [h["name"] for h in herramientas_disponibles()]

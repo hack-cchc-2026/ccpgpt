@@ -117,7 +117,37 @@ def test_busqueda_invalida_vuelve_como_error_legible(tmp_path):
 
 def test_modo_invalido():
     _, [(texto, error)] = conversar([("caso_abrir", {"codigo": "C01", "modo": "jefe"})])
-    assert error and "mandante u ofertante" in texto
+    assert error and "ofertante" in texto
+
+
+def test_caso_abrir_usa_ofertante_por_defecto_y_diagnostico_armar_consolida_output_1():
+    sesion = Sesion(":memory:", ocr=(None, None))
+    _, s = conversar([
+        ("caso_abrir", {"codigo": "C01"}),
+        ("diagnostico_armar", {"fecha_base": "2023-06", "n_iteraciones": 800}),
+    ], sesion)
+    assert not any(e for _, e in s), s
+    abierto = json.loads(s[0][0])
+    diag = json.loads(s[1][0])
+    assert abierto["modo"] == "ofertante"
+    assert diag["calculo_id"].startswith("diag-")
+    s1 = diag["salida_condicion_1"]
+    assert s1["tipo_salida"] == "output_1"
+    assert s1["presupuesto"]["estado"] == "conectado"
+    assert s1["modelo_predictivo"]["estado"] == "conectado"
+    assert s1["matriz_riesgo"]["estado"] == "conectado"
+    assert diag["supuestos_activos"]["freno_cuadratura_aplicado"] is True
+    assert diag["supuestos_activos"]["costo_base_es_supuesto"] is True
+    assert len(diag["sensibilidad_rezago"]) == 4
+    assert diag["preguntas_foro_sugeridas"]
+
+    # Inmutabilidad de calculo_id (D14): mismo input con resultado distinto no sobrescribe
+    cid1 = sesion.registro.guardar_calculo("C01", "mercado_consultar", {"a": 1}, {"uf": 41000}, "mkt")
+    cid2 = sesion.registro.guardar_calculo("C01", "mercado_consultar", {"a": 1}, {"uf": 42000}, "mkt")
+    assert cid1 != cid2
+    guardados = sesion.registro.calculos("C01", [cid1, cid2])
+    assert json.loads(guardados[cid1])["uf"] == 41000
+    assert json.loads(guardados[cid2])["uf"] == 42000
 
 
 def test_error_interno_no_tumba_el_servidor(monkeypatch):

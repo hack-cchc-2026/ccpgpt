@@ -38,12 +38,25 @@ class Registro:
     # --- Cálculos ------------------------------------------------------------------
     def guardar_calculo(self, caso_id: str, herramienta: str, entrada: dict,
                         resultado: dict, prefijo: str) -> str:
+        # Inmutable (D14): conserva el id determinista por entrada si el resultado coincide,
+        # pero si cambian datos en vivo (mindicador/OCDS/INE) crea un id nuevo con hash del
+        # resultado para nunca sobrescribir un calculo_id ya citado por un hallazgo.
+        res_json = json.dumps(resultado, sort_keys=True, ensure_ascii=False)
         base = json.dumps([caso_id, herramienta, entrada], sort_keys=True, ensure_ascii=False)
         calculo_id = f"{prefijo}-{hashlib.sha256(base.encode()).hexdigest()[:6]}"
-        self.db.execute("INSERT OR REPLACE INTO calculos VALUES (?,?,?,?,?)",
+        previo = self.db.execute(
+            "SELECT resultado_json FROM calculos WHERE calculo_id=?", (calculo_id,)
+        ).fetchone()
+        if previo is not None:
+            if previo[0] == res_json:
+                return calculo_id
+            base_res = json.dumps([caso_id, herramienta, entrada, res_json],
+                                  sort_keys=True, ensure_ascii=False)
+            calculo_id = f"{prefijo}-{hashlib.sha256(base_res.encode()).hexdigest()[:8]}"
+        self.db.execute("INSERT OR IGNORE INTO calculos VALUES (?,?,?,?,?)",
                         (calculo_id, caso_id, herramienta,
                          json.dumps(entrada, ensure_ascii=False),
-                         json.dumps(resultado, ensure_ascii=False)))
+                         res_json))
         self.db.commit()
         return calculo_id
 

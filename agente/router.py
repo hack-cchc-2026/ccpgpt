@@ -1,12 +1,14 @@
 """Router único de intención (Condición 1 vs Condición 2) y plan de herramientas.
 
-Reemplaza el bucle de múltiples subagentes por 1 sola decisión estructurada:
+Enfocado 100% en la constructora privada (ofertante) que evalúa y prepara ofertas a
+obras públicas:
 - Condición 1 (`condicion_1_vida_proyecto`): toda la vida del proyecto o la decisión de
-  ofertar/publicar (MP + BIP + SEIA + revisión documental F0/F2/F3/F4 + presupuesto al
-  presente, modelo predictivo y matriz de riesgo con `riesgo_hibrido_evaluar`). Un mandante
-  que todavía no publica va por la simulación con `monto_clp`, sin licitación.
+  ofertar (MP + BIP + SEIA + revisión documental F0/F2/F3/F4 + presupuesto al presente +
+  riesgo híbrido + admisibilidad + diagnóstico consolidado Output 1). Si la constructora
+  pide simular con un monto directo sin código MP, va por `output_1_simulacion_ofertante`.
 - Condición 2 (`condicion_2_dato_especifico`): fast-path para un dato puntual
-  (licitación, fechas, monto, estado, garantías o bases) sin correr el pipeline pesado.
+  (licitación, fechas, monto, estado, garantías, admisibilidad o bases) sin correr el
+  pipeline completo.
 
 Sin red y sin importar `anthropic` (compatible con `ClienteFalso`, `grabar`, `repetir`
 y `vivo`, y con modo determinista `cliente=None` para el conector MCP).
@@ -88,22 +90,9 @@ _SEÑALES_RIESGO = (
     "presupuesto actualizado", "actualizar el presupuesto", "actualiza el presupuesto",
     "traer al presente", "desfase", "desfasado", "ipmic", "alza de materiales", "sobrecosto",
 )
-# Quién habla. Primero la identidad explícita; después la intención.
-_IDENTIDAD_OFERTANTE = ("como ofertante", "como constructora", "como contratista", "soy constructora",
-                        "somos una constructora", "mi constructora", "nuestra constructora", "mi empresa")
-_IDENTIDAD_MANDANTE = ("como mandante", "soy mandante", "somos mandante", "como servicio publico",
-                       "como municipalidad", "como municipio")
-_RE_SOY_DE_MANDANTE = re.compile(
-    r"\b(soy|somos|trabajo|trabajamos)\s+(?:en\s+|para\s+)?(?:el\s+|la\s+|del?\s+|de\s+la\s+)?"
-    r"(mop|serviu|minvu|municipalidad|municipio|gore|gobierno regional|junji|vialidad|"
-    r"direccion de arquitectura|direccion de obras|secplan)\b")
-_INTENCION_MANDANTE = ("voy a publicar", "vamos a publicar", "antes de publicar", "voy a licitar",
-                       "vamos a licitar", "antes de licitar", "nuestro presupuesto", "mi presupuesto oficial")
-_INTENCION_OFERTANTE = ("quiero postular", "vale la pena ofertar", "ofertar", "postular", "presentar oferta")
-_PRE_PUBLICACION = ("voy a publicar", "vamos a publicar", "antes de publicar", "voy a licitar",
-                    "vamos a licitar", "antes de licitar", "por publicar", "por licitar")
-
-MOTIVO_PRE_PUBLICACION = "Mandante antes de publicar"
+# El producto atiende exclusivamente al sector privado (constructora ofertante).
+MODO_DEFECTO: Modo = "ofertante"
+MOTIVO_SIMULACION_DIRECTA = "Simulación directa para constructora"
 
 _RE_MONTO_MILLONES = re.compile(
     r"(\d+(?:[.,]\d+)?)\s*(mil\s+millones|millones|millon|mm\$?|mmclp)\b")
@@ -115,29 +104,30 @@ _PALABRAS_VACIAS_CONSULTA = {
     "de", "del", "en", "con", "por", "para", "esto", "eso", "proyecto", "obra", "licitacion",
 }
 
-_SYSTEM_ROUTER = """Eres el enrutador de entrada de ccpgpt para obras públicas en Chile.
+_SYSTEM_ROUTER = """Eres el enrutador de entrada de ccpgpt, copiloto para constructoras privadas
+que evalúan y preparan ofertas a licitaciones de obras públicas en Chile.
 Tu única tarea es clasificar el pedido del usuario en UNA de dos condiciones y devolver
 EXCLUSIVAMENTE un objeto JSON válido (sin markdown ni texto extra) que cumpla el esquema:
 
 - "condicion_1_vida_proyecto": el usuario pide entender toda la vida del proyecto,
   su historia en BIP/Mercado Público/SEIA, relicitaciones, desiertas o un diagnóstico
   integral; o pide riesgo, margen, matriz, Monte Carlo, presupuesto actualizado o si
-  conviene ofertar o publicar.
+  conviene ofertar.
 - "condicion_2_dato_especifico": el usuario pide un dato puntual (solo una licitación,
-  fechas, monto, estado, garantías, criterios o documentos específicos).
+  fechas, monto, estado, garantías, admisibilidad, criterios o documentos específicos).
 
 Reglas:
-1. Si ya hay código MP o BIP o un nombre claro de obra, pon necesita_aclaracion=false.
-2. Pide aclaración (necesita_aclaracion=true) SOLO si falta información indispensable
+1. El usuario siempre es una constructora privada: fija modo="ofertante".
+2. Si ya hay código MP o BIP o un nombre claro de obra, pon necesita_aclaracion=false.
+3. Pide aclaración (necesita_aclaracion=true) SOLO si falta información indispensable
    para buscar (por ejemplo, no nombra proyecto ni código). Haz UNA sola pregunta breve.
-3. Si ya se hicieron aclaraciones previas y el usuario respondió, no vuelvas a preguntar.
-4. En fuentes elige solo entre ["MP", "BIP", "SEIA"].
+4. Si ya se hicieron aclaraciones previas y el usuario respondió, no vuelvas a preguntar.
+5. En fuentes elige solo entre ["MP", "BIP", "SEIA"].
    - Condición 1 suele usar ["MP", "BIP", "SEIA"].
    - Condición 2 suele usar ["MP"] (o ["BIP"] si solo dio código BIP).
-5. Nunca inventes códigos MP ni BIP que no estén en el texto del usuario.
-6. Si quien habla es el mandante y todavía no publica (no hay código MP), usa
-   condicion_1_vida_proyecto, modo "mandante" y pon en monto_clp el monto en pesos que dio
-   (null si no lo dio). institucion: "MOP", "SERVIU", "MINVU Subsecretaría", "Otra" o null."""
+6. Nunca inventes códigos MP ni BIP que no estén en el texto del usuario.
+7. Si pide simular con un monto directo sin código MP, pon ese valor en monto_clp (pesos)
+   y en institucion "MOP", "SERVIU", "MINVU Subsecretaría", "Otra" o null."""
 
 
 def _norm(texto: str) -> str:
@@ -146,21 +136,9 @@ def _norm(texto: str) -> str:
     return re.sub(r"\s+", " ", s.lower()).strip()
 
 
-def _detectar_modo(texto_norm: str) -> Modo | None:
-    """Identidad explícita primero («como constructora», «soy del MOP»); luego la intención.
-
-    Nombrar al organismo no basta («licitación de la Municipalidad de Lota» la pide una
-    constructora): hace falta hablar en primera persona desde él.
-    """
-    if any(k in texto_norm for k in _IDENTIDAD_OFERTANTE):
-        return "ofertante"
-    if any(k in texto_norm for k in _IDENTIDAD_MANDANTE) or _RE_SOY_DE_MANDANTE.search(texto_norm):
-        return "mandante"
-    if any(k in texto_norm for k in _INTENCION_MANDANTE):
-        return "mandante"
-    if any(k in texto_norm for k in _INTENCION_OFERTANTE):
-        return "ofertante"
-    return None
+def _detectar_modo(_texto_norm: str) -> Modo:
+    """Enfoque 100% privado (constructora): el modo siempre es ofertante."""
+    return MODO_DEFECTO
 
 
 def _detectar_institucion(texto_norm: str) -> str | None:
@@ -239,32 +217,27 @@ def clasificar_rapido(prompt: str, aclaraciones: list[str] | None = None) -> Dec
 
     modo = _detectar_modo(norm)
     dato_esp = _detectar_dato_especifico(norm)
-    if dato_esp == "admisibilidad" and modo is None:
-        modo = "ofertante"                    # solo quien oferta pregunta si su oferta queda admisible
     pide_vida = any(k in norm for k in _SEÑALES_VIDA_PROYECTO)
     pide_riesgo = any(k in norm for k in _SEÑALES_RIESGO)
     consulta = _extraer_consulta_limpia(combinado, codigo_mp, codigo_bip)
     monto_clp = _detectar_monto_clp(norm)
     institucion = _detectar_institucion(norm)
+    buscar = not codigo_mp and not codigo_bip and any(k in norm for k in _SEÑALES_BUSQUEDA)
 
-    # Mandante que todavía no publica: no hay licitación que descargar; se simula con su monto.
-    if modo == "mandante" and not codigo_mp and any(k in norm for k in _PRE_PUBLICACION):
-        necesita = monto_clp is None and n_aclaraciones < MAX_ACLARACIONES
+    # Simulación directa con monto para constructora (sin código MP ni búsqueda de licitación)
+    if monto_clp is not None and not codigo_mp and not buscar and pide_riesgo:
         return DecisionRuta(
             condicion="condicion_1_vida_proyecto",
-            necesita_aclaracion=necesita,
-            pregunta_usuario=(
-                "¿De cuánto es el presupuesto que vas a publicar (en pesos) y de qué mes son "
-                "sus precios?" if necesita else None
-            ),
-            modo="mandante",
+            necesita_aclaracion=False,
+            pregunta_usuario=None,
+            modo=MODO_DEFECTO,
             codigo_mp=None,
             codigo_bip=codigo_bip,
             consulta_proyecto=consulta,
             dato_solicitado=None,
             fuentes=["BIP"] if codigo_bip else [],
-            motivo=(f"{MOTIVO_PRE_PUBLICACION}: se simula el presupuesto y el riesgo con el "
-                    "monto entregado, sin licitación en Mercado Público."),
+            motivo=(f"{MOTIVO_SIMULACION_DIRECTA}: se simula presupuesto al presente, margen y "
+                    "riesgo con el monto entregado sin abrir licitación."),
             monto_clp=monto_clp,
             institucion=institucion,
         )
@@ -277,7 +250,7 @@ def clasificar_rapido(prompt: str, aclaraciones: list[str] | None = None) -> Dec
             necesita_aclaracion=necesita,
             pregunta_usuario=(
                 "Indica el código de licitación (ej. 6-36-LP26), el código BIP o el nombre "
-                "de la obra, y si necesitas un dato puntual o la historia completa del proyecto."
+                "de la obra, y si necesitas un dato puntual o evaluar si conviene ofertar."
                 if necesita else None
             ),
             modo=modo,
@@ -294,7 +267,7 @@ def clasificar_rapido(prompt: str, aclaraciones: list[str] | None = None) -> Dec
         condicion = "condicion_1_vida_proyecto"
         fuentes: list[FuenteSugerida] = ["MP", "BIP", "SEIA"]
         motivo = (
-            "El pedido solicita riesgo, presupuesto o la decisión de ofertar/publicar."
+            "El pedido solicita riesgo, presupuesto o la decisión de ofertar."
             if pide_riesgo and not pide_vida else
             "El pedido solicita historia completa, trazabilidad o diagnóstico integral del proyecto."
         )
@@ -317,7 +290,6 @@ def clasificar_rapido(prompt: str, aclaraciones: list[str] | None = None) -> Dec
         fuentes = ["BIP", "MP", "SEIA"]
         motivo = "Consulta abierta por nombre de obra/proyecto; se enruta a historia completa (BIP + MP)."
 
-    buscar = not codigo_mp and not codigo_bip and any(k in norm for k in _SEÑALES_BUSQUEDA)
     region = comprador = None
     terminos: list[str] = []
     if buscar:
@@ -425,9 +397,11 @@ def enrutar_pedido(
     except ValidationError:
         return base
 
-    # El monto y la institución que leyó el código no se pierden si el modelo no los copia
+    # Foco 100% privado: asegurar modo="ofertante" y preservar monto/institución detectados
     completar = {k: getattr(base, k) for k in ("monto_clp", "institucion")
                  if getattr(decision, k) is None and getattr(base, k) is not None}
+    if decision.modo != MODO_DEFECTO:
+        completar["modo"] = MODO_DEFECTO
     if completar:
         decision = decision.model_copy(update=completar)
 
@@ -539,19 +513,12 @@ def _paso_admisibilidad() -> dict:
 
 
 def _pasos_caso(ruta: DecisionRuta, codigo: str) -> list[dict]:
-    """Revisión de una licitación ya identificada: F0/F2, calidad de datos, presupuesto y riesgo."""
-    modo = ruta.modo or "<mandante u ofertante>"
-    riesgo_motivo = (
-        "Riesgo de desierta y atraso, Monte Carlo de costos y matriz de riesgo antes de publicar."
-        if ruta.modo == "mandante" else
-        "Semáforo de desierta, Monte Carlo de margen, valor esperado según precio y matriz de "
-        "riesgo. Si el usuario dio su costo o su precio, pásalos en costo_estimado_clp u oferta_clp."
-    )
+    """Revisión integral para constructora: F0/F2, calidad de datos, historia, riesgo y Output 1."""
     return [
         _paso("licitacion_descargar", "Congelar la ficha pública y OCDS de la licitación.",
               {"codigo": codigo}),
-        _paso("caso_abrir", "Indexar documentos (F0), correr reglas (F2) y abrir la revisión.",
-              {"codigo": codigo, "modo": modo}),
+        _paso("caso_abrir", "Indexar documentos (F0), correr reglas (F2) y abrir la revisión como ofertante.",
+              {"codigo": codigo, "modo": MODO_DEFECTO}),
         _paso("dato_validar", "Auditar montos, IVA, fechas y discrepancias antes de calcular.",
               {"campo": "todo"}),
         _paso("proyecto_historial",
@@ -563,8 +530,15 @@ def _pasos_caso(ruta: DecisionRuta, codigo: str) -> list[dict]:
               si="proyecto_historial trae un expediente SEIA guardado"),
         _paso("presupuesto_actualizar",
               "Traer el presupuesto al presente con INE IPMIC (por partida si hay itemizado).", {}),
-        _paso("riesgo_hibrido_evaluar", riesgo_motivo, {}),
-        *([] if ruta.modo == "mandante" else [_paso_admisibilidad()]),
+        _paso("riesgo_hibrido_evaluar",
+              "Semáforo de desierta, Monte Carlo de margen, valor esperado según precio y matriz de "
+              "riesgo. Si la constructora dio su costo o precio, pásalos en costo_estimado_clp u oferta_clp.",
+              {}),
+        _paso_admisibilidad(),
+        _paso("diagnostico_armar",
+              "Consolidar Output 1 con los tres puertos conectados, calculo_id trazables, "
+              "tabla de sensibilidad por rezago y bloque explícito de supuestos usados.",
+              {}),
         _paso("hallazgos_ver", "Consolidar hallazgos pendientes de aprobación humana."),
     ]
 
@@ -589,7 +563,7 @@ def plan_ejecucion(ruta: DecisionRuta) -> dict:
                 _paso("licitacion_descargar", "Traer ficha pública y OCDS actualizada.",
                       {"codigo": ruta.codigo_mp}),
                 _paso("caso_abrir", "Indexar foto local y exponer secciones.",
-                      {"codigo": ruta.codigo_mp, "modo": ruta.modo or "<mandante u ofertante>"}),
+                      {"codigo": ruta.codigo_mp, "modo": MODO_DEFECTO}),
                 _paso("licitacion_ver", f"Leer dato puntual ({ruta.dato_solicitado or 'todo'}).",
                       {"seccion": _SECCION_POR_DATO.get(ruta.dato_solicitado or "", "todo")}),
                 _paso("dato_validar", "Verificar calidad de montos, moneda y fechas.",
@@ -609,14 +583,9 @@ def plan_ejecucion(ruta: DecisionRuta) -> dict:
             "nota": "Fast-path (Condición 2): responde el dato específico sin ejecutar análisis pesado.",
         }
 
-    preguntar = []
-    if ruta.modo is None:
-        preguntar.append("¿Revisas como mandante (quien publica) o como ofertante (quien postula)? "
-                         "caso_abrir lo exige.")
-
-    # Mandante antes de publicar: simulación con el monto, sin licitación
-    if ruta.modo == "mandante" and not ruta.codigo_mp and (
-            ruta.monto_clp is not None or ruta.motivo.startswith(MOTIVO_PRE_PUBLICACION)):
+    # Simulación directa con monto (constructora sin código MP todavía)
+    if not ruta.codigo_mp and not ruta.buscar_licitacion and (
+            ruta.monto_clp is not None or ruta.motivo.startswith(MOTIVO_SIMULACION_DIRECTA)):
         monto = ruta.monto_clp if ruta.monto_clp is not None else "<monto en pesos>"
         pasos = []
         if ruta.codigo_bip:
@@ -629,25 +598,22 @@ def plan_ejecucion(ruta: DecisionRuta) -> dict:
                   si=("pon en fecha_base el mes de los precios si el usuario lo dio (AAAA-MM); con "
                       "null se supone un rezago de 12 meses y la respuesta lo marca como supuesto")),
             _paso("riesgo_hibrido_evaluar",
-                  "Riesgo de desierta, Monte Carlo de costos y matriz de riesgo antes de publicar.",
+                  "Semáforo de desierta, Monte Carlo de margen, valor esperado y matriz de riesgo.",
                   {"monto_clp": monto, "fecha_base": None,
                    "institucion": ruta.institucion, "division": None}),
             _paso("mercado_consultar", "Comparar con obras parecidas adjudicadas hace poco (usa red).",
                   {"comprador": None, "region": None},
-                  si="el usuario quiere comparar con el mercado"),
+                  si="la constructora quiere comparar con el mercado"),
         ]
-        if ruta.monto_clp is None:
-            preguntar.append("¿De cuánto es el presupuesto (en pesos) y de qué mes son sus precios?")
         return {
             **base,
-            "accion": "output_1_simulacion_mandante",
-            "preguntar_antes": preguntar,
+            "accion": "output_1_simulacion_ofertante",
+            "preguntar_antes": [],
             "pasos": pasos,
             "modulos_conectados": MODULOS_CONDICION_1,
             "modulos_desconectados": [],
-            "nota": ("Mandante antes de publicar: no hay licitación que descargar. Los cálculos "
-                     "con monto directo no dejan calculo_id porque no hay caso abierto. "
-                     + NOTA_CIFRAS_CONDICION_1),
+            "nota": ("Simulación directa para constructora: sin licitación abierta (los cálculos "
+                     "con monto directo no dejan calculo_id). " + NOTA_CIFRAS_CONDICION_1),
         }
 
     # Condición 1 con licitación: primero la licitación, después la historia y el riesgo
@@ -681,10 +647,11 @@ def plan_ejecucion(ruta: DecisionRuta) -> dict:
     return {
         **base,
         "accion": "output_1_vida_proyecto",
-        "preguntar_antes": preguntar,
+        "preguntar_antes": [],
         "pasos": pasos,
         "modulos_conectados": MODULOS_CONDICION_1,
         "modulos_desconectados": [],
-        "nota": ("Condición 1: historia del proyecto (MP + BIP + SEIA), revisión documental con F4, "
-                 "presupuesto al presente y riesgo. " + NOTA_CIFRAS_CONDICION_1),
+        "nota": ("Condición 1 (constructora): historia del proyecto (MP + BIP + SEIA), revisión "
+                 "documental con F4, presupuesto al presente, riesgo híbrido, admisibilidad y "
+                 "diagnóstico consolidado. " + NOTA_CIFRAS_CONDICION_1),
     }

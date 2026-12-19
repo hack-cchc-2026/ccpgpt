@@ -22,33 +22,35 @@ from conector.sesion import MODOS, ErrorConector, Sesion
 log = logging.getLogger("ccpgpt.conector")
 
 INSTRUCCIONES = SYSTEM_COMUN + """
-Qué es este conector: el copiloto de la constructora para decidir y preparar una oferta a obra
-pública. Responde tres preguntas con cifras de herramientas y citas verificadas: ¿vale la pena
-ofertar? (presupuesto al presente, historia de la obra, riesgo de desierta), ¿a qué precio? (curva
-de valor esperado con el costo propio de la empresa; si no lo da, di que el margen es un supuesto)
-y ¿mi oferta queda admisible? (oferta_revisar_admisibilidad y revisión de bases). No recomiendes un
-precio único ni compares empresas: cada empresa decide con su propio costo. Si citas una tasa de
-desierta, di su universo (ver definiciones_desierta): ~1% general, 8-10% MOP O1, no son comparables.
+Qué es este conector: el copiloto exclusivo para constructoras privadas (ofertantes) que
+deciden si estudiar, a qué precio ofertar y cómo presentar sin errores una obra pública.
+Responde tres preguntas con cifras de herramientas y citas verificadas: ¿vale la pena ofertar?
+(presupuesto al presente, historia BIP/MP/SEIA, reclamos de pago y riesgo de desierta),
+¿a qué precio? (curva de valor esperado con el costo propio de la empresa; si no lo da, di que
+el margen es un supuesto) y ¿mi oferta queda admisible? (oferta_revisar_admisibilidad y revisión
+de bases para preparar preguntas al foro). No recomiendes un precio único ni compares empresas:
+cada constructora decide con su propio costo. Si citas una tasa de desierta, di su universo
+(ver definiciones_desierta): ~1% general, 8-10% MOP O1, no son comparables.
 
 Cómo trabajar con este conector:
+- El usuario siempre es una constructora privada (modo ofertante por defecto): no preguntes si
+  revisa como mandante u ofertante.
 - pedido_enrutar clasifica el pedido del usuario en Condición 1 (toda la vida del proyecto o
-  la decisión de ofertar/publicar: MP + BIP + SEIA + revisión documental F4 + presupuesto al
-  presente + riesgo) o Condición 2 (fast-path para un dato puntual: solo la licitación, fechas,
-  monto, estado o garantías) y devuelve los pasos con sus argumentos. Úsala al inicio; si pide
-  aclaración o trae preguntar_antes, haz esas preguntas al usuario antes de seguir. Los
-  argumentos entre <> son para que los completes con lo que devolvió el paso anterior.
-- presupuesto_actualizar y riesgo_hibrido_evaluar son las únicas fuentes de cifras de
-  presupuesto al presente, desierta, Monte Carlo, valor esperado y matriz de riesgo: no las
-  recalcules ni las inventes, cítalas con su calculo_id, di qué supuestos usaron y repite sus
-  advertencias. Un mandante que aún no publica se simula con monto_clp (sin licitación).
+  la decisión de ofertar: MP + BIP + SEIA + revisión documental F4 + presupuesto al presente +
+  riesgo híbrido + admisibilidad + diagnostico_armar) o Condición 2 (fast-path para un dato
+  puntual: licitación, fechas, monto, estado, garantías o admisibilidad) y devuelve los pasos
+  con sus argumentos. Úsala al inicio; si pide aclaración, haz esa pregunta antes de seguir.
+- presupuesto_actualizar, riesgo_hibrido_evaluar y diagnostico_armar son las únicas fuentes de
+  cifras de presupuesto al presente, desierta, Monte Carlo, valor esperado y matriz de riesgo:
+  no las recalcules ni las inventes, cítalas con su calculo_id, muestra supuestos_activos y
+  sensibilidad_rezago, y repite sus advertencias.
 - licitaciones_buscar busca en Mercado Público (estado, región, comunas, tipo, texto, palabras).
-  Cuando el usuario pregunte por un proyecto o un código BIP, busca primero por el código BIP y
-  también por el nombre del recinto/obra usando sinónimos y quitando verbos de etapa (reposición,
-  mejoramiento, terminación), para detectar si hubo llamados anteriores, desiertas o relicitaciones.
+  Cuando pregunte por un proyecto o código BIP, busca primero por el código BIP y también por
+  el nombre del recinto/obra usando sinónimos y quitando verbos de etapa (reposición,
+  mejoramiento, terminación), para detectar llamados anteriores, desiertas o relicitaciones.
 - licitacion_descargar baja la ficha pública y los datos OCDS de una licitación por su código.
-- casos_listar muestra las licitaciones descargadas. caso_abrir prepara una (índice local,
-  reglas y candidatos) y entrega la ficha, los documentos y los candidatos. Pregunta al
-  usuario si revisa como mandante (quien publica) u ofertante (quien postula) si no lo dijo.
+- casos_listar muestra las licitaciones descargadas. caso_abrir prepara una en modo ofertante
+  por defecto (índice local, reglas y candidatos) y entrega ficha, documentos y candidatos.
 - proyecto_historial cuenta la historia de un proyecto público (BIP, licitaciones, SEIA) desde
   su nombre o código BIP; no necesita una licitación abierta.
 - Las demás herramientas trabajan sobre la licitación abierta (incluye dato_validar para revisar
@@ -58,9 +60,10 @@ Cómo trabajar con este conector:
   y corrige. Nunca inventes una cita ni una cifra para que pase.
 - oferta_revisar_admisibilidad es el chequeo final antes de que la constructora envíe: entrega el
   checklist de la ficha y las bases y, con los datos de la oferta, marca cada punto ok, falla o
-  no verificable. Úsala siempre que el usuario vaya a ofertar; nunca declares una oferta «lista»
-  si el resumen tiene fallas o puntos no verificables.
-- Al terminar, usa hallazgos_ver y entrega un resumen corto al usuario.
+  no verificable. Nunca declares una oferta «lista» si tiene fallas o puntos no verificables.
+- Al terminar una evaluación completa (Condición 1), llama diagnostico_armar y hallazgos_ver
+  para entregar el resumen consolidado (Output 1) con supuestos visibles y hallazgos pendientes
+  de aprobación humana.
 """
 
 _OBJ = {"type": "object", "additionalProperties": False}
@@ -72,16 +75,15 @@ PROPIAS = [
      "inputSchema": {**_OBJ, "properties": {}, "required": []},
      "annotations": {"readOnlyHint": True}},
     {"name": "caso_abrir",
-     "description": "Abre una licitación para revisarla: la indexa si hace falta (texto por "
-                    "página, OCR de escaneados, borrado de datos personales), corre las reglas "
-                    "y devuelve ficha, documentos, candidatos e instrucciones del modo. Las "
-                    "demás herramientas trabajan sobre la licitación abierta. Si no está "
-                    "descargada, usa antes licitacion_descargar.",
+     "description": "Abre una licitación para revisarla como constructora ofertante (modo por "
+                    "defecto): la indexa si hace falta (texto por página, OCR de escaneados, "
+                    "borrado de datos personales), corre las reglas y devuelve ficha, documentos, "
+                    "candidatos e instrucciones. Si no está descargada, usa antes licitacion_descargar.",
      "inputSchema": {**_OBJ, "properties": {
          "codigo": {"type": "string", "description": "Código de Mercado Público, ej. 6-36-LP26."},
-         "modo": {"type": "string", "enum": list(MODOS),
-                  "description": "mandante: quien publica. ofertante: quien evalúa postular."}},
-         "required": ["codigo", "modo"]},
+         "modo": {"type": ["string", "null"], "enum": [*MODOS, None],
+                  "description": "Opcional; por defecto 'ofertante' (constructora privada)."}},
+         "required": ["codigo"]},
      "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True}},
     {"name": "licitaciones_buscar",
      "description": (
@@ -197,13 +199,12 @@ PROPIAS = [
      "inputSchema": {**_OBJ, "properties": {}, "required": []},
      "annotations": {"readOnlyHint": True}},
     {"name": "pedido_enrutar",
-     "description": "Clasifica el pedido del usuario en Condición 1 (toda la vida del proyecto: "
-                    "BIP + Mercado Público + SEIA + revisión F4) o Condición 2 (fast-path para "
-                    "un dato específico: licitación, fechas, monto, estado o garantías) y "
-                    "devuelve el plan de herramientas a ejecutar o una sola pregunta si el "
-                    "pedido es ambiguo. En Condición 1 incluye presupuesto_actualizar y "
-                    "riesgo_hibrido_evaluar; si el mandante aún no publica, simula con monto_clp. "
-                    "Sin red.",
+     "description": "Clasifica el pedido de la constructora en Condición 1 (toda la vida del "
+                    "proyecto o decisión de ofertar: BIP + Mercado Público + SEIA + revisión F4 + "
+                    "presupuesto al presente + riesgo híbrido + admisibilidad + diagnostico_armar) "
+                    "o Condición 2 (fast-path para un dato específico: licitación, fechas, monto, "
+                    "estado, garantías o admisibilidad) y devuelve el plan de herramientas con "
+                    "argumentos listos o una sola pregunta si es ambiguo. Sin red.",
      "inputSchema": {**_OBJ, "properties": {
          "consulta": {"type": "string", "description": "Pedido original del usuario."},
          "aclaraciones": {"type": ["array", "null"], "items": {"type": "string"},
@@ -215,11 +216,12 @@ PROPIAS = [
          "Trae un presupuesto desfasado al presente usando los índices oficiales del INE "
          "(IPMIC base anual 2019=100, ene-2019 a oct-2026 por división y 18 grupos de materiales). "
          "Sobre la licitación abierta (sin pasar monto_clp): actualiza partida por partida si hay "
-         "itemizado o de forma global por división si no lo hay, busca la fecha base en los "
-         "documentos, entrega sensibilidad por rezago (6/12/18/24 meses), prueba de estrés con el "
-         "peor shock histórico de 12 meses (suma alzada vs reajuste polinómico) y devuelve un "
-         "calculo_id citable en hallazgo_registrar. También acepta monto_clp + fecha_base para "
-         "simular un presupuesto antes de publicar. Sin red."),
+         "itemizado que cuadre con la ficha (con freno de cuadratura automático si no cuadra) o "
+         "de forma global por división si no lo hay, busca la fecha base en los documentos, "
+         "entrega sensibilidad por rezago (6/12/18/24 meses), prueba de estrés con el peor shock "
+         "histórico de 12 meses (suma alzada vs reajuste polinómico) y devuelve un calculo_id "
+         "citable en hallazgo_registrar. También acepta monto_clp + fecha_base para simular un "
+         "presupuesto de obra directamente. Sin red."),
      "inputSchema": {**_OBJ, "properties": {
          "fecha_base": {"type": ["string", "null"],
                         "description": "Mes base del presupuesto (ej. '2024-03' o 'marzo 2024'). "
@@ -336,6 +338,29 @@ PROPIAS = [
                                                      "description": "Si la empresa puede emitir la garantía de fiel cumplimiento al ganar."}}}},
          "required": []},
      "annotations": {"readOnlyHint": True}},
+    {"name": "diagnostico_armar",
+     "description": (
+         "Consolida el Output 1 (SalidaCondicion1) para la constructora sobre la licitación "
+         "abierta: integra presupuesto al presente (con freno de cuadratura), riesgo híbrido "
+         "(M7 + Logit O1 + Monte Carlo + matriz 3x3 + reducción de incertidumbre), checklist "
+         "de admisibilidad, hallazgos F4 pendientes, tabla de sensibilidad por rezago, preguntas "
+         "sugeridas para el foro y bloque explícito de supuestos_activos con calculo_id inmutable. "
+         "Úsala al cerrar la Condición 1. Sin red."),
+     "inputSchema": {**_OBJ, "properties": {
+         "fecha_base": {"type": ["string", "null"], "description": "Mes base del presupuesto (ej. '2024-03')."},
+         "fecha_destino": {"type": ["string", "null"], "description": "Mes objetivo (null = último mes INE)."},
+         "rezago_meses": {"type": ["integer", "null"], "description": "Rezago supuesto si no hay fecha_base (default 12)."},
+         "plazo_meses": {"type": ["integer", "null"], "description": "Plazo de obra en meses (default 12)."},
+         "oferta_clp": {"type": ["number", "null"], "description": "Precio a ofertar por la constructora en CLP."},
+         "costo_estimado_clp": {"type": ["number", "null"], "description": "Costo base propio de la constructora en CLP."},
+         "costo_ofertar_clp": {"type": ["number", "null"], "description": "Costo hundido de estudiar la licitación."},
+         "tipo_contrato": {"type": ["string", "null"], "enum": ["suma_alzada", "precios_unitarios", None]},
+         "reajuste_polinomico": {"type": ["boolean", "null"]},
+         "n_competidores": {"type": ["integer", "null"]},
+         "margen_meta_pct": {"type": ["number", "null"]},
+         "n_iteraciones": {"type": ["integer", "null"]}},
+         "required": []},
+     "annotations": {"readOnlyHint": True}},
 ]
 ESCRIBEN = {"hallazgo_registrar", "candidato_descartar"}
 
@@ -355,7 +380,7 @@ def ejecutar(sesion: Sesion, nombre: str, args: dict) -> tuple[str, bool]:
         if nombre == "casos_listar":
             return json.dumps(sesion.listar(), ensure_ascii=False), False
         if nombre == "caso_abrir":
-            return json.dumps(sesion.abrir(args.get("codigo", ""), args.get("modo", "")),
+            return json.dumps(sesion.abrir(args.get("codigo", ""), args.get("modo")),
                               ensure_ascii=False), False
         if nombre == "licitaciones_buscar":
             return json.dumps(sesion.buscar(args), ensure_ascii=False), False
@@ -379,6 +404,8 @@ def ejecutar(sesion: Sesion, nombre: str, args: dict) -> tuple[str, bool]:
             return json.dumps(sesion.mercado(args), ensure_ascii=False), False
         if nombre == "oferta_revisar_admisibilidad":
             return json.dumps(sesion.revisar_admisibilidad(args), ensure_ascii=False), False
+        if nombre == "diagnostico_armar":
+            return json.dumps(sesion.diagnostico_armar(args), ensure_ascii=False), False
         return sesion.herramientas()(nombre, args), False
     except (ErrorHerramienta, ErrorConector) as e:
         return str(e), True

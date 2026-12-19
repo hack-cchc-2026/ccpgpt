@@ -74,11 +74,14 @@ python -m conector               # servidor MCP local (ver docs/conector.md para
 pytest -q                        # suite completa, sin red
 ```
 
-Flujo típico en la IA de la persona: `pedido_enrutar` → `licitacion_descargar` → `caso_abrir` →
-`presupuesto_actualizar` → `riesgo_hibrido_evaluar` → `oferta_revisar_admisibilidad` →
-`hallazgos_ver`. Los adjuntos de Mercado Público piden un CAPTCHA humano: se bajan con la extensión
-de Chrome (`extension-chrome/`) y `python -m extractor adjuntos`. Garantías, anexos exigidos y
-fechas vienen en la ficha, sin CAPTCHA.
+Flujo típico en la IA de la constructora (modo `ofertante` por defecto): `pedido_enrutar` →
+`licitacion_descargar` → `caso_abrir` → `presupuesto_actualizar` → `riesgo_hibrido_evaluar` →
+`oferta_revisar_admisibilidad` → `diagnostico_armar` → `hallazgos_ver`. Los adjuntos de Mercado
+Público piden un CAPTCHA humano: se bajan con la extensión de Chrome (`extension-chrome/`) y
+`python -m extractor adjuntos`. Garantías, anexos exigidos y fechas vienen en la ficha, sin CAPTCHA.
+
+Documentos clave: [flujo actual](docs/flujo-propuesto.md) · [conector MCP](docs/conector.md) ·
+[extractor MP](docs/extractor.md) · [BIP](docs/bip.md) · [SEIA](docs/sea.md).
 
 ## Visión (después de la hackathon)
 

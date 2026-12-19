@@ -126,7 +126,9 @@ def test_hibrido_sobre_caso_c01_y_puertos_router():
     res = evaluar_riesgo_hibrido_caso(
         indice, "C01", fecha_base="2021-01", fecha_destino="2026-10", n_iteraciones=1500
     )
-    assert res["presupuesto_al_presente"]["resumen"]["metodo_principal"] == "por_partida"
+    # C01 tiene itemizado ($146,5M) vs ficha ($450M): aplica freno de cuadratura usando ficha
+    assert res["presupuesto_al_presente"]["resumen"]["metodo_principal"] == "global_freno_cuadratura"
+    assert res["presupuesto_al_presente"]["resumen"]["monto_original_clp"] == 450_000_000
     assert res["desierta_m7"]["institucion_usada"] == "MOP"
     assert "grupo:95" in res["parametros_simulacion"]["canasta_ine"]
 

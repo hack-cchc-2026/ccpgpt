@@ -3,16 +3,21 @@
 Las empresas no trabajan con claves de API: usan su IA con su cuenta (Claude, ChatGPT, Copilot…). El conector expone el harness como **servidor MCP local**. La IA de la persona razona; nuestro código pone los documentos, las reglas y la verificación.
 
 ```
-IA de la persona (su cuenta, sin API key)
-        │ MCP (stdio, local)
+IA de la constructora (su cuenta, sin API key)
+        │ MCP (stdio, local · modo ofertante por defecto)
         ▼
 python -m conector
-  licitaciones_buscar · licitacion_descargar   (red: solo lectura, Mercado Público)
+  pedido_enrutar                               (Condición 1 vs Condición 2)
+  licitaciones_buscar · licitacion_descargar   (red: solo lectura, Mercado Público + UF)
+  proyecto_historial · seia_expediente         (historia BIP + MP + SEIA)
+  mercado_consultar                            (mindicador + INE IPMIC + comparables)
   casos_listar · caso_abrir · hallazgos_ver
-  docs_buscar · docs_leer_pagina · itemizado_ver · licitacion_ver
+  presupuesto_actualizar · riesgo_hibrido_evaluar · oferta_revisar_admisibilidad
+  diagnostico_armar                            (Output 1 consolidado + supuestos_activos)
+  docs_buscar · docs_leer_pagina · itemizado_ver · licitacion_ver · dato_validar
   hallazgo_registrar (F4) · candidato_descartar
         │
-  F0 índice + OCR + borrado de datos personales · F2 reglas · registro local
+  F0 índice + OCR + borrado de datos personales · F2 reglas · registro local (calculo_id inmutable)
 ```
 
 ## Qué garantiza y qué no

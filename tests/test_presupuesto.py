@@ -162,7 +162,11 @@ def test_actualizar_caso_c01_por_partida_y_estres():
     assert datos["cuadratura_ficha_itemizado"] is not None
 
     res = actualizar_presupuesto_caso(indice, "C01", fecha_base="2020-12", fecha_destino="2026-10")
-    assert res["resumen"]["metodo_principal"] == "por_partida"
+    # C01 tiene itemizado ($146,5M) vs ficha ($450M, razón 0,33): activa el freno de cuadratura
+    assert res["resumen"]["metodo_principal"] == "global_freno_cuadratura"
+    assert res["resumen"]["freno_cuadratura_aplicado"] is True
+    assert res["resumen"]["monto_original_clp"] == 450_000_000
+    assert res["cuadratura_ficha_itemizado"]["freno_aplicado"] is True
     assert res["origen_fecha_base"]["tipo"] == "usuario"
     assert res["resumen"]["monto_actualizado_clp"] > res["resumen"]["monto_original_clp"]
     cobertura = res["actualizacion_por_partida"]["cobertura_clasificacion"]
@@ -172,6 +176,30 @@ def test_actualizar_caso_c01_por_partida_y_estres():
     assert (estres["suma_alzada_sin_reajuste"]["erosion_margen_pp"]
             > estres["con_reajuste_polinomico"]["erosion_margen_pp"])
     assert len(res["sensibilidad_rezago"]) == 4
+
+
+def test_actualizar_por_partida_cuando_itemizado_cuadra_con_ficha():
+    db = sqlite3.connect(":memory:")
+    indice = Indice(db, ocr=(None, None))
+    db.execute(
+        "INSERT INTO licitaciones (caso_id, datos_json) VALUES (?, ?)",
+        ("OK1", json.dumps({
+            "codigo": "OK1", "nombre": "Reposición puente", "mandante": "MOP",
+            "tipo_mandante": "MOP", "tipo_licitacion": "O1",
+            "monto_estimado_clp": 100_000_000,
+            "fechas": {"publicacion": "2026-06-01"},
+            "documentos": [{"doc_id": "IT-01", "tipo": "itemizado"}],
+        })),
+    )
+    db.execute(
+        "INSERT INTO partidas VALUES (?,?,?,?,?,?,?,?,?,?)",
+        ("OK1", "IT-01", 1, "1.1", "1", "Hormigón G25 losa", "m3", "100", "1000000", 0),
+    )
+    db.commit()
+    res = actualizar_presupuesto_caso(indice, "OK1", fecha_base="2023-06", fecha_destino="2026-10")
+    assert res["resumen"]["metodo_principal"] == "por_partida"
+    assert res["resumen"]["freno_cuadratura_aplicado"] is False
+    assert res["resumen"]["monto_original_clp"] == 100_000_000
 
 
 def test_detectar_fecha_base_en_documentos_indexados():
@@ -238,7 +266,8 @@ def test_mcp_presupuesto_actualizar_abierto_y_directo():
             assert not r2.is_error
             d2 = json.loads(r2.content[0].text)
             assert d2["calculo_id"].startswith("pres-")
-            assert d2["resumen"]["metodo_principal"] == "por_partida"
+            assert d2["resumen"]["metodo_principal"] == "global_freno_cuadratura"
+            assert d2["resumen"]["monto_original_clp"] == 450_000_000
             assert d2["calculo_id"] in sesion.registro.calculos("C01", [d2["calculo_id"]])
 
             # Sin mes de precios: se supone un rezago de 12 meses y la respuesta lo marca
