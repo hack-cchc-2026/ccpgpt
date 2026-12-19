@@ -1,5 +1,5 @@
 /** Íconos de interfaz de trazo fino (1.5 px), uno por sección del panel. */
-export type NombreIcono = 'bandeja' | 'hallazgos' | 'presupuesto' | 'entregables' | 'historial' | 'perfil' | 'flecha' | 'filtro'
+export type NombreIcono = 'bandeja' | 'hallazgos' | 'presupuesto' | 'entregables' | 'historial' | 'perfil' | 'flecha' | 'filtro' | 'ia' | 'consulta'
 
 const trazos: Record<NombreIcono, string> = {
   bandeja: 'M3 13h4l2 3h6l2-3h4M5 5h14l2 8v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5l2-8Z',
@@ -10,6 +10,8 @@ const trazos: Record<NombreIcono, string> = {
   perfil: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8a7 7 0 0 1 14 0',
   flecha: 'M5 12h14m-5-5 5 5-5 5',
   filtro: 'm6 9 6 6 6-6',
+  consulta: 'M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-9l-5 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm4 6h.01M12 11h.01M16 11h.01',
+  ia: 'M9 3v3m6-3v3M9 18v3m6-3v3M3 9h3m-3 6h3m12-6h3m-3 6h3M7 6h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Zm3 4h4v4h-4z',
 }
 
 export function Icono({ nombre, className }: { nombre: NombreIcono; className?: string }) {
