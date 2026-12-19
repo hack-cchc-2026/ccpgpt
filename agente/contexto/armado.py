@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 
 from agente.herramientas.catalogo import CATALOGO
+from agente.herramientas.ejecutor import Herramientas
 from agente.tipos import Modo, Perfil, Tarea
 
 _DIR = Path(__file__).parent
@@ -44,10 +45,20 @@ def primer_mensaje(tarea: Tarea, perfil: Perfil | None, ficha: dict | None,
     return {"role": "user", "content": [{"type": "text", "text": texto}]}
 
 
+def herramientas_disponibles() -> list[dict]:
+    """Las del catálogo que ya tienen implementación, en el orden fijo del catálogo.
+
+    Mostrarle al modelo una herramienta que solo responde «aún no disponible» le cuesta una
+    vuelta completa por cada intento. Al implementar una, entra sola al prefijo (y la caché
+    se invalida una vez).
+    """
+    return [h for h in CATALOGO if hasattr(Herramientas, f"_{h['name']}")]
+
+
 def armar_request(tarea: Tarea, perfil: Perfil | None, ficha: dict | None = None,
                   candidatos: list[dict] | None = None) -> dict:
     return {
-        "tools": CATALOGO,
+        "tools": herramientas_disponibles(),
         "system": armar_system(tarea.modo),
         "messages": [primer_mensaje(tarea, perfil, ficha, candidatos or [])],
     }

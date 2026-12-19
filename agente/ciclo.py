@@ -69,6 +69,13 @@ def _ejecutar_herramientas(resp, ejecutar, errores: dict, trazas, ctx, i) -> lis
             err = str(e)
             resultados.append({"type": "tool_result", "tool_use_id": b.id,
                                "content": err, "is_error": True})
+        except Exception as e:                 # bug de la herramienta: no tumba la revisión
+            errores[b.name] = errores.get(b.name, 0) + 1
+            err = f"interno: {type(e).__name__}: {e}"
+            resultados.append({"type": "tool_result", "tool_use_id": b.id, "is_error": True,
+                               "content": f"{b.name} tuvo un error interno y no respondió. No es "
+                                          "un problema de tu llamada: no la repitas igual; sigue "
+                                          "con otra herramienta o con lo que ya tienes."})
         trazas.registrar_herramienta(ctx, i, b.name, b.input, is_error=err is not None,
                                      error_msg=err,
                                      duracion_ms=(time.perf_counter() - t0) * 1000)
@@ -99,7 +106,17 @@ def ciclo(cliente, *, system: list, herramientas: list, mensajes: list,
         resp = None
         for intento in range(2):
             ts, t0 = time.time(), time.perf_counter()
-            resp = cliente.messages.create(**kwargs)
+            try:
+                resp = cliente.messages.create(**kwargs)
+            except Exception as e:
+                from agente.cliente import es_error_api
+                if not es_error_api(e):
+                    raise
+                # Ya se agotaron los reintentos del SDK. El estado quedó guardado en la
+                # vuelta anterior: correr de nuevo la fase retoma desde ahí.
+                return ResultadoCiclo("incompleta", mensajes, i, None,
+                                      f"API: {type(e).__name__}: {str(e)[:200]}. Se puede "
+                                      "retomar: el estado quedó guardado.", None, anomalias)
             trazas.registrar_llamada(ctx, i, resp, ts_inicio=ts,
                                      latencia_ms=(time.perf_counter() - t0) * 1000,
                                      modelo_pedido=modelo, effort=esfuerzo, hash_prefijo=hp)

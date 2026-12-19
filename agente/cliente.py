@@ -11,7 +11,7 @@ from pathlib import Path
 from anthropic.types import Message
 from pydantic import BaseModel
 
-from agente.config import DIR_GRABACIONES
+from agente.config import DIR_GRABACIONES, REINTENTOS_API, TIMEOUT_API_S
 from agente.ingesta.pii import ErrorPII, encontrar_pii_en
 
 
@@ -133,7 +133,13 @@ def _cliente_vivo():
 
     # .env manda sobre una variable heredada del entorno; la clave nunca se imprime.
     load_dotenv(override=True)
-    return anthropic.Anthropic()
+    return anthropic.Anthropic(max_retries=REINTENTOS_API, timeout=TIMEOUT_API_S)
+
+
+def es_error_api(exc: BaseException) -> bool:
+    """Error de la API o de la red hacia ella, que sigue después de los reintentos del SDK."""
+    import anthropic
+    return isinstance(exc, anthropic.APIError)
 
 
 def crear_cliente(modo: str | None = None, *, guion: list | None = None,

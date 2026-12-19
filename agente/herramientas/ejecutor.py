@@ -20,6 +20,10 @@ AVISO_SIN_TEXTO = ("Página escaneada sin texto: no hay OCR disponible en esta m
                    "puede citar; si es relevante, dilo en el resumen final.")
 
 NOMBRES = [h["name"] for h in CATALOGO]
+# Campos con valor por defecto claro: se aceptan ausentes (grabaciones previas a su creación).
+CON_DEFECTO = {"citas_adicionales"}
+REQUERIDOS = {h["name"]: [c for c in h["input_schema"].get("required", []) if c not in CON_DEFECTO]
+              for h in CATALOGO}
 MAX_PAGINAS_POR_LLAMADA = 10
 
 
@@ -40,6 +44,10 @@ class Herramientas:
         if metodo is None:
             raise ErrorHerramienta(f"{nombre} aún no está disponible en esta versión. "
                                    "Continúa con las demás herramientas.")
+        faltan = [c for c in REQUERIDOS[nombre] if c not in entrada]
+        if faltan:
+            raise ErrorHerramienta(f"Faltan campos en la llamada a {nombre}: {', '.join(faltan)}. "
+                                   "Envía todos los campos del esquema (null si no aplica).")
         return metodo(entrada)
 
     # --- Lectura -------------------------------------------------------------------
@@ -135,7 +143,7 @@ class Herramientas:
                        "estimacion_base": condiciones.get("estimacion_base"),
                        "financiamiento": condiciones.get("financiamiento"),
                        "adjudicacion": lic.get("adjudicacion"),
-                       "advertencia": "Monto tal como se publicó; revísalo con dato_validar."},
+                       "advertencia": "Monto tal como se publicó: puede estar redondeado o mezclar IVA."},
             "evaluacion": {"criterios": lic.get("criterios_evaluacion", []),
                            "requisitos_oferta": lic.get("requisitos_oferta", {})},
             "condiciones": {"contrato": condiciones, "garantias": lic.get("garantias", []),

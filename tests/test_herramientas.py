@@ -192,3 +192,19 @@ def test_base_antigua_sin_columna_se_migra():
     db.execute("INSERT INTO hallazgos (hallazgo_id, caso_id, modulo, tipo, severidad, doc_id, "
                "pagina, cita_textual) VALUES ('H-001','C01','C','x','alta','ET-01',1,'c')")
     assert Registro(db).hallazgos("C01")[0]["citas_adicionales"] == []
+
+
+def test_entrada_sin_campo_requerido_explica_cual(h):
+    with pytest.raises(ErrorHerramienta, match="Faltan campos.*doc_id, max_resultados"):
+        h("docs_buscar", {"consulta": "losa"})
+
+
+def test_el_modelo_solo_ve_herramientas_implementadas():
+    from agente.contexto.armado import herramientas_disponibles
+    from agente.herramientas.catalogo import CATALOGO
+    nombres = [x["name"] for x in herramientas_disponibles()]
+    assert nombres == [x["name"] for x in CATALOGO if x["name"] in nombres]       # orden fijo
+    assert all(hasattr(Herramientas, f"_{n}") for n in nombres)
+    texto = json.dumps(herramientas_disponibles(), ensure_ascii=False)
+    for ausente in {x["name"] for x in CATALOGO} - set(nombres):
+        assert ausente not in texto, f"una descripción manda a {ausente}, que no existe aún"

@@ -80,7 +80,7 @@ def main():
     salida = EVALS / "resultados" / f"{a.caso}-{a.modulo}-{a.cliente}-{a.etiqueta}.json"
     salida.parent.mkdir(exist_ok=True)
     salida.write_text(json.dumps(r, ensure_ascii=False, indent=1))
-    claves = ["estado_ciclo", "iteraciones", "precision", "cobertura", "cobertura_por_dificultad",
+    claves = ["estado_ciclo", "motivo", "iteraciones", "precision", "cobertura", "cobertura_por_dificultad",
               "falsos_positivos", "casi_defectos_marcados", "citas_validas",
               "numeros_huerfanos_detectados", "candidatos", "costo_usd", "tasa_acierto_cache",
               "prefijos_distintos", "latencia_s", "tokens", "anomalias"]

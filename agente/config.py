@@ -11,6 +11,10 @@ MAX_ITER = {"F1": 5, "F3": 25}
 MAX_REINTENTOS_HERRAMIENTA = 3        # errores seguidos por herramienta antes de bloquearla
 TOPE_COSTO_CASO_USD = 3.0
 
+# API: el SDK reintenta 429, 5xx, 529 (sobrecarga) y cortes de conexión con espera exponencial.
+REINTENTOS_API = 4
+TIMEOUT_API_S = 300                   # por llamada; una vuelta normal tarda segundos
+
 # Betas apagadas por defecto (§7). Si se encienden, se registra resp.model.
 USAR_FALLBACK = False
 TASK_BUDGET = None

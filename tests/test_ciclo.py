@@ -159,3 +159,56 @@ def test_grabar_y_repetir_un_ciclo_completo(tmp_path):
     r2, _, _ = correr(ClienteRepetidor(tmp_path))
     assert r1.estado == r2.estado == "completa"
     assert len(list(tmp_path.glob("*.json"))) == 2
+
+
+# --- Fallas que no deben tumbar la revisión ---------------------------------------------
+import anthropic  # noqa: E402  (solo los tests simulan errores del SDK)
+import httpx2  # noqa: E402
+
+_REQ = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
+
+
+def _api_529():
+    return anthropic.APIStatusError("Overloaded", response=httpx2.Response(529, request=_REQ),
+                                    body=None)
+
+
+def test_bug_interno_de_herramienta_vuelve_como_error_y_sigue():
+    def con_bug(nombre, entrada):
+        raise KeyError("capitulo")
+    r, _, t = correr([paso([h("t1", "docs_leer_pagina", {})], "tool_use"),
+                      paso([tx("Sigo con lo que tengo.")], "end_turn")], ejecutar=con_bug)
+    assert r.estado == "completa"
+    res = r.mensajes[2]["content"][0]
+    assert res["is_error"] and "error interno" in res["content"] and "KeyError" not in res["content"]
+    fila = t.db.execute("SELECT error_msg FROM pasos WHERE tipo='herramienta'").fetchone()
+    assert "KeyError" in fila[0]                         # el detalle queda en la traza
+
+
+def test_bug_repetido_bloquea_la_herramienta():
+    def con_bug(nombre, entrada):
+        raise ValueError("x")
+    guion = [paso([h(f"t{i}", "docs_leer_pagina", {})], "tool_use") for i in range(4)]
+    r, _, _ = correr(guion + [paso([tx("Listo.")], "end_turn")], ejecutar=con_bug,
+                     max_iter=6)
+    assert "quedó bloqueada" in r.mensajes[-2]["content"][0]["content"]
+
+
+@pytest.mark.parametrize("error", [
+    _api_529(), anthropic.APIConnectionError(request=_REQ), anthropic.APITimeoutError(request=_REQ)])
+def test_error_de_api_termina_incompleta_y_se_retoma(error):
+    t = Trazas()
+    r, _, _ = correr([paso([h("t1", "docs_leer_pagina", {})], "tool_use"), error], trazas=t)
+    assert r.estado == "incompleta" and r.motivo.startswith("API:") and "retomar" in r.motivo
+    r2, c2, _ = correr([paso([tx("Listo.")], "end_turn")], trazas=t)
+    assert r2.estado == "completa" and len(c2.pedidos[0]["messages"]) == 3
+
+
+def test_error_de_api_en_la_primera_llamada():
+    r, _, _ = correr([_api_529()])
+    assert r.estado == "incompleta" and r.iteraciones == 0
+
+
+def test_error_que_no_es_de_api_se_propaga():
+    with pytest.raises(RuntimeError):
+        correr([RuntimeError("bug del harness")])
