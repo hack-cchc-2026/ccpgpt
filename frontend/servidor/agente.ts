@@ -14,6 +14,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { promisify } from 'node:util'
 import type { Connect, Plugin } from 'vite'
+import { crearGestorChat } from './chat_agente.ts'
 
 const execFileAsync = promisify(execFile)
 
@@ -125,6 +126,7 @@ function iniciarLogin(cliente: string): Promise<{ estado: string; url: string | 
 
 export function crearPuente(opciones: Opciones) {
   const corridas = new Map<string, Corrida>()
+  const chat = crearGestorChat({ raiz: opciones.raiz, python: opciones.python })
   const casosDir = path.join(opciones.raiz, 'evals', 'casos')
   const fotosDir = path.join(opciones.raiz, 'fotos')
   const grabacionesDir = path.join(opciones.raiz, 'evals', 'grabaciones')
@@ -459,6 +461,36 @@ export function crearPuente(opciones: Opciones) {
         return json(res, conError ? 422 : 200, r)
       }
 
+      // POST /api/chat/sesiones {cliente?}: crea una sesión conversacional multi-turno
+      if (req.method === 'POST' && partes[1] === 'chat' && partes[2] === 'sesiones' && partes.length === 3) {
+        const { cliente = 'claude-code' } = await leerCuerpo(req)
+        const s = chat.crearSesion(esTexto(cliente) ? cliente : 'claude-code')
+        return json(res, 201, { id: s.id, cliente: s.cliente, creadaEn: s.creadaEn })
+      }
+
+      // POST /api/chat/sesiones/:id/mensajes {mensaje}: ejecuta un turno agéntico y transmite por SSE
+      if (req.method === 'POST' && partes[1] === 'chat' && partes[2] === 'sesiones' && partes[4] === 'mensajes' && partes.length === 5) {
+        const sesion = chat.obtenerSesion(partes[3])
+        if (!sesion) return json(res, 404, { error: 'sesión de chat no encontrada; inicia una nueva conversación' })
+        const { mensaje } = await leerCuerpo(req)
+        if (!esTexto(mensaje) || !mensaje.trim()) {
+          return json(res, 400, { error: 'escribe un mensaje para el agente' })
+        }
+        return chat.ejecutarTurnoSSE(sesion, mensaje.trim(), req, res)
+      }
+
+      // POST /api/chat/sesiones/:id/detener: detiene el turno activo
+      if (req.method === 'POST' && partes[1] === 'chat' && partes[2] === 'sesiones' && partes[4] === 'detener' && partes.length === 5) {
+        const detenida = chat.detenerTurno(partes[3])
+        return json(res, 200, { ok: detenida })
+      }
+
+      // DELETE /api/chat/sesiones/:id: cierra y limpia la sesión
+      if (req.method === 'DELETE' && partes[1] === 'chat' && partes[2] === 'sesiones' && partes.length === 4) {
+        chat.eliminarSesion(partes[3])
+        return json(res, 200, { ok: true })
+      }
+
       // POST /api/consulta {prompt, aclaraciones}: interpreta el input (Condición 1 o 2)
       if (req.method === 'POST' && partes[1] === 'consulta' && partes.length === 2) {
         const { prompt, aclaraciones, cliente } = await leerCuerpo(req)
@@ -582,7 +614,7 @@ export function crearPuente(opciones: Opciones) {
           })
         }
         if (!MODULOS.includes(modulo)) return json(res, 400, { error: `módulo no disponible: ${modulo}` })
-        if (!modosValidos.includes(cliente)) {
+        if (!modosValidos.includes(cliente as ModoCliente)) {
           return json(res, 400, {
             error: cliente === 'repetir'
               ? 'no hay grabaciones en evals/grabaciones/; graba una corrida primero con --cliente grabar'
@@ -592,7 +624,7 @@ export function crearPuente(opciones: Opciones) {
         if ([...corridas.values()].some((c) => c.estado === 'corriendo')) {
           return json(res, 409, { error: 'ya hay una corrida en curso' })
         }
-        return json(res, 201, resumen(lanzar(caso, modulo, cliente)))
+        return json(res, 201, resumen(lanzar(caso, modulo, cliente as ModoCliente)))
       }
 
       // GET /api/corridas/:id/eventos
@@ -619,6 +651,7 @@ export function crearPuente(opciones: Opciones) {
 
   function detenerTodo() {
     for (const c of corridas.values()) if (c.estado === 'corriendo') c.proceso.kill('SIGTERM')
+    chat.detenerTodo()
   }
 
   return { middleware, detenerTodo }

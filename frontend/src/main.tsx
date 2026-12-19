@@ -89,7 +89,7 @@ function Shell() {
               </Link>
             )}
           </header>
-          <div className="contenido" role="main">
+          <div className={`contenido${pathname === '/consulta' ? ' contenido--workbench' : ''}`} role="main">
             <div className="pagina" key={pathname.split('/').slice(0, 3).join('/')}>
               <Outlet context={{ perfil } satisfies Ctx} />
             </div>

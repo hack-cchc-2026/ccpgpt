@@ -103,6 +103,41 @@ export interface RespuestaConector {
   clientes: ClienteIA[]
 }
 
+// --- Chat agéntico multi-turno (SSE sobre Claude Code + MCP ccpgpt) ---
+export interface SesionChatAPI {
+  id: string
+  cliente: string
+  creadaEn: number
+}
+
+export interface OpcionRecomendada {
+  label: string
+  prompt: string
+  tipo?: 'seleccionar' | 'analizar' | 'explorar'
+}
+
+export interface HerramientaChat {
+  id: string
+  nombre: string
+  etiqueta: string
+  input: Record<string, unknown> | null
+  estado: 'corriendo' | 'ok' | 'error'
+  duracionMs?: number
+  resumen?: string
+  datos?: Record<string, unknown> | null
+  errorTexto?: string | null
+}
+
+export type EventoChatSSE =
+  | { tipo: 'inicio'; datos: { turnoId: string; sessionId: string; claudeSessionId: string | null; model: string | null } }
+  | { tipo: 'pensando'; datos: { activo: boolean; delta?: string } }
+  | { tipo: 'herramienta_inicio'; datos: { id: string; nombre: string; etiqueta: string; input: Record<string, unknown> | null } }
+  | { tipo: 'herramienta_args'; datos: { id: string; nombre: string; etiqueta: string; input: Record<string, unknown> } }
+  | { tipo: 'herramienta_fin'; datos: { id: string; nombre: string; etiqueta: string; input: Record<string, unknown> | null; ok: boolean; duracionMs: number; resumen: string; datos: Record<string, unknown> | null; errorTexto: string | null } }
+  | { tipo: 'texto'; datos: { delta: string } }
+  | { tipo: 'fin'; datos: { turnoId: string; sessionId: string; ok: boolean; duracionMs: number; costoUsd: number | null; textoFinal: string; error: string | null } }
+  | { tipo: 'error'; datos: { mensaje: string } }
+
 
 
 // --- Input del usuario: enrutador Condición 1 / Condición 2 ---
@@ -306,6 +341,72 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ cliente }),
     }),
+  crearSesionChat: (cliente = 'claude-code') =>
+    pedir<SesionChatAPI>('/api/chat/sesiones', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cliente }),
+    }),
+  detenerTurnoChat: (sesionId: string) =>
+    pedir<{ ok: boolean }>(`/api/chat/sesiones/${encodeURIComponent(sesionId)}/detener`, { method: 'POST' }),
+  eliminarSesionChat: (sesionId: string) =>
+    pedir<{ ok: boolean }>(`/api/chat/sesiones/${encodeURIComponent(sesionId)}`, { method: 'DELETE' }),
+  /** Envía un mensaje en una sesión y entrega cada evento SSE del agente en vivo. */
+  enviarMensajeChat: async (
+    sesionId: string,
+    mensaje: string,
+    onEvento: (ev: EventoChatSSE) => void,
+    signal?: AbortSignal,
+  ): Promise<void> => {
+    const resp = await fetch(`/api/chat/sesiones/${encodeURIComponent(sesionId)}/mensajes`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mensaje }),
+      signal,
+    })
+    if (!resp.ok) {
+      let errMsg = `Error ${resp.status}`
+      try {
+        const j = await resp.json()
+        if (j?.error) errMsg = String(j.error)
+      } catch {
+        // cuerpo no JSON
+      }
+      throw new Error(errMsg)
+    }
+    const reader = resp.body?.getReader()
+    if (!reader) throw new Error('El servidor no devolvió un flujo de eventos.')
+
+    const decoder = new TextDecoder('utf-8')
+    let buffer = ''
+
+    const procesarBloque = (bloque: string) => {
+      const lineas = bloque.split('\n')
+      let tipo = ''
+      const datosLineas: string[] = []
+      for (const l of lineas) {
+        if (l.startsWith('event:')) tipo = l.slice(6).trim()
+        else if (l.startsWith('data:')) datosLineas.push(l.slice(5).trimStart())
+      }
+      if (!tipo || !datosLineas.length) return
+      try {
+        const datos = JSON.parse(datosLineas.join('\n'))
+        onEvento({ tipo, datos } as EventoChatSSE)
+      } catch {
+        // ignorar evento mal formado
+      }
+    }
+
+    while (true) {
+      const { value, done } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      const bloques = buffer.split('\n\n')
+      buffer = bloques.pop() ?? ''
+      for (const b of bloques) procesarBloque(b)
+    }
+    if (buffer.trim()) procesarBloque(buffer)
+  },
 }
 
 export function usePeticion<T>(f: () => Promise<T>) {
