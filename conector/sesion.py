@@ -39,6 +39,34 @@ def _dir_descargas_por_defecto() -> Path:
     return Path(extra[0]) if extra else RAIZ / "fotos"
 
 
+def _sin_pii(obj):
+    """Borra RUT, correos, teléfonos y nombres de personas de los textos, sin tocar códigos ni enlaces."""
+    from agente.ingesta.pii import TablaPII, borrar_pii
+    tabla = TablaPII()
+
+    def ir(x):
+        if isinstance(x, dict):
+            return {k: ir(v) for k, v in x.items()}
+        if isinstance(x, (list, tuple)):
+            return [ir(v) for v in x]
+        return borrar_pii(x, tabla) if isinstance(x, str) and not x.startswith("http") else x
+    return ir(obj)
+
+
+MAX_OBSERVACION = 700
+
+
+def _resumir_proyecto(r: dict) -> dict:
+    """Lo que la IA necesita para responder, sin los registros crudos del BIP."""
+    p = {k: v for k, v in r["proyecto"].items() if k not in ("registros_completos", "ejecucion_presupuestaria")}
+    p["historial"] = [{**h, "observaciones_rate": (h["observaciones_rate"] or "")[:MAX_OBSERVACION] or None}
+                      for h in p["historial"]]
+    seia = {**r["seia"], "expedientes": [{k: v for k, v in e.items() if k not in ("documentos", "descripcion")}
+                                         for e in r["seia"]["expedientes"]]}
+    return _sin_pii({"estado": "ok", "fuente": r["fuente"], "interpretacion": r["interpretacion"], "proyecto": p,
+                     "mercado_publico": r["mercado_publico"], "seia": seia, "linea_de_tiempo": r["linea_de_tiempo"]})
+
+
 class Sesion:
     def __init__(self, db_ruta: Path | str | None = None, ocr=None, get=None, post=None,
                  dir_descargas: Path | None = None):
@@ -160,6 +188,35 @@ class Sesion:
                     "Abre la licitación con caso_abrir. Las bases y EETT (adjuntos) no se bajan "
                     "solas: Mercado Público pide un CAPTCHA. Si el usuario las quiere, que corra "
                     f"«python -m extractor adjuntos {codigo}» con la extensión ccpgpt de Chrome.")}
+
+    # --- Proyectos de inversión: BIP + Mercado Público + SEIA ---------------------------
+    def proyecto(self, consulta: str) -> dict:
+        try:
+            from bip import bip_tool
+        except ImportError as e:
+            raise ErrorConector("Falta instalar el tool del BIP: pip install -e \".[bip]\"") from e
+        if not (bip_tool.DATOS / "bip" / "bip.parquet").exists():      # son ~335 MB: no se bajan sin avisar
+            raise ErrorConector("Falta la base del BIP (~335 MB, una vez al mes). Pide al usuario que corra "
+                                "«python -m bip --actualizar» en la carpeta del repositorio.")
+        r = bip_tool.rastrear(consulta)
+        if r["estado"] != "ok":
+            return {k: r.get(k) for k in ("estado", "mensaje", "interpretacion", "coincidencias", "candidatos")}
+        return _resumir_proyecto(r)
+
+    def expediente_seia(self, expediente: str) -> dict:
+        from sea import almacen
+        from sea.red import ErrorSeia
+        try:
+            ide = almacen.validar_id(expediente)
+            e = almacen.leer(ide)
+        except ErrorSeia as err:
+            raise ErrorConector(str(err)) from err
+        if e is None:
+            raise ErrorConector(
+                f"El expediente {ide} no está guardado. El SEIA bloquea consultas automáticas, así que lo guarda la "
+                f"persona: 1) «python -m sea abrir {ide}» abre sus dos páginas; 2) guardarlas con Ctrl+S; 3) «python -m "
+                f"sea importar {ide} ficha.html documentos.html».")
+        return _sin_pii(e)
 
     def _candidatos(self, codigo: str) -> list[dict]:
         filas = self.db.execute("SELECT datos_json, estado FROM candidatos WHERE caso_id=?",

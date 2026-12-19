@@ -706,11 +706,14 @@ def rastrear(nombre, listar=False, mercado_publico=True):
         "desde": p["desde"], "hasta": p["hasta"], "contrato_vigente_clp": p["contrato_vigente_clp"]}
 
     r["mercado_publico"] = None
+    from bip.licitaciones import buscar_licitaciones, calce, linea_de_tiempo  # usa el extractor del equipo
+    from sea.vinculos import buscar_expedientes
     if mercado_publico:
-        from bip.licitaciones import buscar_licitaciones, linea_de_tiempo  # usa el extractor del equipo
         r["mercado_publico"] = buscar_licitaciones(**r["consulta_mercado_publico"])
-        r["linea_de_tiempo"] = linea_de_tiempo(p, r["mercado_publico"]["licitaciones"])
-    # TODO: conectar el SEA aquí, del mismo modo, cuando exista su extractor.
+    # SEIA: solo lee los expedientes guardados en local (docs/sea.md); no usa la red.
+    r["seia"] = {"declarado_en_bip": p["seia"], **buscar_expedientes(
+        calce=lambda nombres, texto: calce(nombres, texto, bip.pesos), **r["consulta_mercado_publico"])}
+    r["linea_de_tiempo"] = linea_de_tiempo(p, (r["mercado_publico"] or {}).get("licitaciones", ()), r["seia"]["expedientes"])
     return r
 
 
@@ -756,6 +759,17 @@ def a_markdown(r):
         else:
             L.append("No se encontraron licitaciones de este proyecto.")
         L += ["", *["Aviso: no se pudo consultar %s" % e for e in mp["errores"]]]
+    sea = r.get("seia")
+    if sea:
+        L += ["", "## Evaluación ambiental (SEIA)", "", "El BIP declara: %s." % celda(sea["declarado_en_bip"])]
+        if sea["aviso"]:
+            L += ["", sea["aviso"]]
+        for e in sea["expedientes"]:
+            L += ["", "### [%s](%s)" % (celda(e.get("nombre")), e["url"]), "",
+                  "Estado: %s · %s · %s (%s)" % (celda(e.get("estado")), celda(e.get("forma")), e["confianza"], e["evidencia"]), ""]
+            L += ["- %s **%s** %s%s" % (h["fecha"] or "s/f", h["etapa"], h["detalle"] or "",
+                                        " ([archivo](%s))" % h["url"] if h["url"] else "") for h in e.get("hitos", [])]
+            L += ["- [%s](%s) %s" % (celda(d["nombre"]), d["url"], d["fecha"] or "") for d in e.get("documentos", []) if d["tipo"] == "rca"]
     obs = [h for h in p["historial"] if h["observaciones_rate"]]
     if obs:
         L += ["", "## Observaciones del análisis técnico (RATE)"]

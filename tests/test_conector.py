@@ -36,8 +36,9 @@ def conversar(pasos, sesion=None):
 
 def test_expone_las_herramientas_del_harness_y_las_del_conector():
     nombres, _ = conversar([])
-    assert nombres[:5] == ["casos_listar", "caso_abrir", "licitaciones_buscar",
-                           "licitacion_descargar", "hallazgos_ver"]
+    assert nombres[:4] == ["casos_listar", "caso_abrir", "licitaciones_buscar",
+                           "licitacion_descargar"]
+    assert {"proyecto_historial", "seia_expediente", "hallazgos_ver"} <= set(nombres)
     assert {"docs_buscar", "hallazgo_registrar", "candidato_descartar"} <= set(nombres)
     assert "dato_validar" in nombres
     assert "riesgo_predecir" not in nombres                    # sin implementar: no se muestra

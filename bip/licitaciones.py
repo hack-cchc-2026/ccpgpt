@@ -32,7 +32,7 @@ def _regiones(region):
     return VECINAS.get(r, [r]) if r != -1 else [None]
 
 
-def _calce(nombres, texto, pesos):
+def calce(nombres, texto, pesos):
     """Parte del nombre del proyecto (0 a 1) que aparece en el texto; las palabras raras pesan más."""
     hay, mejor = set(b.tokens(texto)), 0.0
     for n in nombres:
@@ -82,8 +82,8 @@ def buscar_licitaciones(codigo_bip, codigos_alternativos=(), nombres=(), institu
         for reg in _regiones(region):
             for x in pedir("nombre «%s»%s" % (" ".join(palabras), " en región %s" % reg if reg else ""),
                            texto=" ".join(palabras), region=reg, max_resultados=30):
-                en_nombre = _calce(nombres, x.get("nombre"), pesos)
-                en_todo = _calce(nombres, "%s %s" % (x.get("nombre"), x.get("descripcion")), pesos)
+                en_nombre = calce(nombres, x.get("nombre"), pesos)
+                en_todo = calce(nombres, "%s %s" % (x.get("nombre"), x.get("descripcion")), pesos)
                 obra = bool(set(b.normalizar(x.get("nombre") or "").split()) & DE_PROYECTO)
                 if en_nombre >= POSIBLE:
                     ev = "su nombre contiene %d%% del nombre del proyecto" % round(100 * en_nombre)
@@ -100,8 +100,8 @@ def buscar_licitaciones(codigo_bip, codigos_alternativos=(), nombres=(), institu
             "consultas": consultas, "errores": errores}
 
 
-def linea_de_tiempo(proyecto, licitaciones):
-    """Una sola historia: postulaciones del BIP y licitaciones confirmadas o probables, en orden."""
+def linea_de_tiempo(proyecto, licitaciones=(), expedientes=()):
+    """Una sola historia: BIP, licitaciones y evaluación ambiental (solo lo confirmado o probable), en orden."""
     hechos = []
     for h in proyecto["historial"]:
         hechos.append({"fecha": str(h["anio"]), "fuente": "BIP", "referencia": proyecto["codigo_bip"],
@@ -111,4 +111,9 @@ def linea_de_tiempo(proyecto, licitaciones):
         if x["confianza"] != "posible":
             hechos.append({"fecha": x["fecha_publicacion"] or "", "fuente": "Mercado Público", "referencia": x["codigo"],
                            "hecho": "Licita «%s»: %s" % (x["nombre"], x["estado"]), "confianza": x["confianza"]})
+    for e in expedientes:
+        if e["confianza"] != "posible":
+            for h in e.get("hitos", []):
+                hechos.append({"fecha": h["fecha"] or "", "fuente": "SEIA", "referencia": e["id_expediente"],
+                               "hecho": h["etapa"] + (": " + h["detalle"] if h["detalle"] else ""), "confianza": e["confianza"]})
     return sorted(hechos, key=lambda h: (h["fecha"], h["fuente"]))
