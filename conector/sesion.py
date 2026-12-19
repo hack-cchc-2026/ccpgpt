@@ -1374,5 +1374,57 @@ class Sesion:
         cid = self.registro.guardar_calculo(codigo, "postulacion_preparar", {"codigo": codigo, "rut": rut}, salida, "post")
         return {"calculo_id": cid, **salida}
 
+    def analizar_competidores(self, args: dict) -> dict:
+        """Perfil histórico de competidores interesados y piso esperado de precio rival."""
+        from agente.reglas.competidores import analizar_competidores, analizar_competidores_caso
+
+        competidores = args.get("competidores")
+        if competidores is not None:
+            if not isinstance(competidores, list) or any(not isinstance(x, str) for x in competidores):
+                raise ErrorConector("«competidores» debe ser una lista de nombres o RUTs de empresas.")
+        texto_acta = _texto_opcional(args, "texto_acta")
+        presupuesto = _numero(args, "presupuesto_oficial_clp", None, positivo=True)
+        oferta = _numero(args, "oferta_propia_clp", None, positivo=True)
+        costo = _numero(args, "costo_estimado_clp", None, positivo=True)
+        region = _texto_opcional(args, "region")
+        excluir_rut = _texto_opcional(args, "excluir_rut")
+        prob_oferte = _numero(args, "prob_asistente_oferte", None, minimo=0.05)
+        if prob_oferte is not None and prob_oferte > 1.0:
+            raise ErrorConector("«prob_asistente_oferte» debe estar entre 0,05 y 1,0.")
+
+        codigo_abierto = self._leer("caso")
+        try:
+            if codigo_abierto:
+                res = analizar_competidores_caso(
+                    self.indice,
+                    codigo_abierto,
+                    competidores=competidores,
+                    texto_acta=texto_acta,
+                    presupuesto_oficial_clp=presupuesto,
+                    oferta_propia_clp=oferta,
+                    costo_estimado_clp=costo,
+                    prob_asistente_oferte=prob_oferte,
+                    excluir_rut=excluir_rut,
+                )
+                cid = self.registro.guardar_calculo(codigo_abierto, "competidores_analizar", args, res, "comp")
+                return {"calculo_id": cid, **res}
+            if not competidores and not texto_acta:
+                raise ErrorConector(
+                    "Indica al menos una lista de «competidores» (nombres o RUTs), un «texto_acta» "
+                    "de visita a terreno, o abre antes una licitación con caso_abrir."
+                )
+            return analizar_competidores(
+                competidores=competidores,
+                texto_acta=texto_acta,
+                presupuesto_oficial_clp=presupuesto,
+                oferta_propia_clp=oferta,
+                costo_estimado_clp=costo,
+                region=region,
+                prob_asistente_oferte=prob_oferte,
+                excluir_rut=excluir_rut,
+            )
+        except (ValueError, FileNotFoundError) as e:
+            raise ErrorConector(str(e)) from e
+
 
 HERRAMIENTAS_CASO = [h["name"] for h in herramientas_disponibles()]

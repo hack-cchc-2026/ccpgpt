@@ -6,6 +6,8 @@ import { escribirMemoria, unaVez, useMemoria } from '../ui/memoria.ts'
 import { alAbrirChat, avisarChatActual, avisarChats, useChatsRecientes } from '../ui/chats.ts'
 import { extraerTextoYOpciones, MarkdownChat } from './MarkdownChat.tsx'
 import { derivarEstadoPanel, PanelHallazgos } from './PanelHallazgos.tsx'
+import { TrazoPensando } from '../ui/trazo.tsx'
+import { detalleHerramienta, etiquetaHerramienta, resultadoHerramienta } from '../ui/herramientas.ts'
 
 interface MensajeUsuario {
   id: string
@@ -61,15 +63,6 @@ const EJEMPLOS = [
     texto: 'Quiero la historia completa en el BIP y Mercado Público de la pavimentación en El Tabo',
   },
 ]
-
-function resumirArgsCorto(input: Record<string, unknown> | null): string {
-  if (!input) return ''
-  const vals = Object.entries(input)
-    .filter(([, v]) => v !== null && v !== undefined && v !== '' && !(Array.isArray(v) && v.length === 0))
-    .slice(0, 2)
-    .map(([k, v]) => `${k}=${Array.isArray(v) ? v.join(',') : String(v)}`)
-  return vals.join(' · ')
-}
 
 export function Consulta() {
   const [clis, setClis] = useState<CliIA[] | null>(null)
@@ -446,13 +439,6 @@ export function Consulta() {
       {/* COLUMNA IZQUIERDA: CHATBOT AGÉNTICO MULTI-TURNO */}
       <section className="chat-pane vidrio" aria-label="Chat con el copiloto de licitaciones">
         <header className="chat-cab">
-          <div className="chat-cab__izq">
-            <span className={`punto${ocupado ? ' punto--trabajando' : ''}`} />
-            <div className="chat-cab__tit">
-              <h1>Copiloto</h1>
-              <span className="nota">{ia.nombre} · MCP en vivo</span>
-            </div>
-          </div>
           <div className="chat-cab__der">
             {mensajes.length > 0 && (
               <button type="button" className="btn btn--secondary btn--sm" onClick={nuevaConversacion}>
@@ -532,13 +518,11 @@ export function Consulta() {
 
                 return (
                   <article key={m.id} className="msg msg--asistente">
-                    <div className="msg__cab">
-                      <span className="msg__marca mono">R/</span>
-                      <span className="msg__nombre">Copiloto ccpgpt</span>
-                      {m.duracionMs != null && (
-                        <span className="mono msg__meta">{(m.duracionMs / 1000).toFixed(1)}s</span>
-                      )}
-                    </div>
+                    {corriendo ? (
+                      <div className="msg__pensando"><TrazoPensando /></div>
+                    ) : m.duracionMs != null && (
+                      <div className="msg__cab"><span className="mono msg__meta">{(m.duracionMs / 1000).toFixed(1)}s</span></div>
+                    )}
 
                     {m.herramientas.length > 0 && (
                       <BloqueHerramientas
@@ -553,8 +537,7 @@ export function Consulta() {
 
                     {m.estado === 'pensando' && !textoVisible && m.herramientas.length === 0 && (
                       <div className="chat-pensando">
-                        <span className="punto punto--trabajando" />
-                        <span>Analizando tu pedido y eligiendo herramientas…</span>
+                        <span>Entendiendo tu pregunta…</span>
                       </div>
                     )}
 
@@ -562,7 +545,7 @@ export function Consulta() {
                       <MarkdownChat texto={textoVisible} escribiendo={m.estado === 'respondiendo'} />
                     )}
 
-                    {m.error && <p className="aviso aviso--caja">{m.error}</p>}
+                    {m.error && <p className="aviso aviso--caja" title={m.error}>Blueprint se detuvo antes de terminar. Puedes volver a intentarlo.</p>}
 
                     {esUltimo && !corriendo && opcionesUltimoTurno.length > 0 && (
                       <div className="chat-opciones" aria-label="Opciones recomendadas">
@@ -750,8 +733,8 @@ function BloqueHerramientas({
           <span className={`punto${activas.length || corriendo ? ' punto--trabajando' : errores ? ' punto--error' : ''}`} />
           <span>
             {activas.length > 0
-              ? `${activas[activas.length - 1].etiqueta}…`
-              : `${herramientas.length} herramienta${herramientas.length === 1 ? '' : 's'} consultada${herramientas.length === 1 ? '' : 's'}`}
+              ? `${etiquetaHerramienta(activas[activas.length - 1].nombre)}…`
+              : `${herramientas.length} paso${herramientas.length === 1 ? '' : 's'} completado${herramientas.length === 1 ? '' : 's'}`}
           </span>
           <span className="tool-trace__chev">{mostrarDetalles ? '▾' : '▸'}</span>
         </button>
@@ -769,14 +752,11 @@ function BloqueHerramientas({
               </span>
               <div className="tool-step__body">
                 <div className="tool-step__top">
-                  <b>{h.etiqueta}</b>
-                  <span className="mono tool-step__fn">{h.nombre}</span>
+                  <b>{etiquetaHerramienta(h.nombre)}</b>
                   {h.duracionMs != null && <span className="mono tool-step__ms">{(h.duracionMs / 1000).toFixed(1)}s</span>}
                 </div>
-                {h.input && resumirArgsCorto(h.input) && (
-                  <span className="mono tool-step__args">{resumirArgsCorto(h.input)}</span>
-                )}
-                {h.resumen && <span className="tool-step__res">{h.resumen}</span>}
+                {detalleHerramienta(h.input) && <span className="tool-step__args">{detalleHerramienta(h.input)}</span>}
+                {resultadoHerramienta(h) && <span className="tool-step__res" title={h.estado === 'error' ? (h.errorTexto ?? h.resumen ?? undefined) : undefined}>{resultadoHerramienta(h)}</span>}
               </div>
             </li>
           ))}

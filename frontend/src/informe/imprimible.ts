@@ -177,7 +177,7 @@ export function htmlInforme({ licitacion: l, aprobados, descartados, pendientes,
 </style>
 </head>
 <body>
-  <div class="marca"><span><span class="marca__logo">R/</span><b>Revisor de licitaciones</b></span><span>Generado el ${fechaLarga(hoy)}</span></div>
+  <div class="marca"><span><span class="marca__logo">R/</span><b>Blueprint</b></span><span>Generado el ${fechaLarga(hoy)}</span></div>
 
   <header class="portada">
     <p class="etiqueta">Informe de revisión de bases</p>

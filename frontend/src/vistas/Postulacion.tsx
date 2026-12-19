@@ -1,16 +1,20 @@
 import { useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import {
   api,
   type ClasificacionDS75,
   type LicitacionEvaluadaMOP,
   type PaquetePostulacion,
-  type PerfilMOP,
   type ResultadoEvaluacionPostulacion,
 } from '../api.ts'
 import { capitalizar, fechaCorta, montoCorto, nombrePropio } from '../formato.ts'
-
-const CLAVE_RUT = 'ccpgpt_rut_empresa'
+import { guardarPerfilMOP, guardarRutEmpresa, useEmpresaMOP } from '../ui/empresa.ts'
+import {
+  dejarDeSeguir,
+  seguirProyecto,
+  tonoClasificacionDS75,
+  useProyectosSeguidos,
+} from '../ui/seguimiento.ts'
 
 const PALABRAS_RAPIDAS = ['obra', 'pavimentación', 'escuela', 'agua potable', 'edificio', 'puente']
 
@@ -50,9 +54,10 @@ function num(v: unknown): number | null {
 
 export function Postulacion() {
   const navigate = useNavigate()
-  const [rut, setRut] = useState(() => localStorage.getItem(CLAVE_RUT) ?? '')
+  const { rut, perfil } = useEmpresaMOP()
+  const seguidos = useProyectosSeguidos()
+  const codigosSeguidos = new Set(seguidos.map((p) => p.codigo))
   const [forzarRecarga, setForzarRecarga] = useState(false)
-  const [perfil, setPerfil] = useState<PerfilMOP | null>(null)
   const [cargandoPerfil, setCargandoPerfil] = useState(false)
   const [errorPerfil, setErrorPerfil] = useState<string | null>(null)
 
@@ -70,8 +75,7 @@ export function Postulacion() {
   const [errorPaquete, setErrorPaquete] = useState<string | null>(null)
 
   function guardarRut(valor: string) {
-    setRut(valor)
-    localStorage.setItem(CLAVE_RUT, valor)
+    guardarRutEmpresa(valor)
   }
 
   async function onVerificarMOP(e: FormEvent) {
@@ -81,7 +85,7 @@ export function Postulacion() {
     setErrorPerfil(null)
     try {
       const res = await api.verificarVigenciaMOP(rut.trim(), forzarRecarga)
-      setPerfil(res)
+      guardarPerfilMOP(res)
     } catch (err) {
       setErrorPerfil((err as Error).message)
     } finally {
@@ -103,7 +107,7 @@ export function Postulacion() {
         forzar_recarga_mop: forzarRecarga,
       })
       setEvaluacion(res)
-      setPerfil(res.perfil_mop)
+      guardarPerfilMOP(res.perfil_mop)
       setFiltroEstado('todas')
     } catch (err) {
       setErrorEval((err as Error).message)
@@ -120,12 +124,38 @@ export function Postulacion() {
     try {
       const res = await api.prepararPostulacion(cod, rut.trim() || undefined)
       setPaquete(res)
-      if (res.perfil_mop) setPerfil(res.perfil_mop)
+      if (res.perfil_mop) guardarPerfilMOP(res.perfil_mop)
     } catch (err) {
       setErrorPaquete((err as Error).message)
     } finally {
       setPreparandoCodigo(null)
     }
+  }
+
+  function alternarSeguirEvaluada(lic: LicitacionEvaluadaMOP) {
+    if (codigosSeguidos.has(lic.codigo)) {
+      dejarDeSeguir(lic.codigo)
+      return
+    }
+    seguirProyecto({
+      codigo: lic.codigo,
+      nombre: lic.nombre,
+      organismo: lic.organismo ?? 'Mercado Público',
+      region: lic.region ?? null,
+      monto: lic.monto_estimado_clp ?? null,
+      moneda: lic.moneda ?? 'CLP',
+      fechas: { cierre_ofertas: lic.fecha_cierre ?? null },
+      etapa: lic.clasificacion === 'elegible' ? 'estudio' : 'radar',
+      origen: 'postulacion',
+      cobertura: {
+        mop: {
+          estado: tonoClasificacionDS75(lic.clasificacion),
+          clasificacion: lic.clasificacion,
+          etiqueta: lic.etiqueta,
+          motivo: lic.motivo,
+        },
+      },
+    })
   }
 
   function abrirEnCopiloto(prompt: string) {
@@ -448,11 +478,21 @@ export function Postulacion() {
                       <div className="post-lic__acciones">
                         <button
                           type="button"
+                          className={`btn-seguir${codigosSeguidos.has(lic.codigo) ? ' btn-seguir--activo' : ''}`}
+                          onClick={() => alternarSeguirEvaluada(lic)}
+                        >
+                          {codigosSeguidos.has(lic.codigo) ? 'En seguimiento ✓' : '+ Seguir proyecto'}
+                        </button>
+                        <Link to={`/proyecto/${encodeURIComponent(lic.codigo)}`} className="btn btn--secondary btn--sm">
+                          Abrir expediente →
+                        </Link>
+                        <button
+                          type="button"
                           className="btn-seleccionar"
                           disabled={preparandoCodigo !== null}
                           onClick={() => preparar(lic.codigo)}
                         >
-                          {preparandoCodigo === lic.codigo ? 'Preparando paquete…' : 'Preparar postulación'}
+                          {preparandoCodigo === lic.codigo ? 'Preparando paquete…' : 'Preparar paquete'}
                         </button>
                         <button
                           type="button"
@@ -619,6 +659,9 @@ function VistaPaquete({
       )}
 
       <div className="post-lic__acciones">
+        <Link to={`/proyecto/${encodeURIComponent(paquete.codigo)}?paso=postulacion`} className="btn btn--secondary btn--sm">
+          Abrir en Expediente →
+        </Link>
         <button
           type="button"
           className="btn btn--primary btn--sm"

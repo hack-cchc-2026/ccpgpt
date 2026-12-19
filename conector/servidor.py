@@ -96,6 +96,10 @@ Cómo trabajar con este conector:
   postulacion_evaluar_ofertante antes de recomendar proyectos. Nunca excluyas licitaciones por
   categoría o estado de inscripción MOP: muéstralas todas e indica cada brecha normativa DS 75.
   Usa postulacion_preparar para armar el paquete de postulación (ficha + admisibilidad + DS 75).
+- Inteligencia competitiva de rivales: cuando el usuario nombre competidores interesados o pegue
+  un Acta de Visita a Terreno, usa competidores_analizar para devolver su historial público de
+  precios en Mercado Público/MOP, el piso esperado de la mínima oferta rival y la probabilidad de
+  quedar bajo ellos (nunca recomiendes coordinar precios; cada empresa decide con su costo).
 """
 
 _OBJ = {"type": "object", "additionalProperties": False}
@@ -509,6 +513,33 @@ PROPIAS = [
          "rut": {"type": ["string", "null"], "description": "RUT opcional de la constructora para cruce MOP/DS 75."}},
          "required": ["codigo"]},
      "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True, "openWorldHint": True}},
+    {"name": "competidores_analizar",
+     "description": (
+         "Analiza competidores interesados en una licitación (por nombres, RUTs o texto de un "
+         "Acta de Visita a Terreno; si hay un caso abierto también puede leer su presupuesto y "
+         "buscar actas en los documentos). Devuelve el perfil histórico público de cada empresa "
+         "en obras MOP/Mercado Público (sesgo vs rivales, razón vs presupuesto oficial, tasa de "
+         "ser la más barata y admisibilidad), el piso de precio esperado de esos rivales y la "
+         "probabilidad de ofertar por debajo de todos ellos. Sin red."),
+     "inputSchema": {**_OBJ, "properties": {
+         "competidores": {"type": ["array", "null"], "items": {"type": "string"},
+                          "description": "Lista de nombres o RUTs de empresas competidoras interesadas."},
+         "texto_acta": {"type": ["string", "null"],
+                        "description": "Texto pegado de un Acta de Visita a Terreno / lista de asistencia."},
+         "presupuesto_oficial_clp": {"type": ["number", "null"],
+                                     "description": "Presupuesto oficial en CLP (si hay caso abierto y es null, se toma de la ficha)."},
+         "oferta_propia_clp": {"type": ["number", "null"],
+                               "description": "Precio que planea ofertar la constructora en CLP para estimar P(oferta < mínima rival)."},
+         "costo_estimado_clp": {"type": ["number", "null"],
+                                "description": "Costo estimado propio en CLP para alertar si igualar a los rivales destruye el margen."},
+         "region": {"type": ["string", "null"],
+                    "description": "Región opcional para desempatar nombres de empresas."},
+         "prob_asistente_oferte": {"type": ["number", "null"],
+                                   "description": "Probabilidad de que cada asistente realmente oferte (0,05 a 1,0; defecto 1,0 para lista explícita, 0,75 para acta)."},
+         "excluir_rut": {"type": ["string", "null"],
+                         "description": "RUT de la propia empresa para excluirla del cálculo de rivales."}},
+         "required": []},
+     "annotations": {"readOnlyHint": True}},
 ]
 # diagnostico_armar acepta la misma «oferta» que oferta_revisar_admisibilidad (una sola
 # definición, así el esquema MCP y sesion.diagnostico_armar no se desalinean).
@@ -597,6 +628,8 @@ def _ejecutar(sesion: Sesion, nombre: str, args: dict) -> tuple[str, bool]:
         if nombre == "postulacion_preparar":
             return json.dumps(sesion.preparar_postulacion(args.get("codigo", ""), args.get("rut")),
                               ensure_ascii=False), False
+        if nombre == "competidores_analizar":
+            return json.dumps(sesion.analizar_competidores(args), ensure_ascii=False), False
         if nombre not in _NOMBRES_CASO:
             raise ErrorConector(f"La herramienta {nombre} no existe. Usa una de: "
                                 f"{', '.join(t_.name for t_ in catalogo())}.")
