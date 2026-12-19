@@ -105,7 +105,7 @@ export function LineaCierres({ puntos, dias = 31, corte = 7, onElegir }: { punto
 
 /* ------------------------------------------------------------ ranking */
 
-export interface ItemRanking { clave?: string; etiqueta: string; valor: number; texto: string }
+export interface ItemRanking { clave?: string; etiqueta: string; valor: number; texto: string; /** false = contexto, en gris. Sin indicar, va en el tono del modo. */ destacado?: boolean }
 
 /** Barras horizontales delgadas. Sin selección: todas en el tono del modo; con selección: solo la elegida. */
 export function Ranking({ items, activo, onElegir }: { items: ItemRanking[]; activo?: string; onElegir?: (clave: string) => void }) {
@@ -113,10 +113,10 @@ export function Ranking({ items, activo, onElegir }: { items: ItemRanking[]; act
   return (
     <ul className="ranking">
       {items.map((i) => {
-        const on = !activo || activo === i.clave
+        const on = activo ? activo === i.clave : i.destacado !== false
         const contenido = (
           <>
-            <span className="ranking__t">{i.etiqueta}</span>
+            <span className="ranking__t" title={i.etiqueta}>{i.etiqueta}</span>
             <span className="ranking__pista"><span style={{ width: `${(i.valor / max) * 100}%`, background: on ? 'var(--modo)' : GRIS }} /></span>
             <span className="ranking__v">{i.texto}</span>
           </>
@@ -130,6 +130,40 @@ export function Ranking({ items, activo, onElegir }: { items: ItemRanking[]; act
         )
       })}
     </ul>
+  )
+}
+
+/* ------------------------------------------------------------ barras apiladas */
+
+export interface FilaApilada { etiqueta: string; valores: Record<string, number>; nota?: string }
+
+/** Una columna por período. La serie destacada va en el tono del modo y sobre la base; el resto, en gris o solo contorno. */
+export function BarrasApiladas({ series, filas }: { series: { clave: string; nombre: string; tono: 'modo' | 'gris' | 'contorno' }[]; filas: FilaApilada[] }) {
+  const { enlazar, nodo } = usePunta()
+  const suma = (f: FilaApilada) => series.reduce((s, x) => s + (f.valores[x.clave] ?? 0), 0)
+  const max = Math.max(1, ...filas.map(suma))
+  const texto = (f: FilaApilada) => series.map((s) => `${s.nombre}: ${f.valores[s.clave] ?? 0}`)
+  return (
+    <div className="apiladas">
+      <ul className="apiladas__leyenda">
+        {series.map((s) => <li key={s.clave}><i className={`apiladas__s--${s.tono}`} />{s.nombre}</li>)}
+      </ul>
+      <div className="apiladas__plano">
+        {filas.map((f, i) => (
+          <div key={f.etiqueta} className="apiladas__c" role="img" aria-label={`${f.etiqueta}: ${texto(f).join('; ')}`}
+            {...enlazar(<Punta valor={`${f.etiqueta} · ${suma(f)} licitaciones`} texto={<>{texto(f).map((t) => <span key={t}>{t}<br /></span>)}{f.nota}</>} />)}>
+            <span className="apiladas__v">{suma(f)}</span>
+            <span className="apiladas__barra" style={{ height: `calc((100% - 20px) * ${suma(f) / max})`, '--i': i } as CSSProperties}>
+              {[...series].reverse().filter((s) => f.valores[s.clave]).map((s) => (
+                <span key={s.clave} className={`apiladas__s--${s.tono}`} style={{ flexGrow: f.valores[s.clave] }} />
+              ))}
+            </span>
+            <span className="apiladas__t">{f.etiqueta}</span>
+          </div>
+        ))}
+      </div>
+      {nodo}
+    </div>
   )
 }
 

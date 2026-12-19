@@ -158,7 +158,7 @@ export function AnalisisRiesgo({ base, onResultado }: { base: EntradaRiesgo; onR
           <div className="riesgo__acciones">
             <button
               type="button"
-              className="btn btn--sec riesgo__btn-informe"
+              className="btn btn--secondary riesgo__btn-informe"
               disabled={generandoInforme || calculando}
               onClick={() => abrirInforme(false)}
               title="Genera un informe HTML determinista listo para imprimir o guardar como PDF"
@@ -167,7 +167,7 @@ export function AnalisisRiesgo({ base, onResultado }: { base: EntradaRiesgo; onR
             </button>
             <button
               type="button"
-              className="btn btn--sec riesgo__btn-informe"
+              className="btn btn--secondary riesgo__btn-informe"
               disabled={generandoInforme || calculando}
               onClick={() => abrirInforme(true)}
               title="Descargar archivo HTML del informe"

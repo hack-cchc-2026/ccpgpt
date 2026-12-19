@@ -4,6 +4,28 @@ Regresión logística que estima la probabilidad de que una licitación de obras
 
 > **Uso recomendado:** semáforo de riesgo, no predicción. La tasa base es ~1% y el modelo discrimina débilmente (ROC-AUC 0,64).
 
+## M7 y M8
+
+M8 (`predecir_m8.py`, `entrenar.py`) se entrenó el 19-12-2026 con la base masiva (`docs/datos-masivos.md`): todas las
+desiertas, con y sin ofertas, y el presupuesto publicado. **El semáforo del chat sigue usando M7**: cambiarlo es una
+decisión pendiente, porque sus umbrales están calibrados para una tasa base de ~1%.
+
+| | M7 | M8 |
+|---|---|---|
+| Qué cuenta | desiertas con ofertas, sector Obras Públicas | todas las desiertas, 12 rubros de obras |
+| Entrenamiento | 13.984 (133 desiertas) | 37.596 (12.271 desiertas) |
+| Tasa en prueba | 1,0% | 24,1% (2025–2026) |
+| ROC-AUC en prueba | 0,64 | 0,62 (IC 95%: 0,59–0,64) |
+| Desiertas en el 10% de más riesgo | 2,6% | 42,7% |
+
+Más datos **no** mejoraron la discriminación: las dos cifras de ROC-AUC son de universos distintos, pero ninguna
+pasa de un semáforo débil. M8 sobrestima: predice 28,3% en promedio contra 24,1% observado. Lo que más pesa es el
+historial de la unidad de compra; el monto casi no aporta y que se publique el presupuesto no es significativo.
+
+```bash
+python -m modelos.riesgo_desierta.predecir_m8 966131-1-LP24 80000000 --organismo "I Municipalidad de Castro"
+```
+
 ## Uso rápido
 
 ```python

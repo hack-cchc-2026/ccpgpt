@@ -4,6 +4,26 @@ La constructora pregunta cómo se comporta un organismo comprador: si aplaza pla
 tiempo, si deja licitaciones desiertas, si es confiable. El «cliente» es siempre el **organismo
 comprador** (mandante): una municipalidad, un SERVIU, el MOP, un gobierno regional, la JUNJI…
 
+> Con la base local ([datos-masivos.md](datos-masivos.md)) las etapas 3 y 4 salen en segundos; lo que sigue describe
+> la lectura en vivo, que queda para lo reciente y para quien no tenga la base.
+
+## Dónde queda guardado
+
+Cada `cliente_analizar` con el universo completo se guarda en la memoria del panel (`estado/memoria.sqlite`), una vez
+por organismo:
+
+- `analisis_cliente`: identidad, avance, métricas, señales y los patrones aceptados.
+- `analisis_cliente_licitacion`: la extracción cruda de Python, licitación por licitación (fila del buscador e
+  historial). El MOP (6.106) ocupa ~14 MB; al repetir el análisis solo se reescriben las filas que cambiaron.
+
+Aparece en **todos los proyectos de Seguimiento** con ese organismo detrás, también en los que se agreguen después: el
+vínculo se calcula al leer. Calza si el organismo publicó la licitación, si el mandante tiene el mismo nombre, si es la
+misma unidad de compra o si la obra es de un proyecto BIP suyo.
+
+La IA lo lee con **`cliente_datos`**, sin red: métricas completas o por ruta, licitaciones filtradas (estado, año,
+texto, orden) con las cifras del total, o el registro crudo de hasta 10 códigos. Además, el chat recibe un resumen
+cuando se nombra una licitación de un organismo ya analizado.
+
 ## Flujo acordado
 
 | Etapa | Qué hace | Estado |
@@ -347,3 +367,29 @@ Esa prueba destapó dos fallas, corregidas y con test:
 
 `tests/fixtures/cliente/castro_metricas.json` guarda las métricas reales de Castro completo (datos
 públicos de Mercado Público) para probar señales y verificación con datos verdaderos.
+
+## Paso 4 del expediente: «Análisis del cliente»
+
+Está entre «Bases y hallazgos» y «Precio y riesgo». Usa lo guardado; no vuelve a consultar la red al abrirlo.
+
+- **Sin análisis:** invita a hacerlo. El botón corre `cliente_analizar` en Python, sin IA
+  (`frontend/servidor/cliente_panel.py`), y muestra el avance. Si hay varios organismos con ese nombre, pregunta cuál es.
+- **Con análisis:** muestra las cifras principales (con los reclamos por pago), adjudicadas y desiertas por año, y una
+  tarjeta con un carrusel para elegir el resto de los gráficos: uno por cada dato del documento. La lista la arma
+  `_graficos` en `agente/reglas/panel_cliente.py`; para sumar uno basta agregarlo ahí.
+- **Documento:** el resumen completo en Markdown se abre ahí mismo y se descarga, igual que la planilla con todas las
+  licitaciones. Se arma al pedirlo, desde la extracción guardada, así que siempre está al día.
+- **Chat:** la IA recibe ese mismo documento en el primer mensaje (y otra vez si cambia el análisis) y usa `cliente_datos`
+  para lo que pida el detalle de una licitación.
+
+Límites de los datos:
+
+- Las ampliaciones del plazo no vienen en los archivos masivos. Al analizar desde el expediente se revisan una por una
+  hasta juntar 60 licitaciones terminadas, repartidas entre los años; el gráfico dice cuántas se revisaron.
+- De los pagos solo se publica el número de reclamos en 12 meses de todo el organismo, no los días de atraso.
+
+| Ruta | Qué hace |
+|---|---|
+| `GET /api/clientes/:codigo/panel` | Datos de los gráficos |
+| `GET /api/clientes/:codigo/documento` · `/planilla` | Descarga en Markdown · CSV |
+| `POST /api/clientes/:codigo/analizar` | Inicia el análisis; `GET` entrega el avance |

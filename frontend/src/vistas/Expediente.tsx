@@ -36,24 +36,27 @@ import {
   toggleChecklistProyecto,
   tonoClasificacionDS75,
   useProyectosSeguidos,
+  type ClienteAnalizado,
   type EtapaProyecto,
   type FechasProyecto,
   type TonoCobertura,
 } from '../ui/seguimiento.ts'
 import { HallazgosGlass } from './Hallazgos.tsx'
 import { HistoriaProyecto } from './HistoriaProyecto.tsx'
+import { PasoCliente } from './PasoCliente.tsx'
 import { Oferta } from './Oferta.tsx'
 import { Presupuesto } from './Presupuesto.tsx'
 import { AnalisisRiesgo } from './Riesgo.tsx'
 
-type PasoId = 'resumen' | 'historia' | 'bases' | 'precio' | 'postulacion'
+type PasoId = 'resumen' | 'historia' | 'bases' | 'cliente' | 'precio' | 'postulacion'
 
 const PASOS: { id: PasoId; num: string; titulo: string; sub: string }[] = [
   { id: 'resumen', num: '1', titulo: 'Resumen y MOP', sub: '¿Puedo postular?' },
   { id: 'historia', num: '2', titulo: 'Historia BIP/SEIA', sub: '¿Tiene bandera roja?' },
   { id: 'bases', num: '3', titulo: 'Bases y hallazgos', sub: '¿Qué trampas hay?' },
-  { id: 'precio', num: '4', titulo: 'Precio y riesgo', sub: '¿A cuánto oferto?' },
-  { id: 'postulacion', num: '5', titulo: 'Postulación y foro', sub: '¿Qué entrego?' },
+  { id: 'cliente', num: '4', titulo: 'Análisis del cliente', sub: '¿Cómo se comporta?' },
+  { id: 'precio', num: '5', titulo: 'Precio y riesgo', sub: '¿A cuánto oferto?' },
+  { id: 'postulacion', num: '6', titulo: 'Postulación y foro', sub: '¿Qué entrego?' },
 ]
 
 const urlMercado = (codigo: string) =>
@@ -64,7 +67,7 @@ const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFi
 
 /**
  * Expediente unificado de una licitación o proyecto.
- * Reúne en 5 pasos ordenados: Ficha + DS 75, Historia BIP/SEIA, Bases y hallazgos F4,
+ * Reúne en 6 pasos ordenados: Ficha + DS 75, Historia BIP/SEIA, Bases y hallazgos F4, Análisis del cliente,
  * Simulador de precio/riesgo + Comparables, y Paquete de postulación + Foro + Checklist.
  */
 export function Expediente() {
@@ -119,6 +122,25 @@ export function Expediente() {
       activo = false
     }
   }, [necesitaViva, codigoCanonico])
+
+  // Análisis del organismo comprador, si ya se hizo (con cliente_analizar en el copiloto)
+  const organismo = casoReal?.licitacion.mandante ?? fichaMP?.organismo ?? seguido?.organismo ?? fichaViva?.mandante ?? ''
+  const [clienteMemoria, setClienteMemoria] = useState<ClienteAnalizado | null>(null)
+  useEffect(() => {
+    setClienteMemoria(null)
+    if (casoIlustrativo || !codigoCanonico) return
+    let activo = true
+    api
+      .clienteDe(codigoCanonico, organismo)
+      .then((r) => {
+        if (activo) setClienteMemoria(r.cliente)
+      })
+      .catch(() => {})
+    return () => {
+      activo = false
+    }
+  }, [codigoCanonico, organismo, casoIlustrativo])
+  const cliente = casoIlustrativo ? null : (clienteMemoria ?? seguido?.cliente ?? null)
 
   // Paso activo en la URL (?paso=...)
   const pasoParam = searchParams.get('paso') as PasoId | null
@@ -383,6 +405,10 @@ export function Expediente() {
       if (cob?.bases) return { tono: cob.bases.estado, detalle: `${cob.bases.total} hallazgos` }
       return { tono: null, detalle: 'Pendiente' }
     }
+    if (id === 'cliente') {
+      if (!cliente?.con_metricas) return { tono: null, detalle: 'Sin analizar' }
+      return { tono: cliente.preliminar ? 'media' : 'ok', detalle: `${cliente.licitaciones ?? 0} licitaciones` }
+    }
     if (id === 'precio') {
       if (cob?.riesgo) {
         return {
@@ -410,7 +436,7 @@ export function Expediente() {
 
   const hito = proximoHito(fechas)
 
-  if (cargandoViva) {
+  if (cargandoViva && necesitaViva) {
     return (
       <section className="tarjeta vidrio" aria-busy="true">
         <h2 className="tarjeta__t">Cargando expediente {codigoCanonico}…</h2>
@@ -533,7 +559,7 @@ export function Expediente() {
         </div>
       </section>
 
-      {/* ROADMAP / FLUJO CONECTADO DE 5 PASOS */}
+      {/* ROADMAP / FLUJO CONECTADO DE 6 PASOS */}
       <nav className="roadmap vidrio" aria-label="Flujo de decisión del expediente">
         <div className="roadmap__cab">
           <div className="roadmap__tit">
@@ -647,6 +673,10 @@ export function Expediente() {
                 onAbrirCopiloto={abrirEnCopiloto}
               />
             )
+          )}
+
+          {paso === 'cliente' && (
+            <PasoCliente codigo={codigoCanonico} organismo={organismo} ficticia={!!casoIlustrativo} onGuardado={setClienteMemoria} />
           )}
 
           {paso === 'precio' && (
@@ -952,12 +982,16 @@ function PasoResumen({
               <span>3. Revisar bases y hallazgos</span>
               <span aria-hidden>→</span>
             </button>
+            <button type="button" className="btn-chip btn-chip--analizar" onClick={() => onIrAPaso('cliente')}>
+              <span>4. Analizar al cliente</span>
+              <span aria-hidden>→</span>
+            </button>
             <button type="button" className="btn-chip btn-chip--analizar" onClick={() => onIrAPaso('precio')}>
-              <span>4. Simular precio y margen</span>
+              <span>5. Simular precio y margen</span>
               <span aria-hidden>→</span>
             </button>
             <button type="button" className="btn-chip btn-chip--seleccionar" onClick={() => onIrAPaso('postulacion')}>
-              <span>5. Armar postulación y foro</span>
+              <span>6. Armar postulación y foro</span>
               <span aria-hidden>→</span>
             </button>
           </div>

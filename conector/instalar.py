@@ -364,10 +364,72 @@ def _sin_claves(env: dict) -> dict:
     return {**limpio, "GOOGLE_GENAI_USE_GCA": "true", "GEMINI_CLI_TRUST_WORKSPACE": "true"}
 
 
+def _verificar_claude(limite_s: float) -> dict:
+    """Claude Code arranca con el servidor registrado y dice si lo cargó.
+
+    No sirve «claude mcp get»: solo lanza servidores en carpetas en las que la persona ya confió, y en las demás
+    responde «Not checked». Aquí se le entrega el servidor explícito, igual que en el copiloto, sin tocar en qué
+    carpetas confía. El estado viene en el primer evento; se corta ahí, sin esperar la respuesta del modelo.
+    """
+    import subprocess
+    import tempfile
+    import threading
+
+    ruta, _ = _ruta_config("claude_code", Path.home(), sys.platform)
+    try:
+        entrada = json.loads(ruta.read_text(encoding="utf-8-sig"))["mcpServers"][NOMBRE_SERVIDOR]
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"ok": False, "detalle": "Claude Code no encuentra el servidor de Blueprint en su configuración."}
+    inicio: dict = {}
+    vencido = threading.Event()
+    with tempfile.TemporaryDirectory() as tmp:
+        config = Path(tmp) / "mcp.json"
+        config.write_text(json.dumps({"mcpServers": {NOMBRE_SERVIDOR: entrada}}), encoding="utf-8")
+        with open(Path(tmp) / "error.txt", "w+", encoding="utf-8", errors="replace") as err:
+            proc = subprocess.Popen(
+                [shutil.which("claude") or "claude", "-p", "Responde solo: ok", "--mcp-config", str(config),
+                 "--strict-mcp-config", "--tools", "", "--no-session-persistence",
+                 "--output-format", "stream-json", "--verbose"],
+                cwd=tmp, env=_sin_claves(dict(os.environ)), text=True, encoding="utf-8", errors="replace",
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=err)
+
+            def cortar() -> None:
+                vencido.set()
+                proc.kill()
+            reloj = threading.Timer(limite_s, cortar)
+            reloj.start()
+            try:
+                for linea in proc.stdout:
+                    try:
+                        ev = json.loads(linea)
+                    except ValueError:
+                        continue
+                    if isinstance(ev, dict) and ev.get("subtype") == "init":
+                        inicio = ev
+                        break
+            finally:
+                reloj.cancel()
+                proc.kill()
+                proc.stdout.close()
+                proc.wait()
+            err.seek(0)
+            motivo = next((x.strip() for x in reversed(err.read().splitlines()) if x.strip()), "")
+    if not inicio:
+        if vencido.is_set():
+            return {"ok": False, "detalle": f"Claude Code no respondió en {int(limite_s)} s."}
+        return {"ok": False, "detalle": f"Claude Code no pudo iniciar. {motivo[:200]}".strip()}
+    estado = next((s.get("status") for s in inicio.get("mcp_servers") or [] if s.get("name") == NOMBRE_SERVIDOR), None)
+    if estado == "connected":
+        return {"ok": True, "detalle": "Claude Code cargó el servidor de Blueprint."}
+    if estado == "pending":      # lo aceptó y sigue cargando; el servidor ya respondió en el paso anterior
+        return {"ok": True, "detalle": "Claude Code reconoce el servidor de Blueprint y terminará de cargarlo al usarlo."}
+    return {"ok": False, "detalle": f"Claude Code no pudo cargar el servidor de Blueprint (estado: {estado or 'ausente'})."}
+
+
 def verificar_en_app(cliente_id: str, limite_s: float = 60.0) -> dict:
     """Pide a la propia app del proveedor que cargue el servidor ccpgpt ya registrado.
 
-    - Claude Code: «claude mcp get ccpgpt» lanza el servidor y lo revisa (✔ Connected / ✘ Failed).
+    - Claude Code: se inicia con el servidor registrado y su primer evento dice si lo cargó.
     - Codex: «codex mcp get ccpgpt» confirma que Codex lo lee y lo tiene habilitado; Codex lo lanza en cada pregunta.
     - Gemini CLI: «gemini mcp list» lanza y revisa los servidores.
     - Cursor: no tiene comando para esto; carga el servidor al abrirse.
@@ -379,7 +441,7 @@ def verificar_en_app(cliente_id: str, limite_s: float = 60.0) -> dict:
     if cliente_id not in POR_ID:
         raise ValueError(f"Cliente no soportado: {cliente_id}.")
     comandos = {
-        "claude_code": ["claude", "mcp", "get", NOMBRE_SERVIDOR],
+        "claude_code": ["claude"],
         "codex": ["codex", "mcp", "get", NOMBRE_SERVIDOR],
         "gemini_cli": ["gemini", "mcp", "list"],
     }
@@ -388,6 +450,8 @@ def verificar_en_app(cliente_id: str, limite_s: float = 60.0) -> dict:
         return {"ok": None, "detalle": f"{POR_ID[cliente_id].nombre} carga Blueprint al abrirse: ciérralo y vuelve a abrirlo."}
     if not shutil.which(cmd[0]):
         return {"ok": False, "detalle": f"No encontré el programa «{cmd[0]}» en este equipo."}
+    if cliente_id == "claude_code":
+        return _verificar_claude(limite_s)
     with tempfile.TemporaryDirectory() as tmp:
         try:
             r = subprocess.run(cmd, cwd=tmp, env=_sin_claves(dict(os.environ)), capture_output=True, text=True,
@@ -396,13 +460,6 @@ def verificar_en_app(cliente_id: str, limite_s: float = 60.0) -> dict:
             return {"ok": False, "detalle": f"{POR_ID[cliente_id].nombre} no respondió en {int(limite_s)} s."}
     salida = f"{r.stdout}\n{r.stderr}"
     nombre = POR_ID[cliente_id].nombre
-    if cliente_id == "claude_code":
-        if "Connected" in salida and "Failed" not in salida:
-            return {"ok": True, "detalle": "Claude Code lanzó el servidor de Blueprint y quedó conectado."}
-        if "No MCP server" in salida:
-            return {"ok": False, "detalle": "Claude Code no encuentra el servidor de Blueprint en su configuración."}
-        linea = next((l.strip() for l in salida.splitlines() if "Status" in l), "")
-        return {"ok": False, "detalle": f"Claude Code no pudo conectarse al servidor. {linea}".strip()}
     if cliente_id == "codex":
         if r.returncode == 0 and "enabled: true" in salida:
             return {"ok": True, "detalle": "Codex reconoce el servidor de Blueprint y lo lanzará en cada pregunta."}

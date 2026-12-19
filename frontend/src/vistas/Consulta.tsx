@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { Link, useLocation } from 'react-router-dom'
 import { api, EVENTO_IA, type CliIA, type ConversacionGuardada, type HerramientaChat, type OpcionRecomendada, type PreparacionRevision, type TrabajoRevision } from '../api.ts'
 import { fechaCorta } from '../formato.ts'
+import { errorLegible } from '../ui/errorChat.ts'
 import { escribirMemoria, unaVez, useMemoria } from '../ui/memoria.ts'
 import { alAbrirChat, avisarChatActual, avisarChats, useChatsRecientes } from '../ui/chats.ts'
 import { extraerTextoYOpciones, MarkdownChat } from './MarkdownChat.tsx'
@@ -63,20 +64,6 @@ const EJEMPLOS = [
     texto: 'Quiero la historia completa en el BIP y Mercado Público de la pavimentación en El Tabo',
   },
 ]
-
-/** El motivo del error cuando se entiende (IA desconectada, límite de uso); si es técnico, un aviso general. */
-function errorLegible(error: string): string {
-  if (/no longer supported for Gemini Code Assist/i.test(error)) {
-    return 'Google ya no permite usar Gemini CLI con cuentas personales. Hace falta una cuenta de Google Cloud o Workspace de la empresa con un proyecto de Google Cloud. Empieza una charla nueva con otra IA.'
-  }
-  if (/hit your .*limit|usage limit|rate limit|l[ií]mite de uso/i.test(error)) {
-    return 'Se acabó el límite de uso de esta IA por ahora. Prueba más tarde, o conecta otra en «Conecta tu IA» y empieza una charla nueva.'
-  }
-  if (/c[oó]digo|code \d|traceback|sigterm|\bnull\b|error:/i.test(error) || error.length > 240) {
-    return 'Blueprint se detuvo antes de terminar. Puedes volver a intentarlo.'
-  }
-  return error
-}
 
 export function Consulta() {
   const [clis, setClis] = useState<CliIA[] | null>(null)

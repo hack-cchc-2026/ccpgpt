@@ -1,4 +1,5 @@
 /** Cliente del puente local (frontend/servidor/agente.ts). Tipos según docs/contrato-puente.md. */
+import type { ClienteAnalizado } from './ui/seguimiento.ts'
 import type { Decision } from './decisiones.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { leerEmpresaMOP } from './ui/empresa.ts'
@@ -343,6 +344,45 @@ export interface PreparacionRevision {
   /** Lo que trae la ficha pública: garantías, criterios, requisitos, fechas, reclamos por pago… */
   ficha?: Record<string, unknown>
 }
+/** Análisis del organismo comprador (frontend/servidor/cliente_panel.py). null = sin dato. */
+interface Proporcion { n?: number; casos?: number; pct?: number | null }
+interface Tramo { etiqueta: string; n: number }
+/** Un gráfico del carrusel (agente/reglas/panel_cliente.py): «destacado» es lo que conviene mirar. */
+export interface GraficoCliente {
+  id: string
+  forma: 'barras' | 'apiladas' | 'llamados'
+  titulo: string
+  boton: string
+  nota: string
+  vacio?: string
+  filas: {
+    etiqueta: string; n: number; texto?: string; destacado?: boolean; tarde?: number
+    llamados?: { codigo: string; anio: string; estado: string; desenlace: 'adjudicada' | 'desierta' | 'revocada' | 'sin_resolver' }[]
+  }[]
+}
+export interface PanelCliente {
+  graficos: GraficoCliente[]
+  desenlaces: { adjudicada: number; desierta: number; revocada: number; sin_resolver: number }
+  por_anio: { anio: string; total: number; adjudicada: number; desierta: number; revocada: number; sin_resolver: number; adjudicado_clp: number; n_atraso: number; tarde: number; atraso_mediano_dias: number | null }[]
+  atraso: Proporcion & { mediana?: number | null; es_minimo: boolean; tramos: Tramo[] }
+  prorroga: Proporcion & { tramos: Tramo[] }
+  pago: { reclamos_pago_12m: number | null; compras_12m: number | null; reclamos_por_100_compras: number | null } | null
+  oferentes: { n: number; mediana: number | null; tramos: Tramo[] }
+  relicitaciones: { objetos_relicitados?: number | null; mas_repetidos?: { nombre: string; veces: number; secuencia: { codigo: string; fecha: string | null; estado: string | null }[] }[] | null }
+  criterios: { n?: number | null; precio_pct?: { n: number; mediana: number | null } | null; frecuentes: Tramo[] }
+  patrones: string[]
+  sintesis: string | null
+}
+export interface AvanceCliente {
+  estado: 'corriendo' | 'listo' | 'ambiguo' | 'no_encontrado' | 'error'
+  con_metricas?: boolean
+  mensaje?: string
+  candidatos?: { id: string; nombre: string; region: number | null }[]
+  universo?: { licitaciones: number; completo: boolean }
+  historial?: { listas: number; total: number } | null
+  detalle?: { listas: number; total: number } | null
+}
+
 /** Lo que el agente ya trabajó en una licitación (memoria del agente). */
 export interface MemoriaLicitacion {
   codigo_mp: string
@@ -351,6 +391,7 @@ export interface MemoriaLicitacion {
   respuestas: { pregunta: string; texto: string; ia_cliente: string; creada_en: string }[]
   decisiones: Record<string, unknown>
   preguntas_foro: Record<string, string>
+  cliente: ClienteAnalizado | null
   seguimiento: { decision: DecisionSeguimiento; motivo: string | null; fecha: string } | null
 }
 
@@ -663,6 +704,17 @@ export const api = {
   lanzarRevision: (cliente: string, codigo: string, pedido: string, con_bases: boolean, consulta_id?: number) => pedir<{ id: string }>('/api/revision', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cliente, codigo, pedido, con_bases, consulta_id }),
   }),
+  panelCliente: (codigo: string, organismo: string) =>
+    pedir<{ cliente: ClienteAnalizado | null; panel?: PanelCliente }>(`/api/clientes/${encodeURIComponent(codigo)}/panel?organismo=${encodeURIComponent(organismo)}`),
+  avanceCliente: (codigo: string) => pedir<AvanceCliente | null>(`/api/clientes/${encodeURIComponent(codigo)}/analizar`),
+  analizarCliente: (codigo: string, organismo: string, comprador_id?: string) =>
+    pedir<AvanceCliente>(`/api/clientes/${encodeURIComponent(codigo)}/analizar`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ organismo, comprador_id }),
+    }),
+  urlCliente: (codigo: string, organismo: string, que: 'documento' | 'planilla') =>
+    `/api/clientes/${encodeURIComponent(codigo)}/${que}?organismo=${encodeURIComponent(organismo)}`,
+  clienteDe: (codigo: string, organismo: string) =>
+    pedir<{ cliente: ClienteAnalizado | null }>(`/api/memoria/cliente/${encodeURIComponent(codigo)}?organismo=${encodeURIComponent(organismo)}`),
   memoriaLicitacion: (codigo: string) => pedir<MemoriaLicitacion>(`/api/memoria/licitacion/${encodeURIComponent(codigo)}`),
   decisiones: (caso: string) => pedir<Record<string, Decision>>(`/api/memoria/decisiones/${encodeURIComponent(caso)}`),
   decidir: (caso: string, hallazgo_id: string, decision: Decision | null) => pedir<{ ok: boolean }>(`/api/memoria/decisiones/${encodeURIComponent(caso)}`, {
@@ -787,11 +839,13 @@ export const api = {
     mensaje: string,
     onEvento: (ev: EventoChatSSE) => void,
     signal?: AbortSignal,
+    /** Chat del paso «Análisis del cliente»: la IA recibe el documento de ese organismo. */
+    clienteDe?: { codigo: string; organismo: string },
   ): Promise<void> => {
     const resp = await fetch(`/api/chat/sesiones/${encodeURIComponent(sesionId)}/mensajes`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mensaje }),
+      body: JSON.stringify({ mensaje, cliente_de: clienteDe }),
       signal,
     })
     if (!resp.ok) {

@@ -1400,6 +1400,8 @@ button.ranking__fila:hover, button.ranking__fila.activo { background: color-mix(
 .chat-md__p:last-child { margin-bottom: 0; }
 .chat-md__h { font-size: 14.5px; font-weight: 600; margin: 14px 0 6px; color: var(--ink); }
 .chat-md__ul, .chat-md__ol { margin: 0 0 10px; padding-left: 20px; display: flex; flex-direction: column; gap: 5px; }
+.chat-md__ul { list-style: disc; }
+.chat-md__ol { list-style: decimal; }
 .chat-md__code {
   font-family: var(--font-mono);
   font-size: 12.5px;
@@ -1408,6 +1410,25 @@ button.ranking__fila:hover, button.ranking__fila.activo { background: color-mix(
   background: color-mix(in oklab, var(--ink) 9%, transparent);
   border: 1px solid var(--line);
 }
+/* Tabla: se ajusta al ancho del chat y, si no cabe, se desliza dentro de su marco */
+.chat-md__tabla {
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 4px 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.chat-md__tabla table { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 1.45; }
+.chat-md__tabla th, .chat-md__tabla td { padding: 8px 12px; text-align: left; vertical-align: top; min-width: 76px; max-width: 340px; overflow-wrap: break-word; }
+.chat-md__tabla th { font-size: 12px; font-weight: 600; color: var(--muted); background: color-mix(in oklab, var(--ink) 5%, transparent); }
+.chat-md__tabla td { border-top: 1px solid var(--line); }
+.chat-md__tabla .al-der { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.chat-md__tabla .al-centro { text-align: center; }
+.chat-md__hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
+
+.cliente-analisis__lista { list-style: disc; margin: 10px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; line-height: 1.5; }
+.kcard__cliente { margin: 0; font-size: 12px; color: var(--muted); }
+
 .chat-cursor {
   display: inline-block;
   width: 7px;
@@ -2320,7 +2341,7 @@ button.ranking__fila:hover, button.ranking__fila.activo { background: color-mix(
 
 /* Mini-roadmap de 5 segmentos finos */
 .kcard__progreso { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
-.kcard__barras { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; flex: 1; }
+.kcard__barras { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; flex: 1; }
 .kcard__seg {
   height: 4px;
   padding: 0;
@@ -2525,16 +2546,16 @@ button.ranking__fila:hover, button.ranking__fila.activo { background: color-mix(
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(5, minmax(112px, 1fr));
+  grid-template-columns: repeat(6, minmax(112px, 1fr));
   gap: 6px;
-  min-width: 580px;
+  min-width: 702px;
 }
-/* Riel horizontal continuo que une el centro del paso 1 con el centro del paso 5 */
+/* Riel horizontal continuo que une el centro del paso 1 con el centro del paso 6 */
 .roadmap__riel {
   position: absolute;
   top: 23px;
-  left: 10%;
-  right: 10%;
+  left: 8.33%;
+  right: 8.33%;
   height: 2px;
   border-radius: 999px;
   background: color-mix(in oklab, var(--ink) 14%, transparent);
@@ -2684,6 +2705,76 @@ button.ranking__fila:hover, button.ranking__fila.activo { background: color-mix(
   .agenda-item { grid-template-columns: 12px 1fr auto; }
   .agenda-item__tipo, .agenda-item__obra { grid-column: 2; }
 }
+
+/* ---------- Expediente, paso 4: análisis del cliente ---------- */
+.ranking--ancha .ranking__fila { grid-template-columns: minmax(0, 170px) minmax(24px, 1fr) 40px; }
+.cli .nota { margin-top: 10px; }
+.cli-invita { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
+.cli-invita .tarjeta__t { font-size: 20px; margin: 0; }
+.cli-invita .texto { max-width: 68ch; margin: 0; }
+.cli-cab { flex-wrap: wrap; }
+.cli-cab .tarjeta__t { margin: 0; }
+.cli-cab .nota { margin-top: 4px; }
+.cli-cab__acc { display: flex; flex-wrap: wrap; gap: 8px; }
+.cli-cifras { margin: 20px 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(138px, 1fr)); gap: 18px; }
+.cli-cifras dt { font-size: 12.5px; color: var(--muted); }
+.cli-cifras dd { margin: 4px 0 2px; font: 500 24px/1.15 var(--font-display); letter-spacing: -.02em; }
+.cli-cifras small { display: block; font-size: 12px; line-height: 1.45; color: var(--muted); }
+@media (min-width: 1100px) { .cli-cifras { grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(0, 1.75fr); } }
+/* carrusel de gráficos: la cinta se desplaza, el panel no cambia de alto al elegir otro */
+.cli-graf__nav { display: flex; align-items: center; gap: 8px; margin-bottom: 20px; }
+.cli-graf__cinta { position: relative; flex: 1; min-width: 0; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none;
+  mask-image: linear-gradient(90deg, transparent, #000 20px, #000 calc(100% - 20px), transparent); padding: 3px 20px; }
+.cli-graf__cinta::-webkit-scrollbar { display: none; }
+.cli-graf__cinta button { flex: none; height: 32px; padding: 0 13px; border: 0; border-radius: 999px; background: none; color: var(--muted);
+  font-size: 13px; cursor: pointer; transition: background-color 150ms var(--ease-ui), color 150ms var(--ease-ui); }
+.cli-graf__cinta button:hover { color: var(--ink); }
+.cli-graf__cinta button[aria-selected="true"] { background: color-mix(in oklab, var(--modo) 14%, transparent); color: var(--modo); }
+.cli-graf__cinta button:focus-visible, .cli-graf__flecha:focus-visible { outline: 2px solid var(--modo); outline-offset: -2px; }
+.cli-graf__flecha { flex: none; width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--line); background: none; cursor: pointer;
+  transition: background-color 150ms var(--ease-ui), transform 120ms var(--ease-ui); }
+.cli-graf__flecha:hover { background: color-mix(in oklab, var(--ink) 10%, transparent); }
+.cli-graf__flecha:active { transform: scale(.95); }
+.cli-graf__panel { min-height: 314px; }
+.cli-graf .ranking--ancha .ranking__fila { grid-template-columns: minmax(0, min(270px, 45%)) minmax(24px, 1fr) 84px; }
+.cli-graf .tarjeta__t .tenue { margin-left: auto; }
+.llamados { list-style: none; margin: 18px 0 0; padding: 0; display: flex; flex-direction: column; gap: 16px; font-size: 13.5px; }
+.llamados li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: center; }
+.llamados__t { line-height: 1.4; }
+.llamados__serie { display: flex; flex-wrap: wrap; gap: 6px; }
+.llamados__p { width: 52px; font: 400 11.5px/1 var(--font-mono); color: var(--muted); }
+.llamados__p i { display: block; height: 8px; border-radius: 3px; margin-bottom: 6px; }
+@media (max-width: 760px) { .llamados li { grid-template-columns: minmax(0, 1fr); gap: 8px; } }
+.cli-avance { width: 100%; display: flex; flex-direction: column; gap: 8px; margin-top: 14px; font-size: 13.5px; }
+.cli-avance__pista { height: 6px; border-radius: 6px; background: color-mix(in oklab, var(--ink) 9%, transparent); }
+.cli-avance__pista span { display: block; height: 100%; border-radius: inherit; background: var(--modo); transition: width 400ms var(--ease-ui); }
+.cli-avance .nota { margin: 0; }
+.cli-elegir { display: flex; flex-wrap: wrap; gap: 8px; }
+.cli-elegir .texto { flex-basis: 100%; }
+.cli-plegable + .cli-plegable { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.cli-plegable summary { cursor: pointer; font-size: 14px; }
+.cli-plegable .chat-md__tabla, .cli-doc { margin-top: 12px; }
+.cli-doc { max-height: 560px; overflow-y: auto; padding-right: 8px; }
+.cli-chat .chat-cab .tarjeta__t { margin: 0; }
+.cli-chat .chat-cab .nota { margin: 4px 0 0; }
+.cli-chat__hilo { max-height: 520px; overflow-y: auto; padding: 18px 20px; }
+.cli-chat__op { padding: 14px 18px; margin: 0; }
+.apiladas__leyenda { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0; padding: 0; font-size: 12.5px; color: var(--muted); }
+.apiladas__leyenda li { display: flex; align-items: center; gap: 7px; }
+.apiladas__leyenda i { width: 10px; height: 10px; border-radius: 3px; }
+.apiladas__plano { display: flex; align-items: flex-end; gap: 8px; height: 220px; margin-top: 16px; padding-bottom: 24px; }
+.apiladas__c { flex: 1; height: 100%; position: relative; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; border-radius: 6px; outline: none; }
+.apiladas__c:hover, .apiladas__c:focus-visible { background: color-mix(in oklab, var(--ink) 5%, transparent); }
+.apiladas__v { font: 500 12px/1 var(--font-mono); margin-bottom: 6px; }
+.apiladas__barra { width: 24px; flex: none; min-height: 2px; display: flex; flex-direction: column; gap: 2px; border-radius: 4px 4px 0 0; overflow: hidden; }
+.apiladas__barra { transform-origin: bottom; animation: crecer-y 380ms var(--m-ease-enter) backwards; animation-delay: calc(var(--i, 0) * 24ms); }
+.apiladas__barra span { flex-basis: 0; min-height: 2px; }
+.apiladas__barra span:first-child { border-radius: 4px 4px 0 0; }
+.apiladas__s--modo { background: var(--modo); }
+.apiladas__s--gris { background: #707279; }
+.apiladas__s--contorno { box-shadow: inset 0 0 0 1px #707279; }
+.apiladas__t { position: absolute; bottom: -20px; font: 400 12px/1 var(--font-mono); color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .apiladas__barra { animation: none; } }
 
 /* Aviso para deshacer al quitar una obra del seguimiento */
 .aviso-deshacer {
