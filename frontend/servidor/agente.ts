@@ -130,6 +130,20 @@ export function crearPuente(opciones: Opciones) {
   const chat = crearGestorChat({ raiz: opciones.raiz, python: opciones.python, memoria: (e) => correrMemoria(e) })
   const casosDir = path.join(opciones.raiz, 'evals', 'casos')
   const fotosDir = path.join(opciones.raiz, 'fotos')
+  /**
+   * Carpetas con licitaciones descargadas, en el mismo orden que el conector: CCPGPT_FOTOS, la carpeta que
+   * eligió la persona (estado/carpeta.json, herramienta carpeta_licitaciones) y fotos/ del repo.
+   */
+  function carpetasFotos(): string[] {
+    const extra = (process.env.CCPGPT_FOTOS ?? '').split(path.delimiter).filter(Boolean)
+    let elegida: string | null = null
+    try {
+      elegida = JSON.parse(fs.readFileSync(path.join(opciones.raiz, 'estado', 'carpeta.json'), 'utf-8')).carpeta ?? null
+    } catch {
+      elegida = null
+    }
+    return [...new Set([...extra, ...(elegida ? [elegida] : []), fotosDir])]
+  }
   const grabacionesDir = path.join(opciones.raiz, 'evals', 'grabaciones')
   const conectorDbRuta = () => process.env.CCPGPT_DB || path.join(opciones.raiz, 'estado', 'conector.sqlite')
 
@@ -156,9 +170,11 @@ export function crearPuente(opciones: Opciones) {
     if (fs.existsSync(path.join(enEvals, 'licitacion.json'))) {
       return { dir: enEvals, origen: 'evals' }
     }
-    const enFotos = path.join(fotosDir, caso)
-    if (fs.existsSync(path.join(enFotos, 'licitacion.json'))) {
-      return { dir: enFotos, origen: 'conector' }
+    for (const base of carpetasFotos()) {
+      const enFotos = path.join(base, caso)
+      if (fs.existsSync(path.join(enFotos, 'licitacion.json'))) {
+        return { dir: enFotos, origen: 'conector' }
+      }
     }
     return null
   }
@@ -244,9 +260,10 @@ export function crearPuente(opciones: Opciones) {
         }
       }
     }
-    if (fs.existsSync(fotosDir)) {
-      for (const caso of fs.readdirSync(fotosDir)) {
-        const dir = path.join(fotosDir, caso)
+    for (const base of carpetasFotos()) {
+      if (!fs.existsSync(base)) continue
+      for (const caso of fs.readdirSync(base)) {
+        const dir = path.join(base, caso)
         if (SEGURO.test(caso) && fs.existsSync(path.join(dir, 'licitacion.json'))) {
           agregar(caso, dir, 'conector')
         }
@@ -428,8 +445,11 @@ export function crearPuente(opciones: Opciones) {
   const revisiones = new Map<string, Trabajo>()
 
   function traerAnexos(codigo: string): Trabajo {
-    anexos.get(codigo)?.proceso.kill()
-    const proceso = spawn(opciones.python, ['-m', 'extractor', 'adjuntos', codigo, '--timeout', '600'], {
+    const previo = anexos.get(codigo)
+    previo?.proceso.kill()
+    // segundo intento: lo bajado desde el intento anterior también cuenta (la espera pudo haber terminado antes)
+    const desde = previo ? ['--desde', String(Math.floor(previo.inicio / 1000))] : []
+    const proceso = spawn(opciones.python, ['-m', 'extractor', 'adjuntos', codigo, '--timeout', '1800', ...desde], {
       cwd: opciones.raiz, env: { ...process.env, PYTHONPATH: opciones.raiz }, stdio: ['ignore', 'pipe', 'pipe'],
     })
     const tr: Trabajo = { estado: 'corriendo', lineas: [], pasos: [], resumen: null, inicio: Date.now(), proceso }
@@ -450,7 +470,7 @@ export function crearPuente(opciones: Opciones) {
       `1) licitacion_descargar con ${codigo} solo si casos_listar no la muestra.`,
       `2) caso_abrir con codigo ${codigo} y modo ofertante (no preguntes el modo: es ofertante).`,
       conBases
-        ? '3) Lee las bases, EETT e itemizado con docs_buscar y docs_leer_pagina. Busca: garantías (seriedad, fiel cumplimiento, montos y vigencias), multas y sus topes, plazo de ejecución, experiencia y requisitos técnicos o financieros exigidos, visita a terreno obligatoria, causales de inadmisibilidad, forma de pago, anticipos, retenciones y reajuste, y discrepancias entre documentos o con la ficha (usa dato_validar).'
+        ? '3) Lee las bases, EETT e itemizado con docs_buscar y docs_leer_pagina. Busca: garantías (seriedad, fiel cumplimiento, montos y vigencias), multas y sus topes, plazo de ejecución, experiencia y requisitos técnicos o financieros exigidos, visita a terreno obligatoria, causales de inadmisibilidad, forma de pago, anticipos, retenciones y reajuste, y discrepancias entre documentos o con la ficha (usa dato_validar). Luego llama foro_respuestas y contrasta cada hallazgo con las respuestas del foro.'
         : '3) No hay bases descargadas: revisa solo la ficha con licitacion_ver y dato_validar (garantías, requisitos, criterios, cláusulas, fechas y montos). No registres hallazgos que necesiten citar documentos que no existen.',
       '4) Registra cada riesgo real con hallazgo_registrar, con la cita textual exacta y su página. Si una cita es rechazada, vuelve a leer la página y corrige; nunca inventes una cita ni una cifra.',
       '5) Termina con hallazgos_ver y escribe el resumen final en español de Chile, de tú: 2 o 3 párrafos cortos separados por una línea en blanco, máximo 180 palabras. Lo más grave primero, qué puede dejar a la empresa fuera o hacerla perder plata, y qué revisar antes del cierre. Si faltaron las bases, dile que las traiga con el botón «Traer las bases» del panel; nunca menciones comandos ni herramientas. Sin markdown.',
@@ -625,6 +645,32 @@ export function crearPuente(opciones: Opciones) {
         return chat.ejecutarTurnoSSE(sesion, mensaje.trim(), req, res, recuerdos.join('\n\n'))
       }
 
+      // GET /api/panel: panel de control (cartera, por hacer, actividad y estado del sistema)
+      if (req.method === 'GET' && partes[1] === 'panel' && partes.length === 2) {
+        const r = await correrRiesgo({ accion: 'panel' }, 60_000)
+        return json(res, r && typeof r === 'object' && 'error' in r ? 500 : 200, r)
+      }
+      // PUT /api/memoria/seguimiento/:codigo {decision, motivo}: postular, no postular, en estudio o postulada
+      if (req.method === 'PUT' && partes[1] === 'memoria' && partes[2] === 'seguimiento' && partes.length === 4) {
+        const { decision = null, motivo = null } = await leerCuerpo(req)
+        const r = await correrMemoria({ op: 'seguir', codigo_mp: decodeURIComponent(partes[3]), decision, motivo })
+        return json(res, r && typeof r === 'object' && 'error' in r ? 422 : 200, r)
+      }
+
+      // Proyectos que sigue la empresa (vista Seguimiento, Expediente, Panel de control y copiloto)
+      // GET /api/seguimiento · PUT /api/seguimiento/:codigo {proyecto} · DELETE /api/seguimiento/:codigo
+      if (partes[1] === 'seguimiento' && partes.length <= 3) {
+        const codigo = partes[2] ? decodeURIComponent(partes[2]) : null
+        let r: unknown = null
+        if (req.method === 'GET' && !codigo) r = await correrMemoria({ op: 'proyectos' })
+        else if (req.method === 'PUT' && codigo) {
+          const { proyecto } = await leerCuerpo(req)
+          r = await correrMemoria({ op: 'proyecto_guardar', proyecto: { ...(proyecto ?? {}), codigo } })
+        } else if (req.method === 'DELETE' && codigo) r = await correrMemoria({ op: 'proyecto_quitar', codigo })
+        else return json(res, 405, { error: 'Método no permitido' })
+        return json(res, r && typeof r === 'object' && 'error' in r ? 422 : 200, r)
+      }
+
       // GET /api/carpeta: carpeta de licitaciones que eligió la persona (herramienta carpeta_licitaciones)
       if (req.method === 'GET' && partes[1] === 'carpeta' && partes.length === 2) {
         let carpeta: string | null = null
@@ -638,7 +684,22 @@ export function crearPuente(opciones: Opciones) {
 
       // GET /api/chat/conversaciones: las últimas conversaciones guardadas en la memoria del agente
       if (req.method === 'GET' && partes[1] === 'chat' && partes[2] === 'conversaciones' && partes.length === 3) {
-        return json(res, 200, await correrMemoria({ op: 'chat_listar', limite: Number(url.searchParams.get('limite')) || 20 }))
+        return json(res, 200, await correrMemoria({
+          op: 'chat_listar',
+          limite: Number(url.searchParams.get('limite')) || 20,
+          buscar: url.searchParams.get('buscar') || null,
+          codigo: url.searchParams.get('codigo') || null,
+          archivadas: url.searchParams.get('archivadas') === '1',
+        }))
+      }
+      // PATCH /api/chat/conversaciones/:id {titulo?, archivada?}: renombrar o archivar una charla
+      if (req.method === 'PATCH' && partes[1] === 'chat' && partes[2] === 'conversaciones' && partes.length === 4) {
+        const id = decodeURIComponent(partes[3])
+        const { titulo, archivada } = await leerCuerpo(req)
+        let r: unknown = { ok: false }
+        if (typeof titulo === 'string') r = await correrMemoria({ op: 'chat_renombrar', sesion_id: id, titulo })
+        if (typeof archivada === 'boolean') r = await correrMemoria({ op: 'chat_archivar', sesion_id: id, archivar: archivada })
+        return json(res, r && typeof r === 'object' && 'error' in r ? 422 : 200, r)
       }
       // DELETE /api/chat/conversaciones/:id: borra una conversación de la memoria
       if (req.method === 'DELETE' && partes[1] === 'chat' && partes[2] === 'conversaciones' && partes.length === 4) {
@@ -868,7 +929,7 @@ export function crearPuente(opciones: Opciones) {
         const modosValidos = modosDisponibles()
         // Sin foto/licitacion.json la corrida fallaría al partir: se rechaza aquí (A10-12).
         if (!SEGURO.test(caso) || !fs.existsSync(path.join(casosDir, caso, 'foto', 'licitacion.json'))) {
-          const enFotos = caso && SEGURO.test(caso) && fs.existsSync(path.join(fotosDir, caso, 'licitacion.json'))
+          const enFotos = caso && SEGURO.test(caso) && dirFotoCaso(caso)?.origen === 'conector'
           return json(res, 400, {
             error: enFotos
               ? 'esta licitación proviene del conector MCP; revísala con tu IA y recarga para ver sus hallazgos'

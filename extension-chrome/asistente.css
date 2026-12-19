@@ -43,3 +43,10 @@ input.ccpgpt-destacado { font-size: 18px !important; padding: 6px 8px !important
   0%, 100% { box-shadow: 0 0 0 0 rgba(228, 87, 46, .55); }
   50% { box-shadow: 0 0 0 10px rgba(228, 87, 46, 0); }
 }
+
+#ccpgpt-panel details { margin-top: 8px; font-size: 12px; }
+#ccpgpt-panel summary { cursor: pointer; font-weight: 600; }
+#ccpgpt-panel details ul { margin: 4px 0 0; padding-left: 16px; max-height: 140px; overflow: auto; }
+#ccpgpt-panel .ccpgpt-siguiente { display: block; width: 100%; margin-top: 10px; padding: 8px 10px; border: 0; border-radius: 8px;
+  background: #1a56db; color: #fff; font: 600 13px/1.2 inherit; cursor: pointer; }
+#ccpgpt-panel .ccpgpt-reiniciar { margin-top: 6px; border: 0; background: none; color: inherit; opacity: .7; font-size: 11px; cursor: pointer; text-decoration: underline; }

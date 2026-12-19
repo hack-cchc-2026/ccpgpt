@@ -36,6 +36,16 @@ cada constructora decide con su propio costo. Si citas una tasa de desierta, di 
 Cómo trabajar con este conector:
 - El usuario siempre es una constructora privada (modo ofertante por defecto): no preguntes si
   revisa como mandante u ofertante.
+- El panel web tiene estas secciones: «Seguimiento» (los proyectos que la empresa sigue), «Explorar
+  obras» (las licitaciones abiertas), «Panel de control» (su cartera por etapa), «Cruce masivo MOP» y
+  «Mi empresa». La persona puede llamar «oportunidades» a Explorar obras.
+  Registrar, guardar o seguir una licitación es oportunidad_guardar: queda en Seguimiento con su etapa. «Registrar», «guardar» o «agregar» una
+  licitación a oportunidades o a la cartera es oportunidad_guardar; no preguntes qué significa.
+  Toda licitación que revisas con hallazgos queda sola en Explorar obras, pestaña «Revisadas por el
+  agente»: dilo así al confirmar.
+- Antes de cerrar una revisión de bases, llama foro_respuestas: las respuestas del foro aclaran o
+  cambian las bases y no están entre los adjuntos. Contrasta cada hallazgo con ellas. Los adjuntos
+  traen su «nombre» en licitacion_ver(seccion=documentos): no supongas qué es un documento por su código.
 - Ante cada pedido nuevo, llama primero a pedido_enrutar con el texto del usuario tal cual en
   «consulta». Devuelve «accion» y «pasos» con sus «argumentos» (los «<…>» los completas tú con
   lo que devuelva el paso anterior; un paso con «si» se ejecuta solo si se cumple):
@@ -203,6 +213,30 @@ PROPIAS = [
          "required": ["codigo"]},
      "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True,
                      "openWorldHint": True}},
+    {"name": "oportunidad_guardar",
+     "description": "Guarda una licitación en el «Seguimiento» de la empresa (vista Seguimiento, Panel de control y "
+                    "expediente de la licitación) con una etapa. Úsala cuando la persona pida registrarla, guardarla, "
+                    "seguirla o agregarla a oportunidades, a su cartera o a seguimiento. decision=en_estudio (por "
+                    "defecto) la deja en la etapa En estudio; postular = Preparando oferta; "
+                    "postular, no_postular o postulada solo si la persona lo dijo con esas palabras: esa decisión "
+                    "es suya, nunca la tomes tú.",
+     "inputSchema": {**_OBJ, "properties": {
+         "codigo": {"type": "string", "description": "Código, ej. 6-36-LP26. Opcional: por defecto, el caso abierto."},
+         "decision": {"type": "string", "enum": ["en_estudio", "postular", "no_postular", "postulada"],
+                      "description": "Estado de seguimiento; por defecto en_estudio."},
+         "motivo": {"type": "string", "description": "Opcional: por qué, en una frase de la persona."}},
+         "required": []},
+     "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True}},
+    {"name": "foro_respuestas",
+     "description": "Preguntas y respuestas del foro de la licitación, con sus fechas (salen de los datos "
+                    "públicos ya descargados, sin CAPTCHA). Úsala antes de cerrar una revisión: las respuestas "
+                    "aclaran o cambian las bases (multas, garantías, IVA, plazos). Sin codigo usa el caso "
+                    "abierto; con buscar filtra por palabras (ej. «garantía», «multa»).",
+     "inputSchema": {**_OBJ, "properties": {
+         "codigo": {"type": "string", "description": "Código, ej. 6-36-LP26. Opcional: por defecto, el caso abierto."},
+         "buscar": {"type": "string", "description": "Palabras que deben aparecer en la pregunta o la respuesta."}},
+         "required": []},
+     "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True}},
     {"name": "carpeta_licitaciones",
      "description": "Carpeta del computador donde se guardan los archivos de cada licitación (bases PDF, "
                     "ficha, datos OCDS), con una subcarpeta por código. accion=ver dice cuál se usa y qué "
@@ -590,6 +624,11 @@ def _ejecutar(sesion: Sesion, nombre: str, args: dict) -> tuple[str, bool]:
                               ensure_ascii=False), False
         if nombre == "licitaciones_buscar":
             return json.dumps(sesion.buscar(args), ensure_ascii=False), False
+        if nombre == "oportunidad_guardar":
+            return json.dumps(sesion.oportunidad(args.get("codigo"), args.get("decision"), args.get("motivo")),
+                              ensure_ascii=False), False
+        if nombre == "foro_respuestas":
+            return json.dumps(sesion.foro(args.get("codigo"), args.get("buscar")), ensure_ascii=False), False
         if nombre == "carpeta_licitaciones":
             return json.dumps(sesion.carpeta(args), ensure_ascii=False), False
         if nombre == "licitacion_descargar":

@@ -121,6 +121,20 @@ CREATE TABLE IF NOT EXISTS pregunta_foro (
   creada_en     TEXT NOT NULL,
   PRIMARY KEY (codigo_mp, hallazgo_id)
 );
+-- Decisión de la empresa sobre cada licitación de su cartera (panel de control).
+CREATE TABLE IF NOT EXISTS seguimiento (
+  codigo_mp    TEXT PRIMARY KEY,
+  decision     TEXT NOT NULL CHECK (decision IN ('en_estudio', 'postular', 'no_postular', 'postulada')),
+  motivo       TEXT,
+  decidida_en  TEXT NOT NULL
+);
+-- Proyectos que sigue la empresa (vista Seguimiento, Expediente y Panel de control). «datos» es el
+-- ProyectoSeguido del panel en JSON: etapa, resultado, notas, checklist, cobertura y fechas.
+CREATE TABLE IF NOT EXISTS proyecto_seguido (
+  codigo         TEXT PRIMARY KEY,
+  datos          TEXT NOT NULL,
+  actualizado_en TEXT NOT NULL
+);
 -- Conversaciones del chat (copiloto): se pueden retomar después de reiniciar el panel.
 CREATE TABLE IF NOT EXISTS chat_sesion (
   sesion_id         TEXT PRIMARY KEY,
@@ -128,7 +142,8 @@ CREATE TABLE IF NOT EXISTS chat_sesion (
   claude_session_id TEXT,
   titulo            TEXT,
   creada_en         TEXT NOT NULL,
-  actualizada_en    TEXT NOT NULL
+  actualizada_en    TEXT NOT NULL,
+  archivada_en      TEXT  -- archivada: sale de la lista, pero el agente la sigue recordando
 );
 CREATE TABLE IF NOT EXISTS chat_mensaje (
   sesion_id         TEXT NOT NULL REFERENCES chat_sesion(sesion_id) ON DELETE CASCADE,
@@ -177,6 +192,22 @@ def conectar() -> sqlite3.Connection:
     c.execute("PRAGMA foreign_keys = ON")
     c.execute("PRAGMA journal_mode = WAL")
     c.executescript(ESQUEMA)
+    # bases creadas antes de poder archivar charlas
+    if "archivada_en" not in {r[1] for r in c.execute("PRAGMA table_info(chat_sesion)")}:
+        c.execute("ALTER TABLE chat_sesion ADD COLUMN archivada_en TEXT")
+    # la decisión de la cartera vivía en «seguimiento»: pasa a proyecto_seguido (una vez)
+    viejas = c.execute("SELECT * FROM seguimiento").fetchall()
+    if viejas:
+        with c:
+            for r in viejas:
+                if not c.execute("SELECT 1 FROM proyecto_seguido WHERE codigo = ?", (r["codigo_mp"],)).fetchone():
+                    datos = {"codigo": r["codigo_mp"], "nombre": r["codigo_mp"], "organismo": "—", "monto": None,
+                             "fechas": {}, "origen": "caso", "notas": "", "checklist": {}, "cobertura": {},
+                             "agregadoEn": r["decidida_en"], "actualizadoEn": r["decidida_en"],
+                             "motivo": r["motivo"], **ETAPA_DE_DECISION[r["decision"]]}
+                    c.execute("INSERT INTO proyecto_seguido VALUES (?,?,?)",
+                              (r["codigo_mp"], json.dumps(datos, ensure_ascii=False), r["decidida_en"]))
+            c.execute("DELETE FROM seguimiento")
     return c
 
 
@@ -339,6 +370,92 @@ def guardar_preguntas_foro(codigo_mp: str, preguntas: dict[str, str], redactada_
                       [(_codigo(codigo_mp), h, t, redactada_por, ahora()) for h, t in preguntas.items()])
 
 
+# ------------------------------------------------------------------ seguimiento (cartera de la empresa)
+# Un solo seguimiento: los proyectos que sigue la empresa (proyecto_seguido). La «decisión» del Panel de
+# control y del copiloto es una forma de leer su etapa:
+#   radar, estudio, foro → en_estudio · oferta → postular · cerrada+postulada → postulada · cerrada+descartada → no_postular
+DECISIONES_SEGUIMIENTO = ("en_estudio", "postular", "no_postular", "postulada")
+ETAPA_DE_DECISION = {"en_estudio": {"etapa": "estudio"}, "postular": {"etapa": "oferta"},
+                     "postulada": {"etapa": "cerrada", "resultado": "postulada"},
+                     "no_postular": {"etapa": "cerrada", "resultado": "descartada"}}
+MAX_DATOS_PROYECTO = 200_000
+CODIGO_PROYECTO = re.compile(r"[\w.-]{1,40}")
+
+
+def decision_de(p: dict) -> str:
+    if p.get("etapa") == "oferta":
+        return "postular"
+    if p.get("etapa") == "cerrada":
+        return "no_postular" if p.get("resultado") == "descartada" else "postulada"
+    return "en_estudio"
+
+
+def proyectos_seguidos() -> list[dict]:
+    with closing(conectar()) as c:
+        return [json.loads(r["datos"]) for r in
+                c.execute("SELECT datos FROM proyecto_seguido ORDER BY actualizado_en DESC")]
+
+
+def proyecto_guardar(datos: dict) -> dict:
+    """Guarda (o reemplaza) un proyecto seguido tal como lo arma el panel."""
+    if not isinstance(datos, dict):
+        raise ValueError("El proyecto debe ser un objeto.")
+    codigo = str(datos.get("codigo") or "").strip()
+    if not CODIGO_PROYECTO.fullmatch(codigo):
+        raise ValueError(f"«{codigo}» no es un código de proyecto válido.")
+    crudo = json.dumps(datos, ensure_ascii=False)
+    if len(crudo) > MAX_DATOS_PROYECTO:
+        raise ValueError("El proyecto es demasiado grande para guardarlo.")
+    with closing(conectar()) as c, c:
+        c.execute("INSERT OR REPLACE INTO proyecto_seguido VALUES (?,?,?)",
+                  (codigo, crudo, datos.get("actualizadoEn") or ahora()))
+    return datos
+
+
+def proyecto_quitar(codigo: str) -> None:
+    with closing(conectar()) as c, c:
+        c.execute("DELETE FROM proyecto_seguido WHERE codigo = ?", (str(codigo or "").strip(),))
+
+
+def seguimientos() -> dict[str, dict]:
+    """Decisión de cada proyecto seguido (sin los ejemplos ficticios), para el Panel de control."""
+    return {p["codigo"]: {"decision": decision_de(p), "motivo": p.get("motivo"),
+                          "fecha": p.get("actualizadoEn"), "etapa": p.get("etapa"), "proyecto": p}
+            for p in proyectos_seguidos() if not p.get("ficticia")}
+
+
+def seguir(codigo_mp: str, decision: str | None, motivo: str | None = None, base: dict | None = None) -> None:
+    """Pone la licitación en el seguimiento con la etapa de esa decisión (None deja de seguirla).
+    «base» completa nombre, mandante, fechas y monto si el proyecto no existía."""
+    codigo = _codigo(codigo_mp)
+    if not codigo or not CODIGO_MP.fullmatch(codigo):
+        raise ValueError(f"«{codigo_mp}» no es un código de licitación (ej. 6-36-LP26).")
+    if decision is None:
+        proyecto_quitar(codigo)
+        return
+    if decision not in DECISIONES_SEGUIMIENTO:
+        raise ValueError("La decisión debe ser en_estudio, postular, no_postular o postulada.")
+    actual = next((p for p in proyectos_seguidos() if p.get("codigo") == codigo), None)
+    momento = datetime.now().isoformat(timespec="milliseconds")
+    p = actual or {"codigo": codigo, "casoId": codigo, "nombre": codigo, "organismo": "—", "monto": None,
+                   "moneda": "CLP", "fechas": {}, "origen": "copiloto", "notas": "", "checklist": {},
+                   "checklistExtra": [], "cobertura": {}, "agregadoEn": momento}
+    for k, v in (base or {}).items():
+        if v not in (None, "", {}) and (not actual or p.get(k) in (None, "", "—", codigo, {})):
+            p[k] = v
+    etapa = ETAPA_DE_DECISION[decision]
+    # «en estudio» no retrocede un proyecto que ya estaba en radar o en foro
+    if not (decision == "en_estudio" and p.get("etapa") in ("radar", "estudio", "foro")):
+        p.update(etapa)
+        if "resultado" not in etapa:
+            p.pop("resultado", None)
+    p.setdefault("etapa", "estudio")
+    if motivo is not None:
+        p["motivo"] = (motivo or "").strip()[:500] or None
+    p["actualizadoEn"] = momento
+    proyecto_guardar(p)
+
+
 # ------------------------------------------------------------------ conversaciones del chat
 CODIGO_MP = re.compile(r"\b\d{1,7}-\d{1,4}-[A-Za-z]{1,2}\d{2}\b")
 
@@ -379,15 +496,64 @@ def chat_guardar_mensaje(sesion_id: str, rol: str, texto: str, herramientas: lis
         return int(orden)
 
 
-def chat_listar(limite: int = 20) -> list[dict]:
+def chat_listar(limite: int = 20, buscar: str | None = None, codigo: str | None = None,
+                archivadas: bool = False) -> list[dict]:
+    """Conversaciones guardadas, las más recientes primero. `buscar` mira el título y lo conversado (sin
+    tildes ni mayúsculas) y devuelve el trozo donde aparece; `codigo` deja las que hablaron de esa licitación."""
+    donde = ["EXISTS (SELECT 1 FROM chat_mensaje m WHERE m.sesion_id = s.sesion_id)",
+             "s.archivada_en IS NOT NULL" if archivadas else "s.archivada_en IS NULL"]
+    args: list = []
+    if codigo:
+        donde.append("EXISTS (SELECT 1 FROM chat_licitacion l WHERE l.sesion_id = s.sesion_id AND l.codigo_mp = ?)")
+        args.append(_codigo(codigo))
     with closing(conectar()) as c:
+        c.create_function("sin_tildes", 1, normalizar, deterministic=True)
+        # lo conversado, sin las opciones que el copiloto propone al final de cada respuesta
+        c.create_function("conversado", 1, lambda x: normalizar((x or "").split("<<<OPCIONES>>>")[0]), deterministic=True)
+        termino = normalizar(buscar or "")
+        if termino:
+            donde.append("(sin_tildes(s.titulo) LIKE ? OR EXISTS (SELECT 1 FROM chat_mensaje m"
+                          " WHERE m.sesion_id = s.sesion_id AND conversado(m.texto) LIKE ?)"
+                         " OR EXISTS (SELECT 1 FROM chat_licitacion l WHERE l.sesion_id = s.sesion_id AND sin_tildes(l.codigo_mp) LIKE ?))")
+            args += [f"%{termino}%"] * 3
         filas = c.execute(
-            "SELECT s.sesion_id, s.ia_cliente, s.titulo, s.creada_en, s.actualizada_en,"
+            "SELECT s.sesion_id, s.ia_cliente, s.titulo, s.creada_en, s.actualizada_en, s.archivada_en,"
             " (SELECT COUNT(*) FROM chat_mensaje m WHERE m.sesion_id = s.sesion_id) AS n_mensajes,"
             " (SELECT GROUP_CONCAT(codigo_mp, ' ') FROM chat_licitacion l WHERE l.sesion_id = s.sesion_id) AS codigos"
-            " FROM chat_sesion s WHERE EXISTS (SELECT 1 FROM chat_mensaje m WHERE m.sesion_id = s.sesion_id)"
-            " ORDER BY s.actualizada_en DESC LIMIT ?", (max(1, min(int(limite), 100)),)).fetchall()
-    return [{**dict(f), "codigos": (f["codigos"] or "").split()} for f in filas]
+            f" FROM chat_sesion s WHERE {' AND '.join(donde)}"
+            " ORDER BY s.actualizada_en DESC LIMIT ?", (*args, max(1, min(int(limite), 200)))).fetchall()
+        salida = [{**dict(f), "codigos": (f["codigos"] or "").split()} for f in filas]
+        if termino:
+            for s in salida:
+                s["fragmento"] = _fragmento(c, s["sesion_id"], termino)
+    return salida
+
+
+def _fragmento(c: sqlite3.Connection, sesion_id: str, termino: str, ancho: int = 70) -> str | None:
+    """El trozo de la conversación donde aparece lo buscado, para mostrarlo bajo el título."""
+    for (texto,) in c.execute("SELECT texto FROM chat_mensaje WHERE sesion_id = ? ORDER BY orden", (sesion_id,)):
+        limpio = " ".join(texto.split("<<<OPCIONES>>>")[0].split())
+        # una letra por letra (sin tilde, minúscula), para que la posición calce con el texto original
+        plano = "".join((unicodedata.normalize("NFKD", ch)[:1] or " ").lower() for ch in limpio)
+        i = plano.find(termino)
+        if i >= 0:
+            ini, fin = max(0, i - ancho), min(len(limpio), i + len(termino) + ancho)
+            return ("…" if ini else "") + limpio[ini:fin] + ("…" if fin < len(limpio) else "")
+    return None
+
+
+def chat_renombrar(sesion_id: str, titulo: str) -> bool:
+    titulo = " ".join((titulo or "").split())[:120]
+    if not titulo:
+        raise ValueError("el título no puede quedar vacío")
+    with closing(conectar()) as c, c:
+        return c.execute("UPDATE chat_sesion SET titulo = ? WHERE sesion_id = ?", (titulo, sesion_id)).rowcount > 0
+
+
+def chat_archivar(sesion_id: str, archivar: bool = True) -> bool:
+    with closing(conectar()) as c, c:
+        return c.execute("UPDATE chat_sesion SET archivada_en = ? WHERE sesion_id = ?",
+                         (ahora() if archivar else None, sesion_id)).rowcount > 0
 
 
 def chat_ver(sesion_id: str) -> dict | None:
@@ -474,7 +640,8 @@ def licitacion(codigo_mp: str) -> dict:
             "SELECT pregunta, texto, ia_cliente, creada_en FROM respuesta WHERE codigo_mp = ? ORDER BY respuesta_id DESC LIMIT 5",
             (codigo,))]
     return {"codigo_mp": codigo, "revisiones": revs, "ultimo_riesgo": dict(riesgo) if riesgo else None,
-            "respuestas": respuestas, "decisiones": decisiones(codigo), "preguntas_foro": preguntas_foro(codigo)}
+            "respuestas": respuestas, "decisiones": decisiones(codigo), "preguntas_foro": preguntas_foro(codigo),
+            "seguimiento": seguimientos().get(codigo or "")}
 
 
 def para_la_ia(codigo_mp: str | None, excepto_chat: str | None = None) -> dict | None:
@@ -533,13 +700,27 @@ def ejecutar(e: dict) -> object:
         return {"orden": chat_guardar_mensaje(str(e["sesion_id"]), str(e["rol"]), str(e.get("texto") or ""),
                                               e.get("herramientas"), e.get("estado"), e.get("error"), e.get("duracion_ms"))}
     if op == "chat_listar":
-        return chat_listar(int(e.get("limite") or 20))
+        return chat_listar(int(e.get("limite") or 20), e.get("buscar"), e.get("codigo"), bool(e.get("archivadas")))
+    if op == "chat_renombrar":
+        return {"ok": chat_renombrar(str(e.get("sesion_id") or ""), str(e.get("titulo") or ""))}
+    if op == "chat_archivar":
+        return {"ok": chat_archivar(str(e.get("sesion_id") or ""), bool(e.get("archivar", True)))}
     if op == "chat_recientes":
         return chat_recientes(e.get("excepto"), int(e.get("limite") or 5))
     if op == "chat_borrar":
         return {"ok": chat_borrar(str(e.get("sesion_id") or ""))}
     if op == "chat_ver":
         return chat_ver(str(e.get("sesion_id") or "")) or {"error": "No encontré esa conversación."}
+    if op == "proyectos":
+        return {"proyectos": proyectos_seguidos()}
+    if op == "proyecto_guardar":
+        return {"ok": True, "proyecto": proyecto_guardar(e.get("proyecto"))}
+    if op == "proyecto_quitar":
+        proyecto_quitar(e.get("codigo"))
+        return {"ok": True}
+    if op == "seguir":
+        seguir(str(e.get("codigo_mp") or ""), e.get("decision"), e.get("motivo"), e.get("base"))
+        return {"ok": True, "seguimiento": seguimientos().get(_codigo(str(e.get("codigo_mp") or "")) or "")}
     if op == "cerrar_huerfanas":
         return {"cerradas": cerrar_huerfanas()}
     raise ValueError(f"Operación de memoria desconocida: {op}")

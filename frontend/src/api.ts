@@ -220,10 +220,37 @@ export interface HerramientaChat {
   errorTexto?: string | null
 }
 
+/** Panel de control: cartera de la empresa, lo que hay que hacer y estado del sistema (GET /api/panel). */
+export type DecisionSeguimiento = 'en_estudio' | 'postular' | 'no_postular' | 'postulada'
+export type EtapaCartera = 'descargada' | 'bases' | 'revisada' | 'riesgo' | 'decidida' | 'postulada'
+export interface AccionPanel { etiqueta: string; ruta: string; prompt?: string }
+export interface TareaPanel {
+  tipo: 'hallazgos' | 'bases' | 'revision' | 'foro' | 'decidir' | 'carpeta' | 'mop'
+  prioridad: 1 | 2 | 3; codigo: string | null; dias?: number; texto: string; accion: AccionPanel
+}
+export interface FilaCartera {
+  codigo: string; nombre: string | null; mandante: string | null; region: string | null; monto_clp: number | null
+  estado_mp: string | null; cierre: string | null; dias_cierre: number | null; cierre_foro: string | null; dias_foro: number | null
+  descargada: boolean; documentos: number; hallazgos: { total: number; alta: number; sin_decidir: number }
+  preguntas_foro: number
+  revision: { estado: string; con_bases: boolean; fecha: string } | null
+  riesgo: { semaforo: string | null; precio_recomendado_clp: number | null; prob_desierta: number | null; fecha: string } | null
+  seguimiento: { decision: DecisionSeguimiento; motivo: string | null; fecha: string } | null
+  etapa: EtapaCartera; ultima_actividad: string | null
+}
+export interface PanelControl {
+  generado: string
+  resumen: { en_cartera: number; abiertas: number; cierran_7_dias: number; hallazgos_sin_decidir: number; por_postular: number }
+  por_hacer: TareaPanel[]
+  cartera: FilaCartera[]
+  actividad: { tipo: 'revision' | 'riesgo' | 'seguimiento' | 'charla'; fecha: string; codigo: string | null; texto: string; sesion_id?: string }[]
+  sistema: { carpeta: { ruta: string; elegida: boolean }; mop: { consultada: string; estado: string | null; inscripciones: number } | null }
+}
+
 /** Conversación del copiloto guardada en la memoria del agente (estado/memoria.sqlite). */
 export interface ConversacionGuardada {
   sesion_id: string; ia_cliente: string; titulo: string | null; creada_en: string; actualizada_en: string
-  n_mensajes?: number; codigos?: string[]
+  n_mensajes?: number; codigos?: string[]; archivada_en?: string | null; fragmento?: string | null
   mensajes?: { orden: number; rol: 'usuario' | 'asistente'; texto: string; herramientas: HerramientaChat[]; estado: string | null; error: string | null; duracion_ms: number | null; creado_en: string }[]
 }
 
@@ -299,6 +326,7 @@ export interface MemoriaLicitacion {
   respuestas: { pregunta: string; texto: string; ia_cliente: string; creada_en: string }[]
   decisiones: Record<string, unknown>
   preguntas_foro: Record<string, string>
+  seguimiento: { decision: DecisionSeguimiento; motivo: string | null; fecha: string } | null
 }
 
 export interface TrabajoRevision {
@@ -503,7 +531,22 @@ export const api = {
   detenerTurnoChat: (sesionId: string) =>
     pedir<{ ok: boolean }>(`/api/chat/sesiones/${encodeURIComponent(sesionId)}/detener`, { method: 'POST' }),
   carpeta: () => pedir<{ carpeta: string | null }>('/api/carpeta'),
-  conversaciones: (limite = 8) => pedir<ConversacionGuardada[]>(`/api/chat/conversaciones?limite=${limite}`),
+  panel: () => pedir<PanelControl>('/api/panel'),
+  seguir: (codigo: string, decision: DecisionSeguimiento | null, motivo?: string) =>
+    pedir<{ ok: boolean }>(`/api/memoria/seguimiento/${encodeURIComponent(codigo)}`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ decision, motivo }),
+    }),
+  conversaciones: (limite = 8, filtro: { buscar?: string; codigo?: string; archivadas?: boolean } = {}) => {
+    const q = new URLSearchParams({ limite: String(limite) })
+    if (filtro.buscar?.trim()) q.set('buscar', filtro.buscar.trim())
+    if (filtro.codigo) q.set('codigo', filtro.codigo)
+    if (filtro.archivadas) q.set('archivadas', '1')
+    return pedir<ConversacionGuardada[]>(`/api/chat/conversaciones?${q}`)
+  },
+  cambiarConversacion: (sesionId: string, cambio: { titulo?: string; archivada?: boolean }) =>
+    pedir<{ ok: boolean }>(`/api/chat/conversaciones/${encodeURIComponent(sesionId)}`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cambio),
+    }),
   borrarConversacion: (sesionId: string) =>
     pedir<{ ok: boolean }>(`/api/chat/conversaciones/${encodeURIComponent(sesionId)}`, { method: 'DELETE' }),
   conversacion: (sesionId: string) => pedir<ConversacionGuardada>(`/api/chat/conversaciones/${encodeURIComponent(sesionId)}`),

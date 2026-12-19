@@ -1,8 +1,11 @@
-import { Link, Navigate, Outlet, useLocation, useOutletContext, useParams } from 'react-router-dom'
-import { api, useCorrida, usePeticion, type Hallazgo, type Licitacion } from '../api.ts'
+import { useEffect, useState } from 'react'
+import { Link, Navigate, Outlet, useLocation, useNavigate, useOutletContext, useParams } from 'react-router-dom'
+import { api, useCorrida, usePeticion, type ConversacionGuardada, type DecisionSeguimiento, type Hallazgo, type Licitacion } from '../api.ts'
 import { casosIlustrativos } from '../datos/ilustrativos.ts'
 import { useDecisiones } from '../decisiones.ts'
 import { Pestanas } from '../ui/comunes.tsx'
+import { SelectorDecision } from './PanelControl.tsx'
+import { abrirChat } from '../ui/chats.ts'
 import type { CasoCtx, Ctx } from '../ui/contexto.ts'
 
 /** Marco de un caso: encabezado, pestañas y el estado que comparten (corrida del agente y decisiones). */
@@ -63,6 +66,7 @@ function Marco({ caso, licitacion, origen, iniciales, ilustrativos }: {
             {!esReal && <span title="Datos ficticios para la demostración"> · ficticia</span>}
           </p>
         </div>
+        {esReal && <DecisionCaso codigo={licitacion.codigo} />}
         {hallazgos.length > 0 && (
           <div className="progreso" aria-label={`${revisados} de ${hallazgos.length} hallazgos revisados`}>
             <span>{revisados} de {hallazgos.length} revisados</span>
@@ -70,6 +74,8 @@ function Marco({ caso, licitacion, origen, iniciales, ilustrativos }: {
           </div>
         )}
       </section>
+
+      {esReal && <CharlasCaso codigo={licitacion.codigo} />}
 
       <Pestanas items={[
         { to: base, texto: 'Hallazgos', fin: true },
@@ -84,5 +90,44 @@ function Marco({ caso, licitacion, origen, iniciales, ilustrativos }: {
         <Outlet context={ctx} />
       </div>
     </>
+  )
+}
+
+/** ¿Postula la empresa a esta licitación? Queda en la memoria del agente y en el panel de control. */
+function DecisionCaso({ codigo }: { codigo: string }) {
+  const [valor, setValor] = useState<DecisionSeguimiento | null | undefined>(undefined)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    api.memoriaLicitacion(codigo).then((m) => setValor(m.seguimiento?.decision ?? null)).catch(() => setValor(null))
+  }, [codigo])
+  if (valor === undefined) return null
+  return (
+    <div className="decision-caso">
+      <span className="nota">Tu decisión</span>
+      <SelectorDecision codigo={codigo} valor={valor} onCambio={(d) => { setValor(d); setError(null) }} onError={setError} />
+      {error && <span className="nota urgente">{error}</span>}
+    </div>
+  )
+}
+
+/** Las charlas con el copiloto sobre esta licitación, a un clic desde su ficha. */
+function CharlasCaso({ codigo }: { codigo: string }) {
+  const [charlas, setCharlas] = useState<ConversacionGuardada[]>([])
+  const ir = useNavigate()
+  useEffect(() => {
+    api.conversaciones(4, { codigo }).then(setCharlas).catch(() => setCharlas([]))
+  }, [codigo])
+  if (!charlas.length) return null
+  return (
+    <div className="charlas-caso">
+      <span>Charlas sobre esta licitación:</span>
+      {charlas.slice(0, 3).map((c) => (
+        <button key={c.sesion_id} type="button" className="charlas-caso__item" title={c.titulo ?? undefined}
+          onClick={() => { abrirChat(c.sesion_id); ir('/consulta') }}>
+          {c.titulo ?? 'Conversación'}
+        </button>
+      ))}
+      <Link to={`/charlas?codigo=${encodeURIComponent(codigo)}`}>{charlas.length > 3 ? 'Ver todas →' : 'Buscar en las charlas →'}</Link>
+    </div>
   )
 }

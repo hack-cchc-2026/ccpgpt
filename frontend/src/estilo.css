@@ -211,6 +211,10 @@ table.tabla { width: 100%; border-collapse: collapse; font-size: 14px; }
 .fila:hover { background: color-mix(in oklab, var(--ink) 4%, transparent); }
 .obra { display: block; font-weight: 500; font-size: 14.5px; color: var(--ink); }
 .obra__sub { display: block; margin-top: 4px; font-size: 12.5px; color: var(--muted); }
+.cartera-chip { display: inline-block; margin-left: 10px; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; vertical-align: 2px;
+  border: 1px solid var(--line, rgba(255,255,255,.14)); color: var(--muted); white-space: nowrap; }
+.cartera-chip--postular, .cartera-chip--postulada { color: var(--ok, #7fd1a1); border-color: currentColor; }
+.cartera-chip--no_postular { opacity: .7; }
 .obra__sub .mono { font-size: 12px; }
 .mono { font-family: var(--font-mono); font-size: 13px; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
 .tenue { color: var(--muted); }
@@ -1895,6 +1899,71 @@ button.ranking__fila:hover, button.ranking__fila.activo { background: color-mix(
   .post-resumen-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .post-paquete__grid { grid-template-columns: 1fr; }
 }
+
+/* ---------- Panel de control: cifras, por hacer, actividad, sistema y cartera con su etapa ---------- */
+.panel-cifras { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 18px 8px; }
+.panel-cifra { display: grid; gap: 6px; padding: 0 20px; }
+.panel-cifra + .panel-cifra { border-left: 1px solid var(--line); }
+.panel-cifra__n { font-size: 32px; line-height: 1; letter-spacing: -.03em; }
+.panel-cifra__t { font-size: 12.5px; color: var(--muted); }
+.panel-doble { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr); gap: 24px; align-items: start; }
+.panel-lado { display: grid; gap: 24px; }
+.panel-tareas__lista, .panel-actividad { list-style: none; margin: 0; padding: 0; display: grid; }
+.panel-tarea { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 12px 0; }
+.panel-tarea + .panel-tarea { border-top: 1px solid var(--line); }
+.panel-tarea__punto { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); opacity: .5; }
+.panel-tarea--p1 .panel-tarea__punto { background: var(--media); opacity: 1; box-shadow: 0 0 10px color-mix(in oklab, var(--media) 60%, transparent); }
+.panel-tarea--p2 .panel-tarea__punto { background: var(--modo); opacity: 1; }
+.panel-tarea__texto { font-size: 14px; line-height: 1.45; text-wrap: pretty; }
+.panel-actividad__item { display: grid; gap: 2px; width: 100%; padding: 9px 10px; margin: 0 -10px; border: 0; border-radius: 9px; background: transparent;
+  color: var(--ink); font: inherit; font-size: 13.5px; text-align: left; cursor: pointer; transition: background-color 150ms var(--ease-ui); }
+@media (hover: hover) and (pointer: fine) { .panel-actividad__item:hover { background: color-mix(in oklab, var(--ink) 5%, transparent); } }
+.panel-sistema { display: grid; gap: 12px; margin: 0; }
+.panel-sistema dt { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); }
+.panel-sistema dd { margin: 3px 0 0 16px; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.panel-cartera__t { padding: 20px 22px 4px; margin: 0; }
+.panel-cartera__error { padding: 0 22px; }
+.etapa { display: grid; gap: 5px; }
+.etapa__pasos { display: flex; gap: 3px; }
+.etapa__paso { width: 14px; height: 4px; border-radius: 2px; background: color-mix(in oklab, var(--ink) 14%, transparent); }
+.etapa__paso--hecho { background: var(--modo); }
+.etapa__texto { font-size: 12px; color: var(--muted); }
+.decision-caso { display: grid; gap: 6px; margin-left: auto; }
+@media (max-width: 1100px) { .panel-doble { grid-template-columns: 1fr; } .panel-cifras { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 18px; } }
+
+/* ---------- Charlas: historial con buscador, por fecha; y las charlas de cada licitación ---------- */
+.lateral__chat--todas { color: var(--muted); font-size: 12px; text-decoration: none; }
+.lateral__chat--todas[aria-current="page"] { color: var(--ink); border-left-color: var(--modo); }
+.charlas__barra { display: flex; align-items: center; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+.charlas__buscar { flex: 1; min-width: 0; height: 36px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--glass-edge);
+  background: rgb(0 0 0 / .3); color: var(--ink); font: 400 14px/1 var(--font-text); }
+.charlas__buscar:focus-visible { outline: 2px solid var(--modo); outline-offset: 1px; }
+.charlas__pestanas { padding: 0; border: 0; }
+.charlas__filtro { display: flex; align-items: center; gap: 10px; padding: 12px 22px 0; font-size: 13px; color: var(--muted); }
+.charlas__quitar { border: 0; background: none; color: var(--modo); font: inherit; cursor: pointer; padding: 0; }
+.charlas__grupo { padding: 6px 0 4px; }
+.charlas__fecha { margin: 14px 22px 4px; font: 500 10.5px/1 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.charlas__lista { list-style: none; margin: 0; padding: 0; }
+.charla { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 12px 22px; }
+.charla + .charla { border-top: 1px solid var(--line); }
+.charla__cuerpo { display: grid; gap: 4px; min-width: 0; }
+.charla__titulo { justify-self: start; max-width: 100%; border: 0; padding: 0; background: none; color: var(--ink); font: 500 14.5px/1.35 var(--font-text);
+  text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (hover: hover) and (pointer: fine) { .charla__titulo:hover { text-decoration: underline; text-underline-offset: 3px; } }
+.charla__titulo-campo { height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--modo); background: rgb(0 0 0 / .3);
+  color: var(--ink); font: 500 14px/1 var(--font-text); }
+.charla__fragmento { font-size: 13px; color: var(--muted); line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.charla__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.charla__codigo { padding: 2px 7px; border-radius: 6px; background: color-mix(in oklab, var(--ink) 7%, transparent); color: var(--ink); font-size: 11px; text-decoration: none; }
+.charla__acciones { display: flex; gap: 6px; opacity: .55; transition: opacity 150ms var(--ease-ui); }
+.charla:hover .charla__acciones, .charla:focus-within .charla__acciones { opacity: 1; }
+@media (hover: none) { .charla__acciones { opacity: 1; } }
+.charlas-caso { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -4px 0 4px; font-size: 12.5px; color: var(--muted); }
+.charlas-caso__item { max-width: 260px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--ink);
+  font: inherit; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: background-color 150ms var(--ease-ui); }
+@media (hover: hover) and (pointer: fine) { .charlas-caso__item:hover { background: color-mix(in oklab, var(--ink) 6%, transparent); } }
+.charlas-caso a { color: var(--modo); text-decoration: none; }
+@media (max-width: 760px) { .charlas__barra { flex-wrap: wrap; } .charla { grid-template-columns: 1fr; } }
 
 /* ============================================================================
    SEGUIMIENTO DE PROYECTOS + EXPEDIENTE UNIFICADO (4 PIEZAS INTEGRADAS)

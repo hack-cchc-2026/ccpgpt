@@ -652,6 +652,10 @@ function BasesChat({ codigo, ocupado, onRevisar }: { codigo: string; ocupado: bo
       .then((p) => { setPrep(p); setError(null) }).catch((e: Error) => setError(e.message))
   }, [codigo, setPrep])
   useEffect(() => { if (!prep) preparar() }, [prep, preparar])
+  // Lo guardado puede estar viejo (bases importadas fuera del panel): se vuelve a mirar al abrir la tarjeta.
+  useEffect(() => {
+    api.prepararRevision(codigo).then((p) => { setPrep(p); setError(null) }).catch(() => {})
+  }, [codigo, setPrep])
 
   const trayendo = anexos?.estado === 'corriendo'
   useEffect(() => {
@@ -677,7 +681,7 @@ function BasesChat({ codigo, ocupado, onRevisar }: { codigo: string; ocupado: bo
         : !prep ? <span className="nota">Revisando si ya están las bases…</span>
         : trayendo ? (
           <span className="nota">
-            Se abrió el listado de anexos en tu navegador: marca «Seleccionar todos», escribe el CAPTCHA y pulsa «Descargar seleccionados».
+            Se abrió el listado de anexos en tu navegador: la extensión marca lo esencial; escribe el código de la imagen y pulsa «Descargar seleccionados».
             El panel toma los archivos de tu carpeta Descargas{destino ? <> y los guarda en <span className="mono">{destino}</span></> : null}.
           </span>
         ) : docs.length > 0 ? (

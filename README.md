@@ -83,6 +83,11 @@ Público piden un CAPTCHA humano: se bajan con la extensión de Chrome (`extensi
 Documentos clave: [flujo actual](docs/flujo-propuesto.md) · [conector MCP](docs/conector.md) ·
 [extractor MP](docs/extractor.md) · [BIP](docs/bip.md) · [SEIA](docs/sea.md).
 
+Servidores MCP independientes (cada uno con su propio entorno y README):
+[`mop-vigencia/`](mop-vigencia/) revisa la vigencia en el Registro de Contratistas del MOP (DS 75)
+y cruza el perfil con las licitaciones activas de Mercado Público;
+[`renac-minvu/`](renac-minvu/) revisa el RENAC del MINVU (DS 127) y las licitaciones del MINVU.
+
 ## Visión (después de la hackathon)
 
 - **Mandante antes de publicar:** el mismo motor, con el presupuesto y la fecha de cálculo, muestra
