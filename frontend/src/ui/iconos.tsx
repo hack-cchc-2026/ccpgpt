@@ -1,0 +1,22 @@
+/** Íconos de interfaz de trazo fino (1.5 px), uno por sección del panel. */
+export type NombreIcono = 'bandeja' | 'hallazgos' | 'presupuesto' | 'entregables' | 'historial' | 'perfil' | 'flecha' | 'filtro'
+
+const trazos: Record<NombreIcono, string> = {
+  bandeja: 'M3 13h4l2 3h6l2-3h4M5 5h14l2 8v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5l2-8Z',
+  hallazgos: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm9 16-4-4M11 8v3m0 3h.01',
+  presupuesto: 'M4 19V9m6 10V5m6 14v-7m4 7H3',
+  entregables: 'M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm7 0v5h5M9 13h6M9 17h4',
+  historial: 'M4 12a8 8 0 1 0 2.3-5.6M4 4v4h4M12 8v4l3 2',
+  perfil: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8a7 7 0 0 1 14 0',
+  flecha: 'M5 12h14m-5-5 5 5-5 5',
+  filtro: 'm6 9 6 6 6-6',
+}
+
+export function Icono({ nombre, className }: { nombre: NombreIcono; className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"
+      className={className} aria-hidden>
+      <path d={trazos[nombre]} />
+    </svg>
+  )
+}
