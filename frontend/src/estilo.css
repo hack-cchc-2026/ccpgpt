@@ -1646,3 +1646,15 @@ button.ranking__fila:hover, button.ranking__fila.activo { background: color-mix(
 @media (prefers-reduced-motion: reduce) {
   .tool-step--corriendo .tool-step__ico, .chat-cursor, .fuente-pill--corriendo i { animation: none; }
 }
+
+/* Copiloto: conversaciones guardadas y bases de la licitación activa */
+.chat-anteriores { display: grid; gap: 6px; margin: 4px 0 18px; }
+.chat-anterior { display: grid; gap: 2px; text-align: left; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px;
+  background: transparent; color: var(--ink); font: inherit; cursor: pointer; transition: border-color 160ms var(--ease-ui), background-color 160ms var(--ease-ui); }
+.chat-anterior > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (hover: hover) and (pointer: fine) { .chat-anterior:hover { border-color: var(--ink); background: color-mix(in oklab, var(--ink) 4%, transparent); } }
+.chat-bases { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 16px; margin: 0 16px 8px;
+  border: 1px dashed var(--line); border-radius: 12px; }
+.chat-bases__codigo { font-size: 0.8rem; color: var(--muted); }
+.chat-bases .nota { flex: 1 1 260px; text-wrap: pretty; }
+.chat-bases__acciones { display: flex; align-items: center; gap: 12px; }

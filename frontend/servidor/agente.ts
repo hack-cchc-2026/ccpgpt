@@ -127,7 +127,7 @@ function iniciarLogin(cliente: string): Promise<{ estado: string; url: string | 
 
 export function crearPuente(opciones: Opciones) {
   const corridas = new Map<string, Corrida>()
-  const chat = crearGestorChat({ raiz: opciones.raiz, python: opciones.python })
+  const chat = crearGestorChat({ raiz: opciones.raiz, python: opciones.python, memoria: (e) => correrMemoria(e) })
   const casosDir = path.join(opciones.raiz, 'evals', 'casos')
   const fotosDir = path.join(opciones.raiz, 'fotos')
   const grabacionesDir = path.join(opciones.raiz, 'evals', 'grabaciones')
@@ -600,13 +600,42 @@ export function crearPuente(opciones: Opciones) {
 
       // POST /api/chat/sesiones/:id/mensajes {mensaje}: ejecuta un turno agéntico y transmite por SSE
       if (req.method === 'POST' && partes[1] === 'chat' && partes[2] === 'sesiones' && partes[4] === 'mensajes' && partes.length === 5) {
-        const sesion = chat.obtenerSesion(partes[3])
+        const sesion = await chat.obtenerORestaurar(partes[3])
         if (!sesion) return json(res, 404, { error: 'sesión de chat no encontrada; inicia una nueva conversación' })
         const { mensaje } = await leerCuerpo(req)
         if (!esTexto(mensaje) || !mensaje.trim()) {
           return json(res, 400, { error: 'escribe un mensaje para el agente' })
         }
-        return chat.ejecutarTurnoSSE(sesion, mensaje.trim(), req, res)
+        // Memoria del agente: lo ya trabajado en cada licitación que se nombra, una vez por conversación.
+        const recuerdos: string[] = []
+        for (const c of [...new Set(mensaje.toUpperCase().match(/\b\d{1,7}-\d{1,4}-[A-Z]{1,2}\d{2}\b/g) ?? [])].slice(0, 3)) {
+          if (sesion.recordadas.has(c)) continue
+          sesion.recordadas.add(c)
+          const m = await correrMemoria({ op: 'para_la_ia', codigo_mp: c, excepto_chat: sesion.id }).catch(() => null)
+          if (m?.memoria) recuerdos.push(`Memoria del agente sobre ${c} (de sesiones anteriores, guardada en este equipo):\n${JSON.stringify(m.memoria).slice(0, 8000)}`)
+        }
+        return chat.ejecutarTurnoSSE(sesion, mensaje.trim(), req, res, recuerdos.join('\n\n'))
+      }
+
+      // GET /api/carpeta: carpeta de licitaciones que eligió la persona (herramienta carpeta_licitaciones)
+      if (req.method === 'GET' && partes[1] === 'carpeta' && partes.length === 2) {
+        let carpeta: string | null = null
+        try {
+          carpeta = JSON.parse(fs.readFileSync(path.join(opciones.raiz, 'estado', 'carpeta.json'), 'utf-8')).carpeta ?? null
+        } catch {
+          carpeta = null
+        }
+        return json(res, 200, { carpeta })
+      }
+
+      // GET /api/chat/conversaciones: las últimas conversaciones guardadas en la memoria del agente
+      if (req.method === 'GET' && partes[1] === 'chat' && partes[2] === 'conversaciones' && partes.length === 3) {
+        return json(res, 200, await correrMemoria({ op: 'chat_listar', limite: Number(url.searchParams.get('limite')) || 20 }))
+      }
+      // GET /api/chat/conversaciones/:id: una conversación completa, para retomarla
+      if (req.method === 'GET' && partes[1] === 'chat' && partes[2] === 'conversaciones' && partes.length === 4) {
+        const r = await correrMemoria({ op: 'chat_ver', sesion_id: decodeURIComponent(partes[3]) })
+        return json(res, r.error ? 404 : 200, r)
       }
 
       // POST /api/chat/sesiones/:id/detener: detiene el turno activo

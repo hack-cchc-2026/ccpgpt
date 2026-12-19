@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import sys
 import unicodedata
@@ -119,6 +120,33 @@ CREATE TABLE IF NOT EXISTS pregunta_foro (
   redactada_por TEXT NOT NULL,
   creada_en     TEXT NOT NULL,
   PRIMARY KEY (codigo_mp, hallazgo_id)
+);
+-- Conversaciones del chat (copiloto): se pueden retomar después de reiniciar el panel.
+CREATE TABLE IF NOT EXISTS chat_sesion (
+  sesion_id         TEXT PRIMARY KEY,
+  ia_cliente        TEXT NOT NULL,
+  claude_session_id TEXT,
+  titulo            TEXT,
+  creada_en         TEXT NOT NULL,
+  actualizada_en    TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS chat_mensaje (
+  sesion_id         TEXT NOT NULL REFERENCES chat_sesion(sesion_id) ON DELETE CASCADE,
+  orden             INTEGER NOT NULL,
+  rol               TEXT NOT NULL CHECK (rol IN ('usuario', 'asistente')),
+  texto             TEXT NOT NULL,
+  herramientas_json TEXT NOT NULL DEFAULT '[]',
+  estado            TEXT,
+  error             TEXT,
+  duracion_ms       INTEGER,
+  creado_en         TEXT NOT NULL,
+  PRIMARY KEY (sesion_id, orden)
+);
+-- Licitaciones de las que se habló en cada conversación (para recordarlas en la próxima).
+CREATE TABLE IF NOT EXISTS chat_licitacion (
+  sesion_id TEXT NOT NULL REFERENCES chat_sesion(sesion_id) ON DELETE CASCADE,
+  codigo_mp TEXT NOT NULL,
+  PRIMARY KEY (sesion_id, codigo_mp)
 );
 -- Historia del proyecto: el resultado vale para un corte del BIP; con un corte nuevo se vuelve a consultar.
 CREATE TABLE IF NOT EXISTS proyecto_bip (
@@ -311,6 +339,84 @@ def guardar_preguntas_foro(codigo_mp: str, preguntas: dict[str, str], redactada_
                       [(_codigo(codigo_mp), h, t, redactada_por, ahora()) for h, t in preguntas.items()])
 
 
+# ------------------------------------------------------------------ conversaciones del chat
+CODIGO_MP = re.compile(r"\b\d{1,7}-\d{1,4}-[A-Za-z]{1,2}\d{2}\b")
+
+
+def codigos_en(texto: str) -> list[str]:
+    return sorted({c.upper() for c in CODIGO_MP.findall(texto or "")})
+
+
+def chat_guardar_sesion(sesion_id: str, ia_cliente: str, claude_session_id: str | None = None) -> None:
+    with closing(conectar()) as c, c:
+        c.execute("INSERT INTO chat_sesion (sesion_id, ia_cliente, claude_session_id, creada_en, actualizada_en)"
+                  " VALUES (?,?,?,?,?) ON CONFLICT(sesion_id) DO UPDATE SET"
+                  " claude_session_id = COALESCE(excluded.claude_session_id, claude_session_id),"
+                  " actualizada_en = excluded.actualizada_en",
+                  (sesion_id, ia_cliente, claude_session_id, ahora(), ahora()))
+
+
+def chat_guardar_mensaje(sesion_id: str, rol: str, texto: str, herramientas: list | None = None, estado: str | None = None,
+                         error: str | None = None, duracion_ms: int | None = None) -> int:
+    herr = json.dumps(herramientas or [], ensure_ascii=False, default=str)
+    if len(herr) > 400_000:  # el panel ya resume cada herramienta; esto es solo un tope de seguridad
+        herr = json.dumps([{k: h.get(k) for k in ("id", "nombre", "etiqueta", "input", "estado", "resumen")}
+                           for h in (herramientas or []) if isinstance(h, dict)], ensure_ascii=False, default=str)
+    with closing(conectar()) as c, c:
+        if not c.execute("SELECT 1 FROM chat_sesion WHERE sesion_id = ?", (sesion_id,)).fetchone():
+            raise ValueError(f"No existe la conversación {sesion_id}.")
+        orden = c.execute("SELECT COALESCE(MAX(orden), -1) + 1 FROM chat_mensaje WHERE sesion_id = ?", (sesion_id,)).fetchone()[0]
+        c.execute("INSERT INTO chat_mensaje VALUES (?,?,?,?,?,?,?,?,?)",
+                  (sesion_id, orden, rol, texto, herr, estado, error, duracion_ms, ahora()))
+        if rol == "usuario":
+            c.execute("UPDATE chat_sesion SET titulo = COALESCE(titulo, ?), actualizada_en = ? WHERE sesion_id = ?",
+                      (" ".join(texto.split())[:90], ahora(), sesion_id))
+        else:
+            c.execute("UPDATE chat_sesion SET actualizada_en = ? WHERE sesion_id = ?", (ahora(), sesion_id))
+        codigos = codigos_en(texto + " " + json.dumps([h.get("input") for h in (herramientas or []) if isinstance(h, dict)],
+                                                      ensure_ascii=False, default=str))
+        c.executemany("INSERT OR IGNORE INTO chat_licitacion VALUES (?, ?)", [(sesion_id, x) for x in codigos])
+        return int(orden)
+
+
+def chat_listar(limite: int = 20) -> list[dict]:
+    with closing(conectar()) as c:
+        filas = c.execute(
+            "SELECT s.sesion_id, s.ia_cliente, s.titulo, s.creada_en, s.actualizada_en,"
+            " (SELECT COUNT(*) FROM chat_mensaje m WHERE m.sesion_id = s.sesion_id) AS n_mensajes,"
+            " (SELECT GROUP_CONCAT(codigo_mp, ' ') FROM chat_licitacion l WHERE l.sesion_id = s.sesion_id) AS codigos"
+            " FROM chat_sesion s WHERE EXISTS (SELECT 1 FROM chat_mensaje m WHERE m.sesion_id = s.sesion_id)"
+            " ORDER BY s.actualizada_en DESC LIMIT ?", (max(1, min(int(limite), 100)),)).fetchall()
+    return [{**dict(f), "codigos": (f["codigos"] or "").split()} for f in filas]
+
+
+def chat_ver(sesion_id: str) -> dict | None:
+    with closing(conectar()) as c:
+        s = c.execute("SELECT * FROM chat_sesion WHERE sesion_id = ?", (sesion_id,)).fetchone()
+        if not s:
+            return None
+        mensajes = [{**dict(m), "herramientas": json.loads(m["herramientas_json"] or "[]")} for m in
+                    c.execute("SELECT * FROM chat_mensaje WHERE sesion_id = ? ORDER BY orden", (sesion_id,))]
+    for m in mensajes:
+        m.pop("herramientas_json", None)
+    return {**dict(s), "mensajes": mensajes}
+
+
+def chats_de_licitacion(codigo_mp: str, excepto: str | None = None, limite: int = 3) -> list[dict]:
+    """Lo último que respondió el copiloto en conversaciones anteriores sobre esta licitación."""
+    with closing(conectar()) as c:
+        filas = c.execute(
+            "SELECT s.sesion_id, s.titulo, s.actualizada_en,"
+            " (SELECT texto FROM chat_mensaje m WHERE m.sesion_id = s.sesion_id AND m.rol = 'asistente'"
+            "  AND m.estado = 'listo' ORDER BY orden DESC LIMIT 1) AS ultima"
+            " FROM chat_sesion s JOIN chat_licitacion l ON l.sesion_id = s.sesion_id"
+            " WHERE l.codigo_mp = ? AND s.sesion_id != ? ORDER BY s.actualizada_en DESC LIMIT ?",
+            (_codigo(codigo_mp), excepto or "", limite)).fetchall()
+    return [{"fecha": f["actualizada_en"], "tema": f["titulo"],
+             "ultima_respuesta": (f["ultima"] or "").split("<<<OPCIONES>>>")[0].strip()[:1500]}
+            for f in filas if f["ultima"]]
+
+
 # ------------------------------------------------------------------ historia del proyecto (BIP)
 def historia_guardada(consulta: str, corte: str) -> dict | None:
     with closing(conectar()) as c:
@@ -350,15 +456,17 @@ def licitacion(codigo_mp: str) -> dict:
             "respuestas": respuestas, "decisiones": decisiones(codigo), "preguntas_foro": preguntas_foro(codigo)}
 
 
-def para_la_ia(codigo_mp: str | None) -> dict | None:
+def para_la_ia(codigo_mp: str | None, excepto_chat: str | None = None) -> dict | None:
     """Resumen breve de lo ya trabajado en esta licitación, para que la IA lo recuerde al responder."""
     if not codigo_mp:
         return None
     m = licitacion(codigo_mp)
     listas = [r for r in m["revisiones"] if r["estado"] == "listo"]
-    if not (listas or m["ultimo_riesgo"] or m["decisiones"] or m["respuestas"]):
+    chats = chats_de_licitacion(codigo_mp, excepto_chat)
+    if not (listas or m["ultimo_riesgo"] or m["decisiones"] or m["respuestas"] or chats):
         return None
     return {
+        "conversaciones_anteriores_con_el_copiloto": chats,
         "revisiones_anteriores": [{"fecha": r["iniciada_en"], "con_bases": r["con_bases"], "resumen": (r["resumen"] or "")[:1500],
                                    "hallazgos": r["hallazgos"]} for r in listas[:2]],
         "decisiones_de_la_empresa_sobre_hallazgos": m["decisiones"],
@@ -395,6 +503,18 @@ def ejecutar(e: dict) -> object:
                                  int(e.get("segundos") or 0), e.get("pasos") or [])
     if op == "ver_revision":
         return ver_revision(str(e.get("revision_id") or "")) or {"error": "No encontré esa revisión."}
+    if op == "para_la_ia":
+        return {"memoria": para_la_ia(str(e.get("codigo_mp") or ""), e.get("excepto_chat"))}
+    if op == "chat_guardar_sesion":
+        chat_guardar_sesion(str(e["sesion_id"]), str(e.get("ia_cliente") or "claude-code"), e.get("claude_session_id"))
+        return {"ok": True}
+    if op == "chat_guardar_mensaje":
+        return {"orden": chat_guardar_mensaje(str(e["sesion_id"]), str(e["rol"]), str(e.get("texto") or ""),
+                                              e.get("herramientas"), e.get("estado"), e.get("error"), e.get("duracion_ms"))}
+    if op == "chat_listar":
+        return chat_listar(int(e.get("limite") or 20))
+    if op == "chat_ver":
+        return chat_ver(str(e.get("sesion_id") or "")) or {"error": "No encontré esa conversación."}
     if op == "cerrar_huerfanas":
         return {"cerradas": cerrar_huerfanas()}
     raise ValueError(f"Operación de memoria desconocida: {op}")

@@ -17,6 +17,8 @@ import path from 'node:path'
 export interface OpcionesChat {
   raiz: string
   python: string
+  /** Memoria del agente (memoria.py): guarda cada conversación para retomarla después de reiniciar el panel. */
+  memoria?: (entrada: Record<string, unknown>) => Promise<any>
 }
 
 interface SesionChat {
@@ -28,6 +30,8 @@ interface SesionChat {
   procesoActivo: ChildProcess | null
   creadaEn: number
   ultimoUso: number
+  /** Licitaciones cuya memoria ya se le pasó al agente en esta conversación. */
+  recordadas: Set<string>
 }
 
 interface RegistroHerramienta {
@@ -70,7 +74,10 @@ Principios de trabajo (estilo agente de ingeniería interactivo, NUNCA un consul
    - Si da un código de Mercado Público (ej. \`1048-93-LR26\`), usa \`casos_listar\` o \`licitacion_descargar\` + \`caso_abrir\` para traer los datos reales.
    - Si da un código BIP (ej. \`30099535\`), llama \`proyecto_historial\` directamente con ese código.
 2. Sé 100% transparente con lo encontrado y lo NO encontrado:
-   - Separa claramente qué datos concretos encontraste (códigos BIP/MP, nombres, montos, fechas, estados, organismos) y qué NO apareció o falta verificar (ej. no hay licitación abierta hoy, las bases PDF requieren extensión de Chrome por CAPTCHA, no hay expediente SEIA guardado).
+   - Separa claramente qué datos concretos encontraste (códigos BIP/MP, nombres, montos, fechas, estados, organismos) y qué NO apareció o falta verificar (ej. no hay licitación abierta hoy, faltan las bases PDF, no hay expediente SEIA guardado).
+   - Los archivos de cada licitación se guardan en una carpeta del computador que elige la persona (una subcarpeta por código). Antes de descargar algo llama carpeta_licitaciones; si no hay carpeta elegida, pregúntale dónde guardarlos (ej. ~/Documentos/Licitaciones) y defínela con la ruta que te dé. Nunca inventes la ruta.
+   - Mercado Público pide un CAPTCHA para bajar las bases: si faltan, dile al usuario que use el botón «Traer las bases» que aparece sobre el cuadro de texto (él resuelve el CAPTCHA en su navegador y el panel importa los archivos). Nunca intentes resolver el CAPTCHA.
+   - Si el mensaje del usuario trae un bloque «Memoria del agente», es lo que ya se trabajó antes en esa licitación (revisiones, decisiones de la empresa sobre hallazgos, riesgo, conversaciones anteriores): úsalo, di de qué fecha es y no repitas lo ya descartado por la empresa.
    - Nunca inventes montos, fechas, códigos ni probabilidades. Toda cifra debe venir de una herramienta ejecutada.
 3. Interacción multi-turno real:
    - Si encuentras varios candidatos (en BIP o en Mercado Público), NO elijas uno arbitrariamente: muéstralos numerados con su código y dato clave, explica brevemente cuál parece más probable según lo que pidió, y pregúntale cuál quiere seleccionar.
@@ -384,9 +391,16 @@ function procesarResultadoTool(
 export function crearGestorChat(opciones: OpcionesChat) {
   const sesiones = new Map<string, SesionChat>()
 
-  function crearSesion(cliente = 'claude-code'): SesionChat {
-    const id = `chat-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`
-    const dirTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ccpgpt-chat-'))
+  const guardar = (entrada: Record<string, unknown>) =>
+    opciones.memoria?.(entrada).catch((e) => console.warn('[memoria] chat:', e))
+
+  /**
+   * Carpeta fija por conversación: Claude Code guarda cada sesión según la carpeta desde la que corre, así que
+   * para retomarla con --resume después de reiniciar el panel hay que volver a la misma carpeta.
+   */
+  function prepararSesion(id: string, cliente: string, claudeSessionId: string | null, creadaEn = Date.now()): SesionChat {
+    const dirTmp = path.join(os.tmpdir(), 'ccpgpt-chat', id)
+    fs.mkdirSync(dirTmp, { recursive: true })
     const mcpConfigPath = path.join(dirTmp, 'mcp.json')
     const mcpConfig = {
       mcpServers: {
@@ -405,19 +419,37 @@ export function crearGestorChat(opciones: OpcionesChat) {
     const s: SesionChat = {
       id,
       cliente,
-      claudeSessionId: null,
+      claudeSessionId,
       dirTmp,
       mcpConfigPath,
       procesoActivo: null,
-      creadaEn: Date.now(),
+      creadaEn,
       ultimoUso: Date.now(),
+      recordadas: new Set(),
     }
     sesiones.set(id, s)
     return s
   }
 
+  function crearSesion(cliente = 'claude-code'): SesionChat {
+    const id = `chat-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`
+    const s = prepararSesion(id, cliente, null)
+    guardar({ op: 'chat_guardar_sesion', sesion_id: id, ia_cliente: cliente })
+    return s
+  }
+
   function obtenerSesion(id: string): SesionChat | undefined {
     return sesiones.get(id)
+  }
+
+  /** Sesión en curso o, si el panel se reinició, la misma conversación leída de la memoria del agente. */
+  async function obtenerORestaurar(id: string): Promise<SesionChat | undefined> {
+    const viva = sesiones.get(id)
+    if (viva || !opciones.memoria || !/^chat-[\w-]{1,60}$/.test(id)) return viva
+    const guardada = await opciones.memoria({ op: 'chat_ver', sesion_id: id })
+    if (!guardada || guardada.error) return undefined
+    return prepararSesion(id, String(guardada.ia_cliente ?? 'claude-code'), guardada.claude_session_id ?? null,
+      Date.parse(guardada.creada_en) || Date.now())
   }
 
   function detenerTurno(id: string): boolean {
@@ -435,11 +467,7 @@ export function crearGestorChat(opciones: OpcionesChat) {
       s.procesoActivo.kill('SIGTERM')
       s.procesoActivo = null
     }
-    try {
-      fs.rmSync(s.dirTmp, { recursive: true, force: true })
-    } catch {
-      // ignorar limpieza
-    }
+    // La carpeta y la conversación guardada se conservan: la charla se puede retomar después.
     sesiones.delete(id)
   }
 
@@ -458,6 +486,8 @@ export function crearGestorChat(opciones: OpcionesChat) {
     mensaje: string,
     req: IncomingMessage,
     res: ServerResponse,
+    /** Memoria del agente sobre las licitaciones nombradas; va al modelo, no se muestra ni se guarda como mensaje. */
+    contexto = '',
   ): void {
     if (sesion.procesoActivo) {
       res.statusCode = 409
@@ -488,14 +518,20 @@ export function crearGestorChat(opciones: OpcionesChat) {
     })
 
     let cerrado = false
+    const herramientasHechas: Record<string, unknown>[] = []
+    let guardarRespuesta: ((estado: 'listo' | 'error', texto: string, error: string | null, duracionMs: number) => void) | null = null
     const enviar = (evento: string, datos: unknown) => {
+      const d = datos as Record<string, any>
+      if (evento === 'herramienta_fin') herramientasHechas.push({ ...d, estado: d.ok ? 'ok' : 'error' })
+      if (evento === 'fin') guardarRespuesta?.(d.ok ? 'listo' : 'error', String(d.textoFinal ?? ''), d.error ?? null, Number(d.duracionMs) || 0)
+      if (evento === 'error') guardarRespuesta?.('error', '', String(d.mensaje ?? 'error'), 0)
       if (cerrado || res.writableEnded) return
       res.write(`event: ${evento}\ndata: ${JSON.stringify(datos)}\n\n`)
     }
 
     const args: string[] = [
       '-p',
-      mensaje,
+      contexto ? `${contexto}\n\n${mensaje}` : mensaje,
       '--output-format',
       'stream-json',
       '--verbose',
@@ -531,6 +567,18 @@ export function crearGestorChat(opciones: OpcionesChat) {
     let textoAcumulado = ''
     let emitioFin = false
 
+    // Memoria: el mensaje de la persona se guarda al partir; la respuesta, con sus herramientas, al terminar.
+    guardar({ op: 'chat_guardar_mensaje', sesion_id: sesion.id, rol: 'usuario', texto: mensaje })
+    let guardado = false
+    guardarRespuesta = (estado, texto, error, duracionMs) => {
+      if (guardado) return
+      guardado = true
+      guardar({
+        op: 'chat_guardar_mensaje', sesion_id: sesion.id, rol: 'asistente', texto, herramientas: herramientasHechas,
+        estado, error, duracion_ms: duracionMs,
+      })
+    }
+
     const timeout = setTimeout(() => {
       if (!cerrado && sesion.procesoActivo === proceso) {
         proceso.kill('SIGTERM')
@@ -552,6 +600,9 @@ export function crearGestorChat(opciones: OpcionesChat) {
       }
 
       if (typeof obj.session_id === 'string' && obj.session_id) {
+        if (sesion.claudeSessionId !== obj.session_id) {
+          guardar({ op: 'chat_guardar_sesion', sesion_id: sesion.id, ia_cliente: sesion.cliente, claude_session_id: obj.session_id })
+        }
         sesion.claudeSessionId = obj.session_id
       }
 
@@ -715,6 +766,10 @@ export function crearGestorChat(opciones: OpcionesChat) {
       clearTimeout(timeout)
       if (sesion.procesoActivo === proceso) sesion.procesoActivo = null
       if (buffer.trim()) procesarLinea(buffer)
+      // Turno cortado (Detener, cambio de pestaña o cierre): lo que alcanzó a escribir también queda guardado.
+      if (cerrado && !emitioFin) {
+        guardarRespuesta?.(textoAcumulado ? 'listo' : 'error', textoAcumulado || '_Respuesta detenida._', null, Date.now() - inicioTurnoMs)
+      }
       if (!cerrado) {
         if (!emitioFin) {
           if (codigo !== 0 && !textoAcumulado) {
@@ -750,6 +805,7 @@ export function crearGestorChat(opciones: OpcionesChat) {
   return {
     crearSesion,
     obtenerSesion,
+    obtenerORestaurar,
     detenerTurno,
     eliminarSesion,
     detenerTodo,

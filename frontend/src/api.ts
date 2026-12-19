@@ -129,6 +129,13 @@ export interface HerramientaChat {
   errorTexto?: string | null
 }
 
+/** Conversación del copiloto guardada en la memoria del agente (estado/memoria.sqlite). */
+export interface ConversacionGuardada {
+  sesion_id: string; ia_cliente: string; titulo: string | null; creada_en: string; actualizada_en: string
+  n_mensajes?: number; codigos?: string[]
+  mensajes?: { orden: number; rol: 'usuario' | 'asistente'; texto: string; herramientas: HerramientaChat[]; estado: string | null; error: string | null; duracion_ms: number | null; creado_en: string }[]
+}
+
 export type EventoChatSSE =
   | { tipo: 'inicio'; datos: { turnoId: string; sessionId: string; claudeSessionId: string | null; model: string | null } }
   | { tipo: 'pensando'; datos: { activo: boolean; delta?: string } }
@@ -402,6 +409,9 @@ export const api = {
     }),
   detenerTurnoChat: (sesionId: string) =>
     pedir<{ ok: boolean }>(`/api/chat/sesiones/${encodeURIComponent(sesionId)}/detener`, { method: 'POST' }),
+  carpeta: () => pedir<{ carpeta: string | null }>('/api/carpeta'),
+  conversaciones: (limite = 8) => pedir<ConversacionGuardada[]>(`/api/chat/conversaciones?limite=${limite}`),
+  conversacion: (sesionId: string) => pedir<ConversacionGuardada>(`/api/chat/conversaciones/${encodeURIComponent(sesionId)}`),
   eliminarSesionChat: (sesionId: string) =>
     pedir<{ ok: boolean }>(`/api/chat/sesiones/${encodeURIComponent(sesionId)}`, { method: 'DELETE' }),
   /** Envía un mensaje en una sesión y entrega cada evento SSE del agente en vivo. */

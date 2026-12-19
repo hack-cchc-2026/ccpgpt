@@ -60,6 +60,10 @@ Cómo trabajar con este conector:
   el nombre del recinto/obra usando sinónimos y quitando verbos de etapa (reposición,
   mejoramiento, terminación), para detectar llamados anteriores, desiertas o relicitaciones.
 - licitacion_descargar baja la ficha pública y los datos OCDS de una licitación por su código.
+- Los archivos de cada licitación (bases PDF, ficha, datos) se guardan en el computador de la
+  empresa, en la carpeta que elige la persona, con una subcarpeta por código. Antes de la primera
+  descarga llama carpeta_licitaciones (accion=ver); si no hay carpeta elegida, pregúntale a la
+  persona dónde guardarlos y llama accion=definir con la ruta que te dé. No inventes la ruta.
 - casos_listar muestra las licitaciones descargadas. caso_abrir prepara una en modo ofertante
   por defecto (índice local, reglas y candidatos) y entrega ficha, documentos y candidatos.
 - proyecto_historial cuenta la historia de un proyecto público (BIP, licitaciones, SEIA) desde
@@ -178,6 +182,17 @@ PROPIAS = [
          "required": ["codigo"]},
      "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True,
                      "openWorldHint": True}},
+    {"name": "carpeta_licitaciones",
+     "description": "Carpeta del computador donde se guardan los archivos de cada licitación (bases PDF, "
+                    "ficha, datos OCDS), con una subcarpeta por código. accion=ver dice cuál se usa y qué "
+                    "licitaciones tiene; accion=definir crea la carpeta que indique la persona (ej. "
+                    "~/Documentos/Licitaciones) y la deja como destino de las descargas. Pregunta la ruta a "
+                    "la persona antes de definirla: no la elijas tú.",
+     "inputSchema": {**_OBJ, "properties": {
+         "accion": {"type": "string", "enum": ["ver", "definir"], "description": "ver (por defecto) o definir."},
+         "ruta": {"type": "string", "description": "Con definir: ruta completa de la carpeta, puede empezar con ~."}},
+         "required": []},
+     "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True}},
     {"name": "proyecto_historial",
      "description": "Historia completa de un proyecto de inversión pública desde lo que escriba el usuario (nombre, "
                     "aunque tenga errores, o código BIP): postulaciones y montos por año en el BIP, licitaciones en "
@@ -432,6 +447,8 @@ def _ejecutar(sesion: Sesion, nombre: str, args: dict) -> tuple[str, bool]:
                               ensure_ascii=False), False
         if nombre == "licitaciones_buscar":
             return json.dumps(sesion.buscar(args), ensure_ascii=False), False
+        if nombre == "carpeta_licitaciones":
+            return json.dumps(sesion.carpeta(args), ensure_ascii=False), False
         if nombre == "licitacion_descargar":
             return json.dumps(sesion.descargar(args.get("codigo", "")), ensure_ascii=False), False
         if nombre == "proyecto_historial":

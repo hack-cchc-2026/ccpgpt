@@ -45,9 +45,11 @@ MODOS = ("mandante", "ofertante")
 
 
 def _carpetas_fotos() -> list[Path]:
-    """fotos/ del extractor y los casos de ejemplo de evals/ (CCPGPT_FOTOS agrega más)."""
+    """CCPGPT_FOTOS, la carpeta de licitaciones elegida, fotos/ del extractor y los casos de evals/."""
+    from extractor import carpeta
     extra = [Path(p) for p in os.environ.get("CCPGPT_FOTOS", "").split(os.pathsep) if p]
-    return extra + [RAIZ / "fotos", RAIZ / "evals" / "casos"]
+    elegida = carpeta.elegida()
+    return extra + ([elegida] if elegida else []) + [RAIZ / "fotos", RAIZ / "evals" / "casos"]
 
 
 class ErrorConector(Exception):
@@ -139,8 +141,8 @@ def _dir_descargas_por_defecto() -> Path:
     Es la misma regla que usa «python -m extractor», para que los adjuntos que la persona
     registra en la terminal caigan en la carpeta que abre el conector.
     """
-    extra = [p for p in os.environ.get("CCPGPT_FOTOS", "").split(os.pathsep) if p]
-    return Path(extra[0]) if extra else RAIZ / "fotos"
+    from extractor import carpeta
+    return carpeta.principal()
 
 
 _CLAVES_IDENTIFICADOR = {"codigo_bip", "bip", "codigos_bip", "codigos", "codigos_alternativos",
@@ -210,6 +212,7 @@ class Sesion:
         self.indice, self.registro = Indice(self.db, ocr=ocr), Registro(self.db)
         from extractor.red import get as get_real, post_buscador
         self._get, self._post = get or get_real, post or post_buscador
+        self._descargas_fijas = dir_descargas is not None
         self.dir_descargas = Path(dir_descargas) if dir_descargas else _dir_descargas_por_defecto()
         self.db.execute("CREATE TABLE IF NOT EXISTS conector (clave TEXT PRIMARY KEY, valor TEXT)")
         self.db.commit()
@@ -240,6 +243,33 @@ class Sesion:
                 "hallazgos_registrados": len(self.registro.hallazgos(codigo)),
             })
         return salida
+
+    def carpeta(self, args: dict) -> dict:
+        """Ve o define la carpeta del computador donde se guardan los archivos de cada licitación."""
+        from extractor import carpeta
+        accion = (args.get("accion") or "ver").strip()
+        if accion not in ("ver", "definir"):
+            raise ErrorConector("«accion» debe ser ver o definir.")
+        if accion == "definir":
+            try:
+                ruta = carpeta.definir(_texto_opcional(args, "ruta") or "")
+            except ValueError as e:
+                raise ErrorConector(str(e)) from e
+            if not self._descargas_fijas:
+                self.dir_descargas = _dir_descargas_por_defecto()
+        elegida = carpeta.elegida()
+        en_uso = self.dir_descargas
+        r = {"carpeta": str(en_uso), "elegida_por_la_persona": elegida is not None and elegida == en_uso,
+             "licitaciones": carpeta.contenido(en_uso),
+             "tambien_se_leen": [str(p) for p in _carpetas_fotos() if p != en_uso and p.is_dir()]}
+        if accion == "definir":
+            r["siguiente_paso"] = (f"Listo: cada licitación tendrá su subcarpeta en {en_uso}/<código>/. "
+                                   "licitacion_descargar y «Traer las bases» guardan ahí desde ahora.")
+        elif elegida is None and not os.environ.get("CCPGPT_FOTOS"):
+            r["siguiente_paso"] = ("Aún no hay carpeta elegida (se usa fotos/ del proyecto). Antes de descargar, "
+                                   "pregunta a la persona en qué carpeta de su computador guardar los archivos "
+                                   "(ej. ~/Documentos/Licitaciones) y llama carpeta_licitaciones con accion=definir.")
+        return r
 
     # --- Caso abierto -----------------------------------------------------------------
     def _guardar(self, clave: str, valor: str):
@@ -337,6 +367,7 @@ class Sesion:
                 "fechas": foto.get("fechas"), "discrepancias": foto.get("discrepancias"),
                 "tiempo_ms": foto.get("tiempo_extraccion_ms"),
                 "adjuntos": (foto.get("adjuntos") or {}).get("estado"),
+                "carpeta": str(self.dir_descargas / codigo),
                 "siguiente_paso": (
                     "Abre la licitación con caso_abrir. Las bases y EETT (adjuntos) no se bajan "
                     "solas: Mercado Público pide un CAPTCHA. Si el usuario las quiere, que corra "

@@ -107,3 +107,29 @@ def test_programa_por_stdin(tmp_path):
     out = subprocess.run([sys.executable, str(SERVIDOR / "memoria.py")], input='{"op": "nada"}', capture_output=True,
                          text=True, check=True, env={"CCPGPT_MEMORIA": str(tmp_path / "m.sqlite"), "PATH": ""})
     assert "error" in json.loads(out.stdout)
+
+
+def test_conversacion_del_chat_se_guarda_y_se_recuerda_en_otra():
+    memoria.chat_guardar_sesion("chat-1", "claude-code")
+    memoria.chat_guardar_sesion("chat-1", "claude-code", "claude-abc")  # llega el id de la sesión de Claude
+    memoria.chat_guardar_mensaje("chat-1", "usuario", "¿qué sabes de la 1048-93-lr26?")
+    memoria.chat_guardar_mensaje("chat-1", "asistente", "Cierra el 21-dic.\n<<<OPCIONES>>>[]<<<FIN_OPCIONES>>>",
+                                 [{"id": "t1", "nombre": "caso_abrir", "input": {"codigo": "2430-73-LR26"}, "estado": "ok"}],
+                                 "listo", None, 2100)
+    c = memoria.chat_ver("chat-1")
+    assert c["claude_session_id"] == "claude-abc" and c["titulo"].startswith("¿qué sabes")
+    assert [m["rol"] for m in c["mensajes"]] == ["usuario", "asistente"]
+    assert c["mensajes"][1]["herramientas"][0]["nombre"] == "caso_abrir"
+    assert memoria.chat_listar()[0]["codigos"] == ["1048-93-LR26", "2430-73-LR26"]
+    # Otra conversación sobre la misma licitación recibe lo último que respondió el copiloto, sin las opciones.
+    r = memoria.para_la_ia("1048-93-LR26", excepto_chat="chat-2")
+    assert r["conversaciones_anteriores_con_el_copiloto"][0]["ultima_respuesta"] == "Cierra el 21-dic."
+    assert memoria.para_la_ia("1048-93-LR26", excepto_chat="chat-1") is None  # no se recuerda a sí misma
+    with pytest.raises(ValueError):
+        memoria.chat_guardar_mensaje("chat-nada", "usuario", "hola")
+
+
+def test_conversacion_sin_mensajes_no_se_lista():
+    memoria.chat_guardar_sesion("chat-vacia", "claude-code")
+    assert memoria.chat_listar() == []
+    assert memoria.chat_ver("chat-otra") is None
