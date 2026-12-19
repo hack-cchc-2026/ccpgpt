@@ -138,3 +138,19 @@ def test_el_caso_abierto_sobrevive_a_reiniciar_el_servidor(tmp_path):
 def test_las_instrucciones_llevan_las_reglas_del_harness():
     assert "Toda afirmación sobre un documento lleva una cita textual" in servidor.INSTRUCCIONES
     assert "caso_abrir" in servidor.INSTRUCCIONES
+
+
+def test_la_carpeta_explicita_gana_y_coincide_con_la_del_extractor(tmp_path, monkeypatch):
+    """Si el mismo código está en dos carpetas, gana CCPGPT_FOTOS: ahí registra los adjuntos
+    «python -m extractor», y el conector no debe abrir una copia vieja sin documentos."""
+    import importlib
+    import shutil
+    propia = tmp_path / "mis_fotos"
+    from conector.sesion import RAIZ
+    shutil.copytree(RAIZ / "evals" / "casos" / "C01" / "foto", propia / "C01")
+    monkeypatch.setenv("CCPGPT_FOTOS", str(propia))
+    sesion = Sesion(":memory:", ocr=(None, None))
+    assert sesion.fotos()["C01"] == propia / "C01"
+    assert sesion.dir_descargas == propia
+    import extractor.__main__ as cli
+    assert importlib.reload(cli).DIR_FOTOS == propia

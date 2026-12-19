@@ -29,7 +29,14 @@ class ErrorConector(Exception):
     """Error esperado: el mensaje dice qué hacer."""
 
 
-DIR_FOTOS = RAIZ / "fotos"
+def _dir_descargas_por_defecto() -> Path:
+    """Donde baja licitacion_descargar: la primera de CCPGPT_FOTOS o fotos/ del repo.
+
+    Es la misma regla que usa «python -m extractor», para que los adjuntos que la persona
+    registra en la terminal caigan en la carpeta que abre el conector.
+    """
+    extra = [p for p in os.environ.get("CCPGPT_FOTOS", "").split(os.pathsep) if p]
+    return Path(extra[0]) if extra else RAIZ / "fotos"
 
 
 class Sesion:
@@ -42,7 +49,7 @@ class Sesion:
         self.indice, self.registro = Indice(self.db, ocr=ocr), Registro(self.db)
         from extractor.red import get as get_real, post_buscador
         self._get, self._post = get or get_real, post or post_buscador
-        self.dir_descargas = Path(dir_descargas) if dir_descargas else DIR_FOTOS
+        self.dir_descargas = Path(dir_descargas) if dir_descargas else _dir_descargas_por_defecto()
         self.db.execute("CREATE TABLE IF NOT EXISTS conector (clave TEXT PRIMARY KEY, valor TEXT)")
         self.db.commit()
 
@@ -50,7 +57,10 @@ class Sesion:
     def fotos(self) -> dict[str, Path]:
         """código → carpeta de la foto. Una carpeta es foto si trae licitacion.json."""
         salida = {}
-        for base in [self.dir_descargas, *_carpetas_fotos()]:
+        # La primera carpeta que tiene el código gana: las explícitas (CCPGPT_FOTOS y la de
+        # descargas) antes que fotos/ del repo y los casos de ejemplo.
+        for base in dict.fromkeys([*_carpetas_fotos()[:-2], self.dir_descargas,
+                                   *_carpetas_fotos()[-2:]]):
             if not base.is_dir():
                 continue
             for lic in sorted(base.glob("*/licitacion.json")) + sorted(base.glob("*/foto/licitacion.json")):

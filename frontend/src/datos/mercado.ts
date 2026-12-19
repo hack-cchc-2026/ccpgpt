@@ -98,3 +98,36 @@ function calcular() {
 }
 
 export const estadisticas = calcular()
+
+/** Obras adjudicadas comparables, una por una (mismo filtro que las brechas). */
+export const comparables = mercado.adjudicadas
+  .filter((a) => a.moneda === 'CLP' && a.monto_estimado && a.monto_adjudicado)
+  .map((a) => ({ ...a, brecha: ((a.monto_adjudicado! - a.monto_estimado!) / a.monto_estimado!) * 100 }))
+  .filter((a) => a.brecha > -70 && a.brecha < 70)
+
+const mediana = (v: number[]) => cuantil([...v].sort((x, y) => x - y), 0.5)
+
+/** Diferencia mediana según cuántas ofertas recibió la obra. */
+export const porCompetencia = [
+  { etiqueta: '1 o 2 ofertas', f: (n: number) => n <= 2 },
+  { etiqueta: '3 o 4 ofertas', f: (n: number) => n >= 3 && n <= 4 },
+  { etiqueta: '5 o más', f: (n: number) => n >= 5 },
+].map(({ etiqueta, f }) => {
+  const v = comparables.filter((a) => a.oferentes != null && f(a.oferentes)).map((a) => a.brecha)
+  return { etiqueta, n: v.length, valor: v.length ? mediana(v) : 0 }
+})
+
+/** Cuántas obras recibieron 1, 2, … ofertas (10 o más juntas). */
+export const distribucionOferentes = (() => {
+  const of = mercado.adjudicadas.map((a) => a.oferentes).filter((n): n is number => n != null && n > 0)
+  return [...Array.from({ length: 9 }, (_, i) => ({ etiqueta: String(i + 1), n: of.filter((n) => n === i + 1).length })),
+    { etiqueta: '10+', n: of.filter((n) => n >= 10).length }]
+})()
+
+/** Mediana de ofertas sobre y bajo un monto. */
+export function ofertasSegunMonto(corte: number) {
+  const con = mercado.adjudicadas.filter((a) => a.moneda === 'CLP' && a.monto_estimado && a.oferentes)
+  const sobre = con.filter((a) => a.monto_estimado! >= corte).map((a) => a.oferentes!)
+  const bajo = con.filter((a) => a.monto_estimado! < corte).map((a) => a.oferentes!)
+  return { sobre: Math.round(mediana(sobre)), bajo: Math.round(mediana(bajo)), nSobre: sobre.length, nBajo: bajo.length }
+}

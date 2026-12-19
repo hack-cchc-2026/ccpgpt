@@ -9,6 +9,7 @@ la latencia y las fallas por fuente: sirve como benchmark del extractor.
 """
 import argparse
 import json
+import os
 import statistics
 import sys
 from pathlib import Path
@@ -16,7 +17,9 @@ from pathlib import Path
 from extractor import adjuntos as adj
 from extractor.foto import TIPOS_DOC, ErrorExtraccion, adjuntar, extraer
 
-DIR_FOTOS = Path(__file__).resolve().parent.parent / "fotos"
+# Misma carpeta que usa el conector MCP: CCPGPT_FOTOS (la primera) o fotos/ del repo.
+DIR_FOTOS = Path(next((p for p in os.environ.get("CCPGPT_FOTOS", "").split(os.pathsep) if p),
+                      Path(__file__).resolve().parent.parent / "fotos"))
 
 
 def _resumen(foto: dict) -> str:

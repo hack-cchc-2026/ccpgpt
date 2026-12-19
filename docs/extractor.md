@@ -56,7 +56,7 @@ Medido en vivo el 18-dic-2026 con 3 licitaciones reales: unos **2 s por licitaci
 
   El extractor no baja adjuntos ni toca el CAPTCHA. La foto queda con `adjuntos.estado = "pendiente_humano"` y la `url_ficha`. Una persona los baja desde su navegador (comando `adjuntos`) o los registra uno a uno con `adjuntar`, que copia el archivo, calcula su sha256 y no duplica. Volver a extraer no borra lo registrado.
   - Una descarga cancelada que deja un `.crdownload` hace que `adjuntos` espere hasta el timeout.
-- **Formatos:** `adjuntar` acepta PDF, o CSV para el itemizado, porque es lo que hoy lee `agente/ingesta`. Un `.docx` hay que convertirlo antes.
+- **Formatos:** `adjuntar` acepta PDF y Word `.docx`, o CSV para el itemizado, porque es lo que hoy lee `agente/ingesta`. Excel (`.xlsx`, `.xls`), `.doc` antiguo, planos `.dwg` e imágenes quedan omitidos: un itemizado en Excel hay que exportarlo a CSV antes.
 - **Licitaciones adjudicadas:** la ficha deja de mostrar criterios, garantías y condiciones. Lo que queda es OCDS (monto adjudicado, número de oferentes) y las fechas.
 - **Datos personales:** se descartan los nombres, correos y teléfonos de los funcionarios de la ficha, y el RUT del organismo. De OCDS no se guardan contactos ni proveedores, porque también ofertan personas naturales. La respuesta cruda sí los trae, y por eso `fotos/` está en `.gitignore`. Las fixtures de `tests/fixtures/mercadopublico/` están saneadas.
 - **Falso positivo de `pii.py`:** el código BIP de las glosas (por ejemplo, `40077951-0`) calza con el patrón de RUT y F0 lo enmascara.

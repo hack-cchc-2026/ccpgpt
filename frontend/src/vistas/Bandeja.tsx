@@ -2,8 +2,9 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, usePeticion, type Licitacion, type Severidad } from '../api.ts'
 import { casosIlustrativos } from '../datos/ilustrativos.ts'
-import { mercado } from '../datos/mercado.ts'
-import { capitalizar, cierreRelativo, nombrePropio, fechaCorta, formatoFecha, montoCorto } from '../formato.ts'
+import { mercado, ofertasSegunMonto } from '../datos/mercado.ts'
+import { capitalizar, cierreRelativo, diasHasta, nombrePropio, fechaCorta, formatoFecha, montoCorto, regionCorta } from '../formato.ts'
+import { LineaCierres, Ranking, Tira, type Cierre } from '../ui/graficos.tsx'
 import { Sev } from '../ui/comunes.tsx'
 import { usePerfilGlass } from '../ui/contexto.ts'
 
@@ -106,7 +107,34 @@ function BandejaMandante() {
           </tbody>
         </table>
       </section>
+
+      <FrenteAlMercado montos={filas.map((f) => ({ valor: f.licitacion.monto_estimado_clp ?? 0, nombre: f.licitacion.nombre })).filter((m) => m.valor > 0)} />
     </>
+  )
+}
+
+/** Dónde caen las licitaciones propias entre las obras adjudicadas de verdad, y qué implica para la competencia. */
+function FrenteAlMercado({ montos }: { montos: { valor: number; nombre: string }[] }) {
+  const contexto = mercado.adjudicadas.filter((a) => a.moneda === 'CLP' && a.monto_estimado)
+    .map((a) => ({ valor: a.monto_estimado!, nombre: capitalizar(a.nombre) }))
+  if (!montos.length || contexto.length < 8) return null
+  const orden = contexto.map((c) => c.valor).sort((a, b) => a - b)
+  const medianaMonto = orden[Math.floor(orden.length / 2)]
+  const corte = 300_000_000
+  const of = ofertasSegunMonto(corte)
+  const sobre = montos.filter((m) => m.valor >= corte).length
+  return (
+    <section className="lectura vidrio">
+      <div className="lectura__texto">
+        <h2 className="tarjeta__t">Tus licitaciones frente al mercado</h2>
+        <p className="texto">
+          La mitad de las obras adjudicadas en las últimas semanas costó menos de <b>{montoCorto(medianaMonto)}</b>.
+          {sobre > 0 && <> {sobre === montos.length ? 'Todas las tuyas' : `${sobre} de las tuyas`} están sobre {montoCorto(corte)}, donde se recibieron <b>{of.sobre} ofertas</b> en mediana{of.sobre === of.bajo ? ', igual que en las obras más chicas' : `, frente a ${of.bajo} en las más chicas`}. Con tan pocas empresas compitiendo, cada requisito que deja fuera a una se nota en el precio.</>}
+        </p>
+        <p className="nota">Cada punto gris es una obra adjudicada en Mercado Público. Pasa el cursor para ver cuál.</p>
+      </div>
+      <Tira contexto={contexto} destacados={montos.map((m) => ({ ...m, etiqueta: montoCorto(m.valor) }))} formato={montoCorto} />
+    </section>
   )
 }
 
@@ -159,6 +187,24 @@ function Oportunidades() {
   const enRegion = todas.filter((o) => !region || o.region === region)
   const visibles = enRegion.filter((o) => pasaFiltro(o, filtro))
 
+  // lectura: cuándo cierran (respeta la región) y dónde están (todas)
+  const proximas = enRegion.map((o) => ({ o, dias: o.cierre ? diasHasta(o.cierre) : -1 })).filter((p) => p.dias >= 0)
+  const enMes = proximas.filter((p) => p.dias <= 30)
+  const semana = proximas.filter((p) => p.dias <= 7)
+  const montoSemana = semana.reduce((s, p) => s + (p.o.monto ?? 0), 0)
+  const cierres: Cierre[] = enMes.map(({ o, dias }) => ({
+    clave: o.ruta, nombre: capitalizar(o.nombre), monto: o.monto, dias, destacado: dias <= 7,
+    detalle: `${o.monto ? montoCorto(o.monto) : 'Monto no publicado'} · cierra ${dias === 0 ? 'hoy' : `en ${dias} ${dias === 1 ? 'día' : 'días'}`}`,
+  }))
+  const conteo = new Map<string, number>()
+  todas.forEach((o) => { if (o.region) conteo.set(o.region, (conteo.get(o.region) ?? 0) + 1) })
+  const ordenRegiones = [...conteo.entries()].sort((a, b) => b[1] - a[1])
+  const resto = ordenRegiones.slice(5).reduce((s, [, n]) => s + n, 0)
+  const items = [
+    ...ordenRegiones.slice(0, 5).map(([r, n]) => ({ clave: r, etiqueta: regionCorta(r), valor: n, texto: String(n) })),
+    ...(resto ? [{ etiqueta: `Otras ${ordenRegiones.length - 5}`, valor: resto, texto: String(resto) }] : []),
+  ]
+
   return (
     <>
       <section className="encabezado">
@@ -168,7 +214,26 @@ function Oportunidades() {
         </p>
       </section>
 
-      <section className="tabla-caja vidrio">
+      <section className="lectura lectura--doble vidrio">
+        <div data-tour="cierres">
+          <h2 className="tarjeta__t">Cuándo cierran</h2>
+          <p className="texto">
+            {semana.length
+              ? <>Esta semana cierran <b>{semana.length} {semana.length === 1 ? 'obra' : 'obras'}</b>{montoSemana > 0 && <> por <b>{montoCorto(montoSemana)}</b></>}{region && ` en ${regionCorta(region)}`}. </>
+              : <>No cierra ninguna obra esta semana{region && ` en ${regionCorta(region)}`}. </>}
+            {enMes.length - semana.length > 0 && <>En las tres semanas siguientes cierran {enMes.length - semana.length} más.</>}
+          </p>
+          <LineaCierres puntos={cierres} onElegir={(ruta) => navegar(ruta)} />
+          <p className="nota">Cada punto es una obra; el tamaño es su monto estimado. Los huecos son obras sin monto publicado.</p>
+        </div>
+        <div data-tour="regiones">
+          <h2 className="tarjeta__t">Dónde están</h2>
+          <Ranking items={items} activo={region || undefined} onElegir={(r) => setRegion(region === r ? '' : r)} />
+          <p className="nota">{region ? 'Vuelve a tocar la región para ver todas.' : 'Toca una región para filtrar la lista.'}</p>
+        </div>
+      </section>
+
+      <section className="tabla-caja vidrio" data-tour="lista">
         <div className="pestanas" role="tablist" aria-label="Filtrar oportunidades">
           {FILTROS.map((f) => (
             <button key={f.id} role="tab" aria-selected={filtro === f.id} className="pestana" onClick={() => setFiltro(f.id)}>
