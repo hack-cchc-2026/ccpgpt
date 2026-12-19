@@ -183,9 +183,16 @@ def extraer(codigo: str, dir_fotos: Path, obtener=get, hoy: date | None = None, 
     if not fic and not ten:
         sin_conexion = f1["estado"] == "error" and f2["estado"] == "error"
         detalle = "; ".join(x["error"] for x in (f1, f2) if x.get("error"))
-        raise ErrorExtraccion(f"Ni la ficha ni OCDS devolvieron {codigo}: "
-                              f"{f1['estado']} / {f2['estado']}" + (f" ({detalle})" if detalle else ""),
-                              sin_conexion=sin_conexion)
+        # el mensaje llega tal cual a la constructora (expediente, copiloto): en palabras simples
+        if sin_conexion:
+            mensaje = (f"No pudimos conectarnos con Mercado Público para traer {codigo}. "
+                       f"Intenta de nuevo en unos minutos" + (f" (detalle: {detalle})." if detalle else "."))
+        elif f1["estado"] == "no_encontrada" and f2["estado"] == "no_encontrada":
+            mensaje = f"Mercado Público no tiene una licitación con el código {codigo}. Revisa que esté bien escrito."
+        else:
+            mensaje = (f"Mercado Público no entregó los datos de {codigo} (ficha: {f1['estado']}, OCDS: {f2['estado']})"
+                       + (f": {detalle}" if detalle else "."))
+        raise ErrorExtraccion(mensaje, sin_conexion=sin_conexion)
     fic, ten = fic or {"fechas": {}}, ten or {"fechas": {}}
 
     def primero(campo):

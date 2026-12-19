@@ -317,9 +317,32 @@ def orden_de_descarga(licitaciones: list[dict]) -> list[str]:
     return salida
 
 
+def registros_al_dia(codigos: list[str], dir_cache: Path, hoy: date, base=None) -> dict[str, dict | None]:
+    """{código: registro o None si falta bajarlo}. Primero la caché (la descarga una por una trae más
+    detalle: ponderaciones, garantías, prórrogas) y después la base masiva, si hay."""
+    # Con miles de códigos, mirar qué carpetas existen una sola vez evita miles de lecturas fallidas.
+    en_cache = {p.name for p in Path(dir_cache).iterdir()} if Path(dir_cache).is_dir() else set()
+    r = {c: registro_al_dia(dir_cache, c, hoy) if c in en_cache else None for c in codigos}
+    faltan = [c for c, x in r.items() if x is None or x.get("error")]
+    if base is None:
+        return r
+    # «Sin ofertas recibidas» del buscador quiere decir desierta, no 0 ofertas: en Castro, 36 de 80 sí
+    # tuvieron oferentes. Donde el registro lo dedujo de ese texto, vale el número de los archivos.
+    deducidos = [c for c, x in r.items() if x and x.get("n_oferentes_origen") == "estado_buscador"]
+    de_base = base.registros(faltan + deducidos, hoy)
+    for c, x in de_base.items():
+        if c not in deducidos:
+            r[c] = x
+        elif x["n_oferentes"] is not None:
+            r[c] = {**r[c], "n_oferentes": x["n_oferentes"], "n_oferentes_origen": "base_masiva"}
+    return r
+
+
 def avance_historial(codigos: list[str], dir_cache: Path, hoy: date,
-                     anios: dict[str, str] | None = None) -> dict:
+                     anios: dict[str, str] | None = None, de_base: dict[str, dict] | None = None) -> dict:
     """Cuánto va el historial y si ya alcanza la muestra para métricas preliminares.
+
+    de_base: registros que salieron de la base masiva y no de la caché: cuentan como listos.
 
     muestra_preliminar: al menos min(60, total) registros listos y, en cada año con licitaciones,
     al menos min(3, licitaciones resolubles de ese año). Por qué:
@@ -330,15 +353,15 @@ def avance_historial(codigos: list[str], dir_cache: Path, hoy: date,
       lo mínimo para una mediana que no sea un caso suelto. El orden de descarga intercala años,
       así que en la práctica se cumple mucho antes que los 60 y casi nunca retrasa la muestra.
     - Un año cuyos códigos fallaron todos no bloquea: cuentan solo los resolubles (sin error)."""
-    anios = anios or {}
+    anios, de_base = anios or {}, de_base or {}
     hechos = errores = 0
     por_anio: dict[str, dict] = {}
     for c in codigos:
         a = anios.get(c, "sin fecha")
         pa = por_anio.setdefault(a, {"total": 0, "listas": 0, "con_error": 0})
         pa["total"] += 1
-        r = leer_registro(dir_cache, c)
-        if vigente(r, hoy):
+        r = de_base.get(c) or leer_registro(dir_cache, c)
+        if c in de_base or vigente(r, hoy):
             hechos += 1
             if r.get("error"):
                 errores += 1

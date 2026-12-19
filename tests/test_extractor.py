@@ -103,7 +103,7 @@ def test_adjudicada_trae_adjudicacion_de_ocds(fotos):
 
 
 def test_codigo_inexistente_no_deja_foto(fotos):
-    with pytest.raises(ErrorExtraccion, match="no_encontrada"):
+    with pytest.raises(ErrorExtraccion, match="no tiene una licitación con el código 9-9-XX26"):
         _extraer("9-9-XX26", fotos)
     assert not (fotos / "9-9-XX26" / "licitacion.json").exists()
 

@@ -7,8 +7,8 @@ import {
   type PaquetePostulacion,
   type ResultadoEvaluacionPostulacion,
 } from '../api.ts'
-import { capitalizar, fechaCorta, montoCorto, nombrePropio } from '../formato.ts'
-import { guardarPerfilMOP, guardarRutEmpresa, useEmpresaMOP } from '../ui/empresa.ts'
+import { capitalizar, fechaCorta, formatoEntero, montoCorto, nombrePropio } from '../formato.ts'
+import { guardarDesdeRENAC, guardarPerfilMOP, guardarRutEmpresa, useEmpresaMOP } from '../ui/empresa.ts'
 import {
   dejarDeSeguir,
   seguirProyecto,
@@ -57,7 +57,8 @@ function num(v: unknown): number | null {
 function etiquetaFicha(c: ClasificacionDS75, etiqueta: string): string {
   if (c === 'elegible') return 'Coincide con la ficha'
   if (c === 'revisar_bases') return 'Requisitos solo en las bases'
-  return `${etiqueta} (según la ficha)`
+  // Las brechas salen de comparar la ficha con tu perfil; «sin inscripción» habla de la empresa, no de la ficha.
+  return c.startsWith('brecha') ? `${etiqueta} (según la ficha)` : etiqueta
 }
 
 /** Respaldo si el backend no envía `url_bases`: misma URL que mop-vigencia (url_ficha_mercadopublico). */
@@ -264,6 +265,7 @@ function CruceMOP() {
       })
       setEvaluacion(res)
       guardarPerfilMOP(res.perfil_mop)
+      if (res.perfil_renac) guardarDesdeRENAC(res.perfil_renac)
     } catch (err) {
       setErrorEval((err as Error).message)
     } finally {
@@ -589,10 +591,22 @@ function CruceMOP() {
                       </p>
                       {lic.clasificacion !== 'revisar_bases' && <p className="post-lic__motivo">{lic.motivo}</p>}
 
-                      {(lic.requisitos_ds75.registro ||
+                      {(lic.regimen ||
+                        lic.requisitos_ds75.registro ||
                         lic.requisitos_ds75.especialidades.length > 0 ||
                         lic.requisitos_ds75.categoria) && (
                         <div className="post-ds75-tags">
+                          {lic.regimen && (
+                            <span className="fuente-pill" title={lic.regimen === 'DS 127' ? 'Obra SERVIU/MINVU: Registro de Contratistas MINVU' : 'Registro de Contratistas MOP'}>
+                              {lic.regimen === 'DS 127' ? 'DS 127 · Registro MINVU' : 'DS 75 · Registro MOP'}
+                            </span>
+                          )}
+                          {lic.regimen === 'DS 127' && lic.monto_uf != null && (
+                            <span className="fuente-pill mono">
+                              Obra {formatoEntero(Math.round(lic.monto_uf))} UF
+                              {lic.tope_uf != null ? ` · tu tope ${formatoEntero(lic.tope_uf)} UF` : ''}
+                            </span>
+                          )}
                           {lic.requisitos_ds75.registro && (
                             <span className="fuente-pill">Registro: {lic.requisitos_ds75.registro}</span>
                           )}
@@ -619,7 +633,7 @@ function CruceMOP() {
                         <button
                           type="button"
                           className={`btn-seguir${codigosSeguidos.has(lic.codigo) ? ' btn-seguir--activo' : ''}`}
-                          onClick={() => alternarSeguirEvaluada(lic)}
+                          onClick={(e) => { if (e.detail <= 1) alternarSeguirEvaluada(lic) }}
                         >
                           {codigosSeguidos.has(lic.codigo) ? 'En seguimiento ✓' : '+ Seguir proyecto'}
                         </button>
@@ -778,6 +792,14 @@ function VistaPaquete({
       </div>
 
       {ds75 && <p className="texto">Cruce MOP (DS 75): {ds75.motivo}</p>}
+      {paquete.elegibilidad_ds127 && (
+        <p className="texto">
+          <span className={`veredicto veredicto--${tonoClasificacion(paquete.elegibilidad_ds127.clasificacion)}`}>
+            {paquete.elegibilidad_ds127.etiqueta}
+          </span>{' '}
+          Cruce MINVU (DS 127): {paquete.elegibilidad_ds127.motivo}
+        </p>
+      )}
 
       <div className="post-paquete__grid">
         <div className="post-paquete__col">

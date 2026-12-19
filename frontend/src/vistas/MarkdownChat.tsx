@@ -1,5 +1,6 @@
 import { Fragment, type ReactNode } from 'react'
 import type { OpcionRecomendada } from '../api.ts'
+import { empiezaTabla, leerTabla } from '../ui/tablaMarkdown.ts'
 
 const MARCA_INICIO = '<<<OPCIONES>>>'
 const MARCA_FIN = '<<<FIN_OPCIONES>>>'
@@ -74,6 +75,16 @@ function renderInline(linea: string): ReactNode[] {
   })
 }
 
+/** Una celda puede traer saltos de línea como <br>. */
+function renderCelda(texto: string): ReactNode[] {
+  return texto.split(/<br\s*\/?>/i).map((parte, i) => (
+    <Fragment key={i}>
+      {i > 0 && <br />}
+      {renderInline(parte)}
+    </Fragment>
+  ))
+}
+
 /** Renderizador Markdown liviano y seguro para respuestas del copiloto. */
 export function MarkdownChat({ texto, escribiendo }: { texto: string; escribiendo?: boolean }) {
   const lineas = texto.replace(/\r\n/g, '\n').split('\n')
@@ -89,8 +100,44 @@ export function MarkdownChat({ texto, escribiendo }: { texto: string; escribiend
       continue
     }
 
+    // Tabla
+    if (empiezaTabla(lineas, i, escribiendo)) {
+      const t = leerTabla(lineas, i)
+      bloques.push(
+        <div key={`t-${i}`} className="chat-md__tabla" tabIndex={0} role="region" aria-label="Tabla">
+          <table>
+            <thead>
+              <tr>
+                {t.encabezado.map((c, k) => (
+                  <th key={k} scope="col" className={`al-${t.alineacion[k]}`}>{renderCelda(c)}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {t.filas.map((f, n) => (
+                <tr key={n}>
+                  {f.map((c, k) => (
+                    <td key={k} className={`al-${t.alineacion[k]}`}>{renderCelda(c)}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>,
+      )
+      i = t.siguiente
+      continue
+    }
+
+    // Línea divisoria
+    if (/^(?:-{3,}|\*{3,}|_{3,})$/.test(trim)) {
+      bloques.push(<hr key={`hr-${i}`} className="chat-md__hr" />)
+      i++
+      continue
+    }
+
     // Encabezado
-    const mHead = /^(#{1,3})\s+(.+)$/.exec(trim)
+    const mHead = /^(#{1,6})\s+(.+)$/.exec(trim)
     if (mHead) {
       bloques.push(
         <h4 key={`h-${i}`} className="chat-md__h">
@@ -118,13 +165,14 @@ export function MarkdownChat({ texto, escribiendo }: { texto: string; escribiend
 
     // Lista numerada
     if (/^\d+[.)]\s+/.test(trim)) {
+      const inicio = parseInt(trim, 10) // una lista cortada por un párrafo sigue su numeración
       const items: ReactNode[] = []
       while (i < lineas.length && /^\d+[.)]\s+/.test(lineas[i].trim())) {
         items.push(<li key={`ol-${i}`}>{renderInline(lineas[i].trim().replace(/^\d+[.)]\s+/, ''))}</li>)
         i++
       }
       bloques.push(
-        <ol key={`olist-${i}`} className="chat-md__ol">
+        <ol key={`olist-${i}`} className="chat-md__ol" start={inicio}>
           {items}
         </ol>,
       )
@@ -136,7 +184,8 @@ export function MarkdownChat({ texto, escribiendo }: { texto: string; escribiend
     while (
       i < lineas.length &&
       lineas[i].trim() !== '' &&
-      !/^#{1,3}\s+/.test(lineas[i].trim()) &&
+      !empiezaTabla(lineas, i, escribiendo) &&
+      !/^#{1,6}\s+/.test(lineas[i].trim()) &&
       !/^[-•*]\s+/.test(lineas[i].trim()) &&
       !/^\d+[.)]\s+/.test(lineas[i].trim())
     ) {

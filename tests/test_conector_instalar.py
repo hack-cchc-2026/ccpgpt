@@ -42,7 +42,11 @@ def test_ciclo_completo_todos_los_clientes_y_plataformas(tmp_path, monkeypatch, 
         srv = parsed[POR_ID[cid].clave_raiz]["ccpgpt"]
     assert srv["command"] == str(py_con_espacios)
     assert srv["args"] == ["-m", "conector"]
-    assert srv["env"]["PYTHONPATH"] == str(raiz_con_acentos)
+    if cid == "gemini_cli":
+        # Gemini CLI bloquea PYTHONPATH: el servidor corre desde la raíz del proyecto
+        assert srv["cwd"] == str(raiz_con_acentos) and "env" not in srv
+    else:
+        assert srv["env"]["PYTHONPATH"] == str(raiz_con_acentos)
     if cid == "vscode":
         assert srv["type"] == "stdio"
 
@@ -245,3 +249,52 @@ def test_configuracion_danada_no_pisa_el_respaldo(tmp_path):
     with pytest.raises(ValueError):
         instalar("claude_code", home=tmp_path, plataforma="darwin", raiz=Path("/tmp/r"), python_bin=Path("/tmp/p"))
     assert bak.read_text(encoding="utf-8") == bueno
+
+
+# --- Verificar que Claude Code carga el servidor, sin exigir una carpeta de confianza ---
+
+def _claude_falso(tmp_path, monkeypatch, cuerpo: str, registrar: bool = True):
+    """Un «claude» de mentira en el PATH y una carpeta personal aparte."""
+    casa, bin_ = tmp_path / "casa", tmp_path / "bin"
+    casa.mkdir()
+    bin_.mkdir()
+    prog = bin_ / "claude"
+    prog.write_text(f"#!{sys.executable}\nimport json, sys, time\n{cuerpo}\n", encoding="utf-8")
+    prog.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("HOME", str(casa))
+    if registrar:
+        instalar("claude_code", home=casa, raiz=RAIZ, python_bin=Path(sys.executable))
+    return casa
+
+
+_INIT = ("a = sys.argv\ncfg = json.load(open(a[a.index('--mcp-config') + 1]))\n"
+         "assert '--strict-mcp-config' in a and cfg['mcpServers']['ccpgpt']['args'] == ['-m', 'conector']\n"
+         "print('aviso suelto', flush=True)\n"
+         "print(json.dumps({'type': 'system', 'subtype': 'init', 'mcp_servers': [{'name': 'ccpgpt', 'status': '%s'}]}), flush=True)\n"
+         "time.sleep(30)")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="usa un programa falso con shebang")
+@pytest.mark.parametrize("estado, ok", [("connected", True), ("pending", True), ("failed", False)])
+def test_verificar_claude_lee_el_arranque_y_corta(tmp_path, monkeypatch, estado, ok):
+    import time
+    from conector.instalar import verificar_en_app
+    casa = _claude_falso(tmp_path, monkeypatch, _INIT % estado)
+    antes = (casa / ".claude.json").read_text(encoding="utf-8")
+    t = time.monotonic()
+    r = verificar_en_app("claude_code")
+    assert r["ok"] is ok and time.monotonic() - t < 10          # no espera la respuesta del modelo
+    assert (casa / ".claude.json").read_text(encoding="utf-8") == antes     # ni marca carpetas de confianza
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="usa un programa falso con shebang")
+def test_verificar_claude_explica_por_que_no(tmp_path, monkeypatch):
+    from conector.instalar import verificar_en_app
+    casa = _claude_falso(tmp_path, monkeypatch, "sys.exit('opción desconocida')")
+    assert "opción desconocida" in verificar_en_app("claude_code")["detalle"]
+    (tmp_path / "bin" / "claude").write_text(f"#!{sys.executable}\nimport time\ntime.sleep(30)\n", encoding="utf-8")
+    r = verificar_en_app("claude_code", limite_s=1)
+    assert r["ok"] is False and "no respondió" in r["detalle"]
+    desinstalar("claude_code", home=casa)
+    assert "no encuentra" in verificar_en_app("claude_code")["detalle"]

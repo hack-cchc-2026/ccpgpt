@@ -1,0 +1,113 @@
+{
+  "nombre": "M8 riesgo de licitación desierta (con y sin ofertas)",
+  "entrenamiento": "2021-12-01 a 2024-12-31",
+  "prueba": "2025-01-02 a 2026-11-30",
+  "n_entrenamiento": 37596,
+  "desiertas_entrenamiento": 12271,
+  "coeficientes": {
+    "const": -0.7538333121721541,
+    "tasa_unidad": 0.420679921963841,
+    "log_n_unidad": -0.18331120325277378,
+    "log10_monto": 0.06324896487714551,
+    "sin_presupuesto": 0.012259829964341808,
+    "institucion_MOP": -0.6542356272317317,
+    "institucion_SERVIU": 0.21064342281087603,
+    "institucion_Otra": -0.32693394820168153,
+    "tipo_L1": -0.1831575123543568,
+    "tipo_LP": 0.25110068561395443,
+    "tipo_LQ": 0.017616398113133588,
+    "tipo_LR": 0.2825593056770758,
+    "tipo_O1": 0.0906879140067243,
+    "tipo_CO": 1.1084348637602262,
+    "tipo_otro": 0.4643921215746734
+  },
+  "p_valor": {
+    "const": 2.55e-108,
+    "tasa_unidad": 6.16e-32,
+    "log_n_unidad": 3.49e-13,
+    "log10_monto": 0.00324,
+    "sin_presupuesto": 0.739,
+    "institucion_MOP": 8.74e-05,
+    "institucion_SERVIU": 0.134,
+    "institucion_Otra": 2.5e-05,
+    "tipo_L1": 0.0359,
+    "tipo_LP": 1.37e-10,
+    "tipo_LQ": 0.734,
+    "tipo_LR": 0.000158,
+    "tipo_O1": 0.581,
+    "tipo_CO": 3.23e-21,
+    "tipo_otro": 2.2e-07
+  },
+  "estandarizacion": {
+    "tasa_unidad": {
+      "media": 0.3555109151785688,
+      "desv": 0.09703179786919655
+    },
+    "log_n_unidad": {
+      "media": 2.4881499691620754,
+      "desv": 1.4165623457485406
+    },
+    "log10_monto": {
+      "media": 7.698534267957172,
+      "desv": 0.4805431203079997
+    }
+  },
+  "historial": {
+    "A": 20.0,
+    "P0": 0.3263911054367486
+  },
+  "mediana_log10_monto": 7.7349101883928775,
+  "metricas_prueba": {
+    "todas": {
+      "n": 15996,
+      "desiertas": 3855,
+      "tasa_base": 0.241,
+      "roc_auc": 0.617,
+      "roc_auc_ic95": [
+        0.593,
+        0.639
+      ],
+      "pr_auc": 0.359,
+      "brier": 0.1787,
+      "tasa_predicha": 0.2827,
+      "precision_top10": 0.427,
+      "captura_top10": "683/3855"
+    },
+    "solo_desiertas_sin_ofertas": {
+      "n": 13457,
+      "desiertas": 1316,
+      "tasa_base": 0.0978,
+      "roc_auc": 0.638,
+      "roc_auc_ic95": [
+        0.599,
+        0.668
+      ],
+      "pr_auc": 0.229,
+      "brier": 0.1207,
+      "tasa_predicha": 0.2769,
+      "precision_top10": 0.232,
+      "captura_top10": "312/1316"
+    },
+    "solo_desiertas_con_ofertas": {
+      "n": 14618,
+      "desiertas": 2477,
+      "tasa_base": 0.1694,
+      "roc_auc": 0.605,
+      "roc_auc_ic95": [
+        0.584,
+        0.624
+      ],
+      "pr_auc": 0.237,
+      "brier": 0.1526,
+      "tasa_predicha": 0.2769,
+      "precision_top10": 0.276,
+      "captura_top10": "403/2477"
+    }
+  },
+  "meses_completos": [
+    [
+      "2021-12-01",
+      "2026-11-30"
+    ]
+  ]
+}

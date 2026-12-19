@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { api, usePeticion } from '../api.ts'
 import { buscarFicha } from '../datos/mercado.ts'
 import { capitalizar, fechaCorta, montoCorto, nombrePropio } from '../formato.ts'
-import { useEmpresaMOP } from '../ui/empresa.ts'
+import { minvuVigente, useEmpresaMOP } from '../ui/empresa.ts'
 import {
   ETAPAS,
   actualizarCobertura,
@@ -26,18 +26,20 @@ type ModoVista = 'tablero' | 'cronograma' | 'lista'
 const ETAPAS_ACTIVAS = ETAPAS.filter((e) => e.id !== 'cerrada')
 
 const SEGMENTOS_ROADMAP: {
-  clave: keyof ProyectoSeguido['cobertura']
+  clave: keyof ProyectoSeguido['cobertura'] | 'cliente'
   etiqueta: string
   paso: string
 }[] = [
   { clave: 'mop', etiqueta: 'MOP / DS 75', paso: 'resumen' },
   { clave: 'bip', etiqueta: 'Historia BIP/SEIA', paso: 'historia' },
   { clave: 'bases', etiqueta: 'Bases y hallazgos', paso: 'bases' },
+  { clave: 'cliente', etiqueta: 'Análisis del cliente', paso: 'cliente' },
   { clave: 'riesgo', etiqueta: 'Precio y riesgo', paso: 'precio' },
   { clave: 'paquete', etiqueta: 'Postulación y foro', paso: 'postulacion' },
 ]
 
-function tonoSegmento(p: ProyectoSeguido, clave: keyof ProyectoSeguido['cobertura']): TonoCobertura | null {
+function tonoSegmento(p: ProyectoSeguido, clave: keyof ProyectoSeguido['cobertura'] | 'cliente'): TonoCobertura | null {
+  if (clave === 'cliente') return p.cliente?.con_metricas ? (p.cliente.preliminar ? 'media' : 'ok') : null
   return p.cobertura[clave]?.estado ?? null
 }
 
@@ -55,7 +57,7 @@ function rutaExpediente(p: ProyectoSeguido, paso?: string) {
 export function Seguimiento() {
   const navegar = useNavigate()
   const proyectos = useProyectosSeguidos()
-  const { rut, perfil: perfilMOP } = useEmpresaMOP()
+  const { rut, perfil: perfilMOP, minvu } = useEmpresaMOP()
   const { datos: casosReales } = usePeticion(api.casos)
 
   const [vista, setVista] = useState<ModoVista>('tablero')
@@ -197,9 +199,13 @@ export function Seguimiento() {
               <Link to="/perfil" className="seg-resumen-ok">
                 MOP vigente
               </Link>
+            ) : minvuVigente(minvu) ? (
+              <Link to="/perfil" className="seg-resumen-ok">
+                MINVU declarado
+              </Link>
             ) : (
               <Link to="/perfil" className="seg-resumen-link">
-                {rut ? 'Verificar RUT MOP' : 'Configurar RUT MOP'}
+                {rut ? 'Verificar registro MOP o MINVU' : 'Configurar registro MOP o MINVU'}
               </Link>
             )}
           </p>
@@ -244,7 +250,7 @@ export function Seguimiento() {
               className={`seg-chip-sutil${mostrarRevisadas ? ' is-open' : ''}`}
               onClick={() => setMostrarRevisadas((v) => !v)}
             >
-              + {casosSinSeguir.length} revisadas por el agente
+              + {casosSinSeguir.length} {casosSinSeguir.length === 1 ? 'descargada' : 'descargadas'} por el agente
             </button>
           )}
           <div className="seg-estado-tabs" role="group" aria-label="Estado de cartera">
@@ -293,7 +299,7 @@ export function Seguimiento() {
       {mostrarRevisadas && casosSinSeguir.length > 0 && (
         <section className="seg-drawer vidrio">
           <div className="seg-drawer__cab">
-            <span className="nota">Licitaciones ya revisadas por el agente — agrega las que quieras seguir:</span>
+            <span className="nota">Licitaciones que el agente ya descargó — agrega las que quieras seguir:</span>
             <button type="button" className="enlace" onClick={() => setMostrarRevisadas(false)}>
               Ocultar
             </button>
@@ -306,7 +312,8 @@ export function Seguimiento() {
                 className="seg-chip-sutil"
                 onClick={() => seguirProyecto(proyectoDesdeCaso(c, 'estudio'))}
               >
-                + <span className="mono">{c.licitacion.codigo}</span> · {capitalizar(c.licitacion.nombre).slice(0, 38)}
+                + <span className="mono">{c.licitacion.codigo}</span> · {recortar(capitalizar(c.licitacion.nombre), 38)}
+                {c.hallazgos?.length ? <span className="tenue"> · {c.hallazgos.length} hallazgo{c.hallazgos.length === 1 ? '' : 's'}</span> : <span className="tenue"> · sin revisar</span>}
               </button>
             ))}
           </div>
@@ -329,6 +336,11 @@ export function Seguimiento() {
             </Link>
           </div>
         </section>
+      ) : busqueda.trim() && filtrados.length === 0 ? (
+        <p className="vacio">
+          Ninguna licitación {mostrarCerradas ? 'cerrada' : 'activa'} coincide con «{busqueda.trim()}».{' '}
+          <button type="button" className="enlace" onClick={() => setBusqueda('')}>Limpiar el filtro</button>
+        </p>
       ) : mostrarCerradas ? (
         cerrados.length === 0 ? (
           <p className="vacio">Todavía no tienes licitaciones marcadas como ofertadas o cerradas.</p>
@@ -391,7 +403,7 @@ export function Seguimiento() {
   )
 }
 
-/** Tarjeta serena: sin cajas anidadas, mini-roadmap de 5 segmentos, clic abre el Expediente. */
+/** Tarjeta serena: sin cajas anidadas, mini-roadmap de 6 segmentos, clic abre el Expediente. */
 function TarjetaLimpia({
   proyecto: p,
   onAbrir,
@@ -404,7 +416,7 @@ function TarjetaLimpia({
   onDragEnd: () => void
 }) {
   const hito = proximoHito(p.fechas)
-  const { hechos, total } = contarCobertura(p.cobertura)
+  const { hechos, total } = contarCobertura(p)
   const prox = siguienteEtapa(p.etapa)
   const proxTitulo = prox ? ETAPAS.find((e) => e.id === prox)?.titulo : null
 
@@ -442,7 +454,13 @@ function TarjetaLimpia({
         {p.comuna ? ` · ${p.comuna}` : ''}
       </p>
 
-      {/* Mini-roadmap de 5 segmentos: refleja visualmente los 5 pasos del Expediente */}
+      {p.cliente && (
+        <p className="kcard__cliente" title={p.cliente.senales.map((s) => s.texto).join('\n')}>
+          Cliente analizado · {p.cliente.licitaciones ?? '—'} licitaciones{p.cliente.preliminar ? ' · preliminar' : ''}
+        </p>
+      )}
+
+      {/* Mini-roadmap de 6 segmentos: refleja visualmente los 6 pasos del Expediente */}
       <div className="kcard__progreso" title={`Avance del expediente: ${hechos} de ${total} módulos`}>
         <div className="kcard__barras">
           {SEGMENTOS_ROADMAP.map((seg) => {
@@ -627,7 +645,7 @@ function VistaTabla({
         <tbody>
           {proyectos.map((p) => {
             const hito = proximoHito(p.fechas)
-            const { hechos, total } = contarCobertura(p.cobertura)
+            const { hechos, total } = contarCobertura(p)
             return (
               <tr key={p.codigo} className="fila" onClick={() => onAbrir(p)}>
                 <td>
@@ -682,4 +700,11 @@ function VistaTabla({
       </table>
     </section>
   )
+}
+
+/** Corta un nombre largo en la última palabra completa y marca el corte con «…». */
+function recortar(texto: string, max: number): string {
+  if (texto.length <= max) return texto
+  const corte = texto.slice(0, max).replace(/\s+\S*$/, '')
+  return `${corte || texto.slice(0, max)}…`
 }

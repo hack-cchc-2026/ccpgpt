@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { api, usePeticion, type Hallazgo } from '../api.ts'
+import { api, EVENTO_IA, usePeticion, type Hallazgo } from '../api.ts'
 import { admisibilidadIlustrativa, documentosOferta, preguntasForo } from '../datos/ilustrativos.ts'
 import { useCaso } from '../ui/contexto.ts'
 import { escribirMemoria, leerMemoria, unaVez, useMemoria } from '../ui/memoria.ts'
@@ -32,9 +32,9 @@ export function Oferta({ ocultarChecklist = false }: { ocultarChecklist?: boolea
   const ejemplo = caso === 'C01' && !marcadas.length
 
   // La IA de la empresa redacta cada pregunta como consulta formal al mandante (queda en la memoria de la sesión).
-  const { datos: clis } = usePeticion(api.clisIA)
+  const { datos: clis } = usePeticion(api.clisIA, EVENTO_IA)
   const [preferida] = useMemoria<string | null>('ia:preferida', null)
-  const lista = (clis ?? []).filter((c) => c.sesion)
+  const lista = (clis ?? []).filter((c) => c.sesion && c.conectada)
   const ia = lista.find((c) => c.id === preferida) ?? lista[0]
   const ids = base.map((h) => h.hallazgo_id).join(',')
   const claveForo = `foro:${caso}:${ia?.id}:${ids}`

@@ -74,6 +74,21 @@ export interface FechasProyecto {
   adjudicacion?: string | null
 }
 
+/** Análisis guardado del organismo que está detrás del proyecto (lo pone el servidor; no se edita aquí). */
+export interface ClienteAnalizado {
+  ids: string[]
+  nombre: string
+  fecha: string
+  licitaciones: number | null
+  con_historial: number | null
+  preliminar: boolean
+  con_metricas: boolean
+  senales: { tema: string; nivel: string; texto: string; codigos: string[] }[]
+  patrones: string[]
+  sintesis: string | null
+  patrones_fecha: string | null
+}
+
 export interface ProyectoSeguido {
   codigo: string
   casoId?: string | null
@@ -98,6 +113,7 @@ export interface ProyectoSeguido {
   cobertura: CoberturaProyecto
   agregadoEn: string
   actualizadoEn: string
+  cliente?: ClienteAnalizado
 }
 
 export interface HitoProximo {
@@ -349,7 +365,7 @@ export async function recargarSeguimiento(): Promise<void> {
  * ficha descargada (nombre, mandante, fechas, monto) y queda guardado.
  */
 let completando = false
-async function completarDesdeCasos(): Promise<void> {
+export async function completarDesdeCasos(): Promise<void> {
   const incompletos = proyectos.filter((p) => !p.ficticia && (p.nombre === p.codigo || p.organismo === '—'))
   if (!incompletos.length || completando) return
   completando = true
@@ -448,11 +464,42 @@ export function seguirProyecto(
   return nuevo
 }
 
+/** Lo último que se quitó del seguimiento, con su etapa, notas y checklist, para poder deshacerlo. */
+let ultimoQuitado: { proyecto: ProyectoSeguido; indice: number; momento: number } | null = null
+const oyentesQuitado = new Set<() => void>()
+
 export function dejarDeSeguir(codigo: string) {
-  const next = proyectos.filter((p) => p.codigo !== codigo && p.casoId !== codigo)
-  if (next.length === proyectos.length) return
-  proyectos = next
+  const indice = proyectos.findIndex((p) => p.codigo === codigo || p.casoId === codigo)
+  if (indice === -1) return
+  ultimoQuitado = { proyecto: proyectos[indice], indice, momento: Date.now() }
+  proyectos = proyectos.filter((p) => p.codigo !== codigo && p.casoId !== codigo)
   emitir()
+  oyentesQuitado.forEach((fn) => fn())
+}
+
+/** Vuelve a poner en el seguimiento lo último que se quitó, tal como estaba. */
+export function deshacerQuitar() {
+  if (!ultimoQuitado) return
+  const { proyecto, indice } = ultimoQuitado
+  ultimoQuitado = null
+  if (!proyectos.some((p) => p.codigo === proyecto.codigo)) {
+    proyectos = [...proyectos.slice(0, indice), { ...proyecto, actualizadoEn: new Date().toISOString() }, ...proyectos.slice(indice)]
+    emitir()
+  }
+  oyentesQuitado.forEach((fn) => fn())
+}
+
+export function olvidarQuitado() {
+  if (!ultimoQuitado) return
+  ultimoQuitado = null
+  oyentesQuitado.forEach((fn) => fn())
+}
+
+export function useUltimoQuitado(): { proyecto: ProyectoSeguido; momento: number } | null {
+  return useSyncExternalStore((fn) => {
+    oyentesQuitado.add(fn)
+    return () => { oyentesQuitado.delete(fn) }
+  }, () => ultimoQuitado)
 }
 
 export function moverEtapa(codigo: string, etapa: EtapaProyecto, resultado?: ProyectoSeguido['resultado']) {
@@ -540,9 +587,10 @@ export function proximoHito(fechas: FechasProyecto): HitoProximo | null {
 }
 
 /** Cuenta cuántos de los 5 análisis están completos para un proyecto. */
-export function contarCobertura(c: CoberturaProyecto): { hechos: number; total: number } {
-  const hechos = [c.mop, c.bip, c.bases, c.riesgo, c.paquete].filter(Boolean).length
-  return { hechos, total: 5 }
+export function contarCobertura(p: Pick<ProyectoSeguido, 'cobertura' | 'cliente'>): { hechos: number; total: number } {
+  const c = p.cobertura
+  const hechos = [c.mop, c.bip, c.bases, p.cliente?.con_metricas, c.riesgo, c.paquete].filter(Boolean).length
+  return { hechos, total: 6 }
 }
 
 /** Resume severidades de hallazgos en cobertura.bases. */

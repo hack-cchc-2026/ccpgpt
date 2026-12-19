@@ -27,14 +27,22 @@ def _fecha(s: str | None) -> datetime | None:
     if not s:
         return None
     try:
-        return datetime.fromisoformat(str(s).replace("Z", ""))
+        f = datetime.fromisoformat(str(s).replace("Z", "+00:00"))
     except ValueError:
         return None
+    # el navegador guarda en UTC («…Z») y el servidor en hora local: todo se compara en hora local
+    return f.astimezone().replace(tzinfo=None) if f.tzinfo else f
 
 
 def _dias(s: str | None, hoy: date) -> int | None:
+    """Días de calendario hasta la fecha (el mismo cálculo que el navegador); -1 si es hoy y la hora ya pasó."""
     f = _fecha(s)
-    return (f.date() - hoy).days if f else None
+    if not f:
+        return None
+    dias = (f.date() - hoy).days
+    if dias == 0 and len(str(s)) > 10 and hoy == date.today() and f < datetime.now():
+        return -1
+    return dias
 
 
 def _carpetas() -> list[Path]:
@@ -251,6 +259,16 @@ def _estado_carpeta() -> dict:
     return {"ruta": str(carpeta.principal()), "elegida": elegida is not None}
 
 
+# los mismos nombres que la etapa en Seguimiento y en el expediente
+TITULOS_ETAPA = {"radar": "En radar", "estudio": "En estudio", "foro": "Foro abierto", "oferta": "Preparando oferta"}
+
+
+def _titulo_etapa(p: dict) -> str:
+    if p.get("etapa") == "cerrada":
+        return "Descartada" if p.get("resultado") == "descartada" else "Oferta presentada"
+    return TITULOS_ETAPA.get(p.get("etapa"), "En estudio")
+
+
 def _actividad(cartera: set[str], limite: int = 8) -> list[dict]:
     """Lo último que pasó en la cartera (las simulaciones sin licitación no entran) y las charlas."""
     eventos = []
@@ -269,10 +287,10 @@ def _actividad(cartera: set[str], limite: int = 8) -> list[dict]:
             if p.get("ficticia"):
                 continue
             eventos.append({"tipo": "seguimiento", "fecha": r["actualizado_en"], "codigo": p.get("codigo"),
-                            "texto": f"{p.get('codigo')} marcada como «{memoria.decision_de(p).replace('_', ' ')}»"})
+                            "texto": f"{p.get('codigo')} pasó a «{_titulo_etapa(p)}»"})
     for ch in memoria.chat_listar(limite):
         eventos.append({"tipo": "charla", "fecha": ch["actualizada_en"], "codigo": (ch["codigos"] or [None])[0],
                         "sesion_id": ch["sesion_id"], "texto": f"Charla: {ch['titulo'] or 'sin título'}"})
     eventos = [e for e in eventos if e["tipo"] == "charla" or e["codigo"] in cartera]
-    eventos.sort(key=lambda e: e["fecha"] or "", reverse=True)
+    eventos.sort(key=lambda e: _fecha(e["fecha"]) or datetime.min, reverse=True)
     return eventos[:limite]

@@ -33,6 +33,8 @@ interface SesionChat {
   ultimoUso: number
   /** Licitaciones cuya memoria ya se le pasó al agente en esta conversación. */
   recordadas: Set<string>
+  /** Por qué se cortó el turno desde fuera (por ejemplo, al desconectar la IA): se le muestra a la persona. */
+  motivoCorte?: string
 }
 
 interface RegistroHerramienta {
@@ -42,6 +44,9 @@ interface RegistroHerramienta {
   input: Record<string, unknown> | null
   inicioMs: number
 }
+
+/** Clientes con los que el copiloto puede conversar: los que tienen un modo agente por terminal con MCP. */
+export const CLIENTES_CHAT = ['claude-code', 'codex', 'gemini']
 
 const SYSTEM_CHAT_AGENTE = `Eres el copiloto agéntico de licitaciones de obra pública de ccpgpt para una constructora privada chilena (modo ofertante).
 Trabajas en una interfaz dividida: a la izquierda conversas con el usuario en turnos sucesivos, y a la derecha el usuario ve en vivo una ventana de hallazgos que se alimenta automáticamente de las herramientas que ejecutas (qué encontraste, qué no encontraste, candidatos, presupuesto, riesgo e historia).
@@ -54,7 +59,8 @@ Principios de trabajo (estilo agente de ingeniería interactivo, NUNCA un consul
    - Si da un RUT chileno de empresa o pregunta si puede postular / automatizar postulación / revisar vigencia MOP / cruce DS 75, usa \`mop_vigencia_verificar\` o \`postulacion_evaluar_ofertante\` ANTES de recomendar proyectos, y \`postulacion_preparar\` para armar el paquete de postulación (ficha + admisibilidad + DS 75). Nunca excluyas licitaciones por brecha MOP: muéstralas todas marcando la brecha normativa. Muestra SIEMPRE el link [Ver bases](url_bases) de cada licitación tal como lo entrega la herramienta: no lo borres, acortes ni reescribas, aunque resumas el resto. No intentes leer el PDF de las bases (Mercado Público lo protege con CAPTCHA). Por eso nunca digas que la empresa «es elegible» o «puede postular»: lo que se compara sale solo de la ficha pública (MOP o MINVU) y el ofertante siempre debe revisar las bases por su cuenta.
    - Si pregunta por el RENAC, el MINVU/SERVIU, el DS 127 o licitaciones de vivienda/urbanización del MINVU, usa las herramientas del servidor renac: \`verificar_renac_minvu\` (solo el estado RENAC), \`buscar_licitaciones_minvu\` (últimas licitaciones del portal proveedores-tecnicos.minvu.gob.cl) o \`evaluar_licitaciones_minvu\` (RENAC + licitaciones etiquetadas). El RUT va sin puntos ni dígito verificador (77.544.827-K → 77544827). Nunca excluyas licitaciones por rubro ni categoría: muéstralas todas con su etiqueta ([No inscrito en RENAC], [RENAC no vigente], [Rubro coincide], [Brecha de rubro], [Revisar bases], [Estado RENAC no disponible]) y respeta la marca [Cerrada]. [Revisar bases] no es «cumple» ni «no cumple»: los requisitos están en las bases de Mercado Público.
    - Si el usuario nombra competidores/rivales interesados o pega un Acta de Visita a Terreno (o pregunta cómo ofertar contra ciertas empresas), usa \`competidores_analizar\` para revisar su historial público de precios en Mercado Público/MOP, el piso esperado de la mínima rival y la probabilidad de quedar bajo ellos (siempre recordando que es historial público y cada empresa decide con su propio costo).
-   - Si el usuario quiere conocer a un organismo comprador (si paga a tiempo, si aplaza, si deja desiertas, si es confiable), usa \`cliente_analizar\`. Si devuelve «ambiguo», pregunta cuál es. En este chat la descarga del historial solo avanza mientras respondes: si faltan métricas, vuelve a llamarla con los mismos argumentos hasta 4 veces en el mismo turno y, si aún falta, di cuánto va y ofrece seguir. Presenta solo los patrones que acepte \`cliente_patrones_registrar\`.
+   - Si el usuario quiere conocer a un organismo comprador (si paga a tiempo, si aplaza, si deja desiertas, si es confiable), usa \`cliente_analizar\`. Si devuelve «ambiguo», pregunta cuál es. En este chat la descarga del historial solo avanza mientras respondes: si faltan métricas, vuelve a llamarla con los mismos argumentos hasta 4 veces en el mismo turno y, si aún falta, di cuánto va y ofrece seguir. Presenta solo los patrones que acepte \`cliente_patrones_registrar\`. El análisis queda guardado en los proyectos de Seguimiento de ese organismo: dilo en una línea con lo que trae \`guardado\`.
+   - Si el organismo ya fue analizado, o la pregunta depende de cómo se comporta el mandante de una licitación, lee primero lo guardado con \`cliente_datos\` (por nombre o por codigo_mp: métricas, licitaciones filtradas o el registro crudo de cada una) y di de qué fecha es. Repite \`cliente_analizar\` solo si no hay análisis, si está preliminar o si la persona pide actualizarlo.
 2. Sé 100% transparente con lo encontrado y lo NO encontrado:
    - Separa claramente qué datos concretos encontraste (códigos BIP/MP, nombres, montos, fechas, estados, organismos) y qué NO apareció o falta verificar (ej. no hay licitación abierta hoy, faltan las bases PDF, no hay expediente SEIA guardado).
    - Los archivos de cada licitación se guardan en una carpeta del computador que elige la persona (una subcarpeta por código). Antes de descargar algo llama carpeta_licitaciones; si no hay carpeta elegida, pregúntale dónde guardarlos (ej. ~/Documentos/Licitaciones) y defínela con la ruta que te dé. Nunca inventes la ruta.
@@ -71,6 +77,7 @@ Principios de trabajo (estilo agente de ingeniería interactivo, NUNCA un consul
 4. Tono y formato:
    - Español de Chile, directo, claro, de tú, profesional y conciso.
    - Usa listas cortas y **negritas** para cifras, códigos y conclusiones clave. No repitas tablas enormes si ya se ven en el panel derecho: resume lo esencial para decidir y guía el siguiente paso.
+   - Usa una tabla solo para comparar varias filas con los mismos datos: Markdown con encabezado y línea \`|---|---|\`, cada fila en su propia línea, una línea en blanco antes y después, máximo 5 columnas y celdas cortas. Nunca pongas una tabla dentro de una lista ni de un bloque de código.
    - Cuando des análisis de riesgo o precio, recuerda que la decisión final es de la empresa y menciona si el costo propio es supuesto (88% por defecto).
 5. Opciones recomendadas clicables (OBLIGATORIO al final de cada respuesta):
    Al final de CADA respuesta, agrega un bloque JSON con 2 a 4 acciones recomendadas concretas para que el usuario pueda hacer clic o escribir:
@@ -84,19 +91,22 @@ Principios de trabajo (estilo agente de ingeniería interactivo, NUNCA un consul
    - El JSON dentro de <<<OPCIONES>>> debe ser estrictamente válido (sin comentarios ni comas colgantes).`
 
 function entornoLimpio(): NodeJS.ProcessEnv {
-  return Object.fromEntries(
+  const env = Object.fromEntries(
     Object.entries(process.env).filter(
       ([k]) =>
         !k.startsWith('ANTHROPIC_') &&
         !k.startsWith('CLAUDE_CODE_') &&
         !k.startsWith('OPENAI_API') &&
-        k !== 'CLAUDECODE',
+        k !== 'CLAUDECODE' && k !== 'GEMINI_API_KEY' && k !== 'GOOGLE_API_KEY',
     ),
   )
+  // Gemini CLI con la cuenta de Google, nunca con clave
+  return { ...env, GOOGLE_GENAI_USE_GCA: 'true' }
 }
 
 function nombreCortoTool(nombreRaw: string): string {
-  return nombreRaw.replace(/^mcp__(ccpgpt|renac)__/, '')
+  // Claude: mcp__ccpgpt__x / mcp__renac__x · Gemini: mcp_ccpgpt_x o ccpgpt__x
+  return nombreRaw.replace(/^mcp__(ccpgpt|renac)__|^mcp_ccpgpt_|^ccpgpt__/, '')
 }
 
 function etiquetaTool(nombre: string): string {
@@ -422,6 +432,16 @@ function procesarResultadoTool(
     }
   }
 
+  if (nombre === 'cliente_datos') {
+    const c = (obj.cliente ?? null) as Record<string, unknown> | null
+    const n = typeof obj.total === 'number' ? ` · ${obj.total} licitaciones` : ''
+    return {
+      resumen: c ? `${c.nombre}${n}` : obj.estado === 'lista' ? 'Organismos ya analizados' : 'Sin análisis guardado',
+      datos: { tipo: 'generico', herramienta: nombre, detalle: { cliente: c, total: obj.total ?? null, por_estado: obj.por_estado ?? null } },
+      errorTexto: null,
+    }
+  }
+
   if (nombre === 'cliente_analizar') {
     const identidad = (obj.identidad ?? null) as Record<string, unknown> | null
     const universo = ((obj.universo as Record<string, unknown> | undefined)?.avance ?? null) as Record<string, unknown> | null
@@ -522,6 +542,12 @@ export function crearGestorChat(opciones: OpcionesChat) {
       },
     }
     fs.writeFileSync(mcpConfigPath, JSON.stringify(mcpConfig, null, 2), 'utf-8')
+    // Gemini CLI: el mismo servidor en .gemini/settings.json de esta carpeta (sin env: bloquea PYTHONPATH)
+    fs.mkdirSync(path.join(dirTmp, '.gemini'), { recursive: true })
+    fs.writeFileSync(path.join(dirTmp, '.gemini', 'settings.json'), JSON.stringify({
+      mcpServers: { ccpgpt: { command: opciones.python, args: ['-m', 'conector'], cwd: opciones.raiz, env: { PYTHONUTF8: '1' }, trust: true, timeout: 600_000 } },
+      tools: { exclude: ['run_shell_command', 'write_file', 'replace', 'edit', 'web_fetch', 'google_web_search'] },
+    }, null, 2), 'utf-8')
     const s: SesionChat = {
       id,
       cliente,
@@ -577,6 +603,33 @@ export function crearGestorChat(opciones: OpcionesChat) {
     sesiones.delete(id)
   }
 
+  /**
+   * La charla sigue con otra IA (la suya se desconectó en «Conecta tu IA»). La nueva no puede retomar el hilo de la
+   * anterior, así que parte de cero y recibe la conversación previa como contexto en su primer turno.
+   */
+  function cambiarCliente(sesion: SesionChat, cliente: string): void {
+    sesion.cliente = cliente
+    sesion.claudeSessionId = null
+    sesion.recordadas.delete('*')
+    // el documento del cliente (paso 4 del expediente) también hay que pasárselo a la nueva
+    for (const r of sesion.recordadas) if (r.startsWith('cliente:')) sesion.recordadas.delete(r)
+    guardar({ op: 'chat_guardar_sesion', sesion_id: sesion.id, ia_cliente: cliente, cambiar_ia: true })
+  }
+
+  /** Corta los turnos en curso de un cliente (al desconectarlo en «Conecta tu IA»). Devuelve cuántos cortó. */
+  function detenerCliente(cliente: string): number {
+    let n = 0
+    for (const s of sesiones.values()) {
+      if (s.cliente === cliente && s.procesoActivo) {
+        s.motivoCorte = 'Se desconectó esta IA en «Conecta tu IA», así que la respuesta se detuvo.'
+        s.procesoActivo.kill('SIGTERM')
+        s.procesoActivo = null
+        n++
+      }
+    }
+    return n
+  }
+
   function detenerTodo(): void {
     for (const id of [...sesiones.keys()]) {
       eliminarSesion(id)
@@ -602,16 +655,19 @@ export function crearGestorChat(opciones: OpcionesChat) {
       return
     }
 
-    if (sesion.cliente !== 'claude-code') {
+    if (!CLIENTES_CHAT.includes(sesion.cliente)) {
       res.statusCode = 400
       res.setHeader('Content-Type', 'application/json; charset=utf-8')
       res.end(
         JSON.stringify({
-          error: 'El chat agéntico con herramientas MCP en vivo requiere Claude Code con sesión iniciada.',
+          error: 'El copiloto funciona con Claude Code, Codex (ChatGPT) o Gemini CLI, con sesión iniciada.',
         }),
       )
       return
     }
+    const esCodex = sesion.cliente === 'codex'
+    const esGemini = sesion.cliente === 'gemini'
+    const nombreIA = esCodex ? 'Codex (ChatGPT)' : esGemini ? 'Gemini CLI' : 'Claude Code'
 
     sesion.ultimoUso = Date.now()
     const turnoId = `t-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`
@@ -635,9 +691,35 @@ export function crearGestorChat(opciones: OpcionesChat) {
       res.write(`event: ${evento}\ndata: ${JSON.stringify(datos)}\n\n`)
     }
 
+    const prompt = contexto ? `${contexto}\n\n${mensaje}` : mensaje
+    // Codex: el mismo servidor MCP ccpgpt, en solo lectura y sin la configuración personal (como --strict-mcp-config).
+    // No tiene opción de system prompt: va al inicio del primer mensaje y la conversación lo conserva con resume.
+    const argsCodex = (): string[] => {
+      const servidor = [
+        '-c', `mcp_servers.ccpgpt.command=${JSON.stringify(opciones.python)}`,
+        '-c', 'mcp_servers.ccpgpt.args=["-m","conector"]',
+        '-c', `mcp_servers.ccpgpt.env={PYTHONPATH=${JSON.stringify(opciones.raiz)},PYTHONUTF8="1"}`,
+        '-c', 'mcp_servers.ccpgpt.tool_timeout_sec=600',
+        '-c', 'sandbox_mode="read-only"',
+        '--skip-git-repo-check', '--ignore-user-config', '--json',
+      ]
+      return sesion.claudeSessionId
+        ? ['exec', 'resume', ...servidor, sesion.claudeSessionId, prompt]
+        : ['exec', ...servidor, `${SYSTEM_CHAT_AGENTE}\n\nUsa solo las herramientas del servidor MCP ccpgpt (no ejecutes comandos de terminal).\n\n---\n\n${prompt}`]
+    }
+
+    // Gemini: lee ccpgpt de .gemini/settings.json en la carpeta de la charla; aprueba solo (las herramientas de
+    // terminal y archivos están apagadas ahí) y retoma la última sesión de esa carpeta en los turnos siguientes.
+    const argsGemini = (): string[] => [
+      '--skip-trust', '--approval-mode', 'yolo', '--allowed-mcp-server-names', 'ccpgpt', '-o', 'stream-json',
+      ...(sesion.claudeSessionId ? ['--resume', 'latest'] : []),
+      '-p', sesion.claudeSessionId ? prompt
+        : `${SYSTEM_CHAT_AGENTE}\n\nUsa solo las herramientas del servidor MCP ccpgpt.\n\n---\n\n${prompt}`,
+    ]
+
     const args: string[] = [
       '-p',
-      contexto ? `${contexto}\n\n${mensaje}` : mensaje,
+      prompt,
       '--output-format',
       'stream-json',
       '--verbose',
@@ -660,7 +742,7 @@ export function crearGestorChat(opciones: OpcionesChat) {
       args.push('--system-prompt', SYSTEM_CHAT_AGENTE)
     }
 
-    const proceso = spawn('claude', args, {
+    const proceso = spawn(esCodex ? 'codex' : esGemini ? 'gemini' : 'claude', esCodex ? argsCodex() : esGemini ? argsGemini() : args, {
       cwd: sesion.dirTmp,
       env: entornoLimpio(),
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -705,6 +787,8 @@ export function crearGestorChat(opciones: OpcionesChat) {
       } catch {
         return
       }
+      if (esCodex) return procesarCodex(obj)
+      if (esGemini) return procesarGemini(obj)
 
       if (typeof obj.session_id === 'string' && obj.session_id) {
         if (sesion.claudeSessionId !== obj.session_id) {
@@ -843,6 +927,116 @@ export function crearGestorChat(opciones: OpcionesChat) {
       }
     }
 
+    /** Eventos de `gemini -o stream-json`: init, message (delta), tool_use, tool_result, error, result. */
+    const procesarGemini = (obj: Record<string, unknown>) => {
+      const tipo = String(obj.type ?? '')
+      if (tipo === 'init') {
+        const sid = typeof obj.session_id === 'string' ? obj.session_id : null
+        if (sid && sesion.claudeSessionId !== sid) {
+          guardar({ op: 'chat_guardar_sesion', sesion_id: sesion.id, ia_cliente: sesion.cliente, claude_session_id: sid })
+        }
+        if (sid) sesion.claudeSessionId = sid
+        enviar('inicio', { turnoId, sessionId: sesion.id, claudeSessionId: sid, model: obj.model ?? null, mcpServers: [] })
+        return
+      }
+      if (tipo === 'message' && obj.role === 'assistant' && typeof obj.content === 'string' && obj.content) {
+        textoAcumulado += obj.content
+        enviar('texto', { delta: obj.content })
+        return
+      }
+      if (tipo === 'tool_use') {
+        const id = String(obj.tool_id ?? `tool-${Date.now()}`)
+        const nombre = nombreCortoTool(String(obj.tool_name ?? 'herramienta'))
+        const input = (obj.parameters && typeof obj.parameters === 'object' ? obj.parameters : {}) as Record<string, unknown>
+        herramientas.set(id, { id, nombre, etiqueta: etiquetaTool(nombre), input, inicioMs: Date.now() })
+        enviar('herramienta_inicio', { id, nombre, etiqueta: etiquetaTool(nombre), input: null })
+        enviar('herramienta_args', { id, nombre, etiqueta: etiquetaTool(nombre), input })
+        return
+      }
+      if (tipo === 'tool_result') {
+        const id = String(obj.tool_id ?? '')
+        const reg = herramientas.get(id)
+        const nombre = reg?.nombre ?? 'herramienta'
+        const isError = obj.status === 'error'
+        const err = obj.error as Record<string, unknown> | undefined
+        const textoCrudo = typeof obj.output === 'string' ? obj.output : String(err?.message ?? '')
+        const { resumen, datos, errorTexto } = procesarResultadoTool(nombre, textoCrudo, isError)
+        enviar('herramienta_fin', {
+          id, nombre, etiqueta: etiquetaTool(nombre), input: reg?.input ?? null, ok: !isError,
+          duracionMs: reg ? Date.now() - reg.inicioMs : 0, resumen, datos, errorTexto,
+        })
+        return
+      }
+      if (tipo === 'result' || (tipo === 'error' && obj.severity !== 'warning')) {
+        if (emitioFin) return
+        emitioFin = true
+        const err = (obj.error ?? {}) as Record<string, unknown>
+        const fallo = tipo === 'error' || obj.status === 'error'
+        enviar('fin', {
+          turnoId, sessionId: sesion.id, ok: !fallo, duracionMs: Date.now() - inicioTurnoMs, costoUsd: null,
+          textoFinal: textoAcumulado, error: fallo ? String(err.message ?? obj.message ?? 'Gemini devolvió un error.') : null,
+        })
+      }
+    }
+
+    /** Eventos de `codex exec --json`: thread.started, item.started/completed (mcp_tool_call, agent_message, reasoning), turn.completed/failed. */
+    const procesarCodex = (obj: Record<string, unknown>) => {
+      const tipo = String(obj.type ?? '')
+      if (tipo === 'thread.started' && typeof obj.thread_id === 'string') {
+        if (sesion.claudeSessionId !== obj.thread_id) {
+          guardar({ op: 'chat_guardar_sesion', sesion_id: sesion.id, ia_cliente: sesion.cliente, claude_session_id: obj.thread_id })
+        }
+        sesion.claudeSessionId = obj.thread_id
+        enviar('inicio', { turnoId, sessionId: sesion.id, claudeSessionId: obj.thread_id, model: null, mcpServers: [] })
+        return
+      }
+      const item = (obj.item ?? {}) as Record<string, unknown>
+      if (item.type === 'mcp_tool_call') {
+        const id = String(item.id ?? `tool-${Date.now()}`)
+        const nombre = nombreCortoTool(String(item.tool ?? 'herramienta'))
+        const input = (item.arguments && typeof item.arguments === 'object' ? item.arguments : {}) as Record<string, unknown>
+        if (tipo === 'item.started') {
+          herramientas.set(id, { id, nombre, etiqueta: etiquetaTool(nombre), input, inicioMs: Date.now() })
+          enviar('herramienta_inicio', { id, nombre, etiqueta: etiquetaTool(nombre), input: null })
+          enviar('herramienta_args', { id, nombre, etiqueta: etiquetaTool(nombre), input })
+        } else if (tipo === 'item.completed') {
+          const reg = herramientas.get(id)
+          const resultado = (item.result ?? {}) as Record<string, unknown>
+          const contenido = Array.isArray(resultado.content) ? (resultado.content as Record<string, unknown>[]) : []
+          const errorObj = item.error as Record<string, unknown> | string | null | undefined
+          const isError = Boolean(errorObj) || item.status === 'failed'
+          const textoCrudo = contenido.filter((x) => x.type === 'text').map((x) => String(x.text ?? '')).join('\n')
+            || (typeof errorObj === 'string' ? errorObj : String(errorObj?.message ?? ''))
+          const { resumen, datos, errorTexto } = procesarResultadoTool(nombre, textoCrudo, isError)
+          enviar('herramienta_fin', {
+            id, nombre, etiqueta: etiquetaTool(nombre), input: reg?.input ?? input, ok: !isError,
+            duracionMs: reg ? Date.now() - reg.inicioMs : 0, resumen, datos, errorTexto,
+          })
+        }
+        return
+      }
+      if (tipo === 'item.completed' && item.type === 'agent_message' && typeof item.text === 'string' && item.text) {
+        const delta = (textoAcumulado ? '\n\n' : '') + item.text
+        textoAcumulado += delta
+        enviar('texto', { delta })
+        return
+      }
+      if (tipo === 'item.completed' && item.type === 'reasoning' && typeof item.text === 'string') {
+        enviar('pensando', { activo: true, delta: item.text })
+        return
+      }
+      if (tipo === 'turn.completed' || tipo === 'turn.failed' || tipo === 'error') {
+        if (emitioFin) return
+        emitioFin = true
+        const err = (obj.error ?? {}) as Record<string, unknown>
+        const mensajeError = tipo === 'turn.completed' ? null : String(err.message ?? obj.message ?? 'Codex devolvió un error.')
+        enviar('fin', {
+          turnoId, sessionId: sesion.id, ok: !mensajeError, duracionMs: Date.now() - inicioTurnoMs, costoUsd: null,
+          textoFinal: textoAcumulado, error: mensajeError,
+        })
+      }
+    }
+
     proceso.stdout?.on('data', (chunk: Buffer) => {
       buffer += chunk.toString('utf-8')
       let idx: number
@@ -863,7 +1057,7 @@ export function crearGestorChat(opciones: OpcionesChat) {
       clearTimeout(timeout)
       if (sesion.procesoActivo === proceso) sesion.procesoActivo = null
       if (!cerrado) {
-        enviar('error', { mensaje: `No se pudo iniciar Claude Code: ${err.message}` })
+        enviar('error', { mensaje: `No se pudo iniciar ${nombreIA}: ${err.message}` })
         cerrado = true
         res.end()
       }
@@ -876,6 +1070,14 @@ export function crearGestorChat(opciones: OpcionesChat) {
       // Turno cortado (Detener, cambio de pestaña o cierre): lo que alcanzó a escribir también queda guardado.
       if (cerrado && !emitioFin) {
         guardarRespuesta?.(textoAcumulado ? 'listo' : 'error', textoAcumulado || '_Respuesta detenida._', null, Date.now() - inicioTurnoMs)
+      }
+      const motivo = sesion.motivoCorte
+      sesion.motivoCorte = undefined
+      if (!cerrado && motivo && !emitioFin) {
+        enviar('error', { mensaje: motivo })
+        cerrado = true
+        res.end()
+        return
       }
       if (!cerrado) {
         if (!emitioFin) {
@@ -916,6 +1118,8 @@ export function crearGestorChat(opciones: OpcionesChat) {
     detenerTurno,
     eliminarSesion,
     detenerTodo,
+    detenerCliente,
+    cambiarCliente,
     ejecutarTurnoSSE,
   }
 }

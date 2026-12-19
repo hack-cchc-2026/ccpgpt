@@ -8,6 +8,7 @@ import {
   type EntradaRiesgo,
   type HistoriaBIP,
   type Licitacion,
+  type ElegibilidadDS127,
   type PaquetePostulacion,
   type PreparacionRevision,
   type ResultadoRiesgo,
@@ -15,9 +16,10 @@ import {
 import { casosIlustrativos, documentosOferta } from '../datos/ilustrativos.ts'
 import { buscarFicha, type FichaMP } from '../datos/mercado.ts'
 import { useDecisiones } from '../decisiones.ts'
-import { capitalizar, diasHasta, fechaCorta, montoCorto, nombrePropio, TIPO_LICITACION } from '../formato.ts'
+import { capitalizar, diasHasta, fechaCorta, formatoEntero, montoCorto, nombrePropio, TIPO_LICITACION } from '../formato.ts'
 import { CasoContext, type CasoCtx } from '../ui/contexto.ts'
-import { useEmpresaMOP } from '../ui/empresa.ts'
+import { guardarDesdeRENAC, minvuVigente, useEmpresaMOP } from '../ui/empresa.ts'
+import { etiquetaInscripcionMINVU, topesCategoria } from '../ui/minvu.ts'
 import { escribirMemoria, leerMemoria, useMemoria } from '../ui/memoria.ts'
 import { abrirChat } from '../ui/chats.ts'
 import {
@@ -34,24 +36,27 @@ import {
   toggleChecklistProyecto,
   tonoClasificacionDS75,
   useProyectosSeguidos,
+  type ClienteAnalizado,
   type EtapaProyecto,
   type FechasProyecto,
   type TonoCobertura,
 } from '../ui/seguimiento.ts'
 import { HallazgosGlass } from './Hallazgos.tsx'
 import { HistoriaProyecto } from './HistoriaProyecto.tsx'
+import { PasoCliente } from './PasoCliente.tsx'
 import { Oferta } from './Oferta.tsx'
 import { Presupuesto } from './Presupuesto.tsx'
 import { AnalisisRiesgo } from './Riesgo.tsx'
 
-type PasoId = 'resumen' | 'historia' | 'bases' | 'precio' | 'postulacion'
+type PasoId = 'resumen' | 'historia' | 'bases' | 'cliente' | 'precio' | 'postulacion'
 
 const PASOS: { id: PasoId; num: string; titulo: string; sub: string }[] = [
   { id: 'resumen', num: '1', titulo: 'Resumen y MOP', sub: '¿Puedo postular?' },
   { id: 'historia', num: '2', titulo: 'Historia BIP/SEIA', sub: '¿Tiene bandera roja?' },
   { id: 'bases', num: '3', titulo: 'Bases y hallazgos', sub: '¿Qué trampas hay?' },
-  { id: 'precio', num: '4', titulo: 'Precio y riesgo', sub: '¿A cuánto oferto?' },
-  { id: 'postulacion', num: '5', titulo: 'Postulación y foro', sub: '¿Qué entrego?' },
+  { id: 'cliente', num: '4', titulo: 'Análisis del cliente', sub: '¿Cómo se comporta?' },
+  { id: 'precio', num: '5', titulo: 'Precio y riesgo', sub: '¿A cuánto oferto?' },
+  { id: 'postulacion', num: '6', titulo: 'Postulación y foro', sub: '¿Qué entrego?' },
 ]
 
 const urlMercado = (codigo: string) =>
@@ -62,7 +67,7 @@ const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFi
 
 /**
  * Expediente unificado de una licitación o proyecto.
- * Reúne en 5 pasos ordenados: Ficha + DS 75, Historia BIP/SEIA, Bases y hallazgos F4,
+ * Reúne en 6 pasos ordenados: Ficha + DS 75, Historia BIP/SEIA, Bases y hallazgos F4, Análisis del cliente,
  * Simulador de precio/riesgo + Comparables, y Paquete de postulación + Foro + Checklist.
  */
 export function Expediente() {
@@ -117,6 +122,25 @@ export function Expediente() {
       activo = false
     }
   }, [necesitaViva, codigoCanonico])
+
+  // Análisis del organismo comprador, si ya se hizo (con cliente_analizar en el copiloto)
+  const organismo = casoReal?.licitacion.mandante ?? fichaMP?.organismo ?? seguido?.organismo ?? fichaViva?.mandante ?? ''
+  const [clienteMemoria, setClienteMemoria] = useState<ClienteAnalizado | null>(null)
+  useEffect(() => {
+    setClienteMemoria(null)
+    if (casoIlustrativo || !codigoCanonico) return
+    let activo = true
+    api
+      .clienteDe(codigoCanonico, organismo)
+      .then((r) => {
+        if (activo) setClienteMemoria(r.cliente)
+      })
+      .catch(() => {})
+    return () => {
+      activo = false
+    }
+  }, [codigoCanonico, organismo, casoIlustrativo])
+  const cliente = casoIlustrativo ? null : (clienteMemoria ?? seguido?.cliente ?? null)
 
   // Paso activo en la URL (?paso=...)
   const pasoParam = searchParams.get('paso') as PasoId | null
@@ -230,7 +254,9 @@ export function Expediente() {
       const garantias = Array.isArray(checklist.garantias) ? checklist.garantias.length : 0
       const anexos = Array.isArray(checklist.anexos_exigidos) ? checklist.anexos_exigidos.length : 0
       const avisos = Array.isArray(adm.avisos) ? adm.avisos.length : 0
-      const ds75 = res.elegibilidad_ds75
+      // En obras SERVIU/MINVU manda el Registro MINVU (DS 127); en el resto, el MOP (DS 75).
+      const ds75 = res.elegibilidad_ds127 ?? res.elegibilidad_ds75
+      if (res.elegibilidad_ds127?.perfil_renac) guardarDesdeRENAC(res.elegibilidad_ds127.perfil_renac)
 
       actualizarCobertura(codigoCanonico, {
         ...(ds75
@@ -379,6 +405,10 @@ export function Expediente() {
       if (cob?.bases) return { tono: cob.bases.estado, detalle: `${cob.bases.total} hallazgos` }
       return { tono: null, detalle: 'Pendiente' }
     }
+    if (id === 'cliente') {
+      if (!cliente?.con_metricas) return { tono: null, detalle: 'Sin analizar' }
+      return { tono: cliente.preliminar ? 'media' : 'ok', detalle: `${cliente.licitaciones ?? 0} licitaciones` }
+    }
     if (id === 'precio') {
       if (cob?.riesgo) {
         return {
@@ -406,7 +436,7 @@ export function Expediente() {
 
   const hito = proximoHito(fechas)
 
-  if (cargandoViva) {
+  if (cargandoViva && necesitaViva) {
     return (
       <section className="tarjeta vidrio" aria-busy="true">
         <h2 className="tarjeta__t">Cargando expediente {codigoCanonico}…</h2>
@@ -468,13 +498,13 @@ export function Expediente() {
                 type="button"
                 className="btn btn--secondary btn--sm"
                 title="Quitar de tu cartera de seguimiento"
-                onClick={() => dejarDeSeguir(codigoCanonico)}
+                onClick={(e) => { if (e.detail <= 1) dejarDeSeguir(codigoCanonico) }}
               >
                 Siguiendo ✓
               </button>
             </div>
           ) : (
-            <button type="button" className="btn btn--primary btn--sm" onClick={() => asegurarSeguimiento('estudio')}>
+            <button type="button" className="btn btn--primary btn--sm" onClick={(e) => { if (e.detail <= 1) asegurarSeguimiento('estudio') }}>
               + Seguir proyecto
             </button>
           )}
@@ -516,9 +546,9 @@ export function Expediente() {
           </strong>
         </div>
         <div className="exp-stat">
-          <span>Elegibilidad DS 75</span>
+          <span>{paquete?.elegibilidad_ds127 ? 'Elegibilidad DS 127 (MINVU)' : 'Elegibilidad DS 75'}</span>
           <strong>
-            {paquete?.elegibilidad_ds75?.etiqueta ?? seguido?.cobertura.mop?.etiqueta ?? (rut ? 'Pendiente de cruce' : 'Configura tu RUT')}
+            {paquete?.elegibilidad_ds127?.etiqueta ?? paquete?.elegibilidad_ds75?.etiqueta ?? seguido?.cobertura.mop?.etiqueta ?? (rut ? 'Pendiente de cruce' : 'Configura tu RUT')}
           </strong>
         </div>
         <div className="exp-stat">
@@ -529,7 +559,7 @@ export function Expediente() {
         </div>
       </section>
 
-      {/* ROADMAP / FLUJO CONECTADO DE 5 PASOS */}
+      {/* ROADMAP / FLUJO CONECTADO DE 6 PASOS */}
       <nav className="roadmap vidrio" aria-label="Flujo de decisión del expediente">
         <div className="roadmap__cab">
           <div className="roadmap__tit">
@@ -643,6 +673,10 @@ export function Expediente() {
                 onAbrirCopiloto={abrirEnCopiloto}
               />
             )
+          )}
+
+          {paso === 'cliente' && (
+            <PasoCliente codigo={codigoCanonico} organismo={organismo} ficticia={!!casoIlustrativo} onGuardado={setClienteMemoria} />
           )}
 
           {paso === 'precio' && (
@@ -846,7 +880,7 @@ function PasoResumen({
         {/* CRUCE AUTOMÁTICO DS 75 */}
         <section className="tarjeta vidrio">
           <div className="riesgo__cabeza">
-            <h2 className="tarjeta__t">Elegibilidad MOP (DS 75)</h2>
+            <h2 className="tarjeta__t">{paquete?.elegibilidad_ds127 ? 'Elegibilidad: MOP (DS 75) y MINVU (DS 127)' : 'Elegibilidad MOP (DS 75)'}</h2>
             {ds75 && (
               <span className={`veredicto veredicto--${tonoClasificacionDS75(ds75.clasificacion)}`}>
                 {ds75.etiqueta}
@@ -900,7 +934,7 @@ function PasoResumen({
                   disabled={cargandoPaquete}
                   onClick={onCruzarDS75}
                 >
-                  {cargandoPaquete ? 'Consultando ficha y MOP…' : ds75 ? 'Volver a cruzar DS 75' : 'Cruzar elegibilidad DS 75'}
+                  {cargandoPaquete ? 'Consultando ficha y registros…' : ds75 || paquete?.elegibilidad_ds127 ? 'Volver a cruzar' : 'Cruzar elegibilidad'}
                 </button>
                 <button type="button" className="btn btn--secondary btn--sm" onClick={() => onIrAPaso('historia')}>
                   Siguiente: Historia BIP →
@@ -920,6 +954,7 @@ function PasoResumen({
               </div>
             </>
           )}
+          <NotaRegistroMINVU ds127={paquete?.elegibilidad_ds127 ?? null} />
         </section>
 
         {/* NOTAS DEL EQUIPO */}
@@ -947,12 +982,16 @@ function PasoResumen({
               <span>3. Revisar bases y hallazgos</span>
               <span aria-hidden>→</span>
             </button>
+            <button type="button" className="btn-chip btn-chip--analizar" onClick={() => onIrAPaso('cliente')}>
+              <span>4. Analizar al cliente</span>
+              <span aria-hidden>→</span>
+            </button>
             <button type="button" className="btn-chip btn-chip--analizar" onClick={() => onIrAPaso('precio')}>
-              <span>4. Simular precio y margen</span>
+              <span>5. Simular precio y margen</span>
               <span aria-hidden>→</span>
             </button>
             <button type="button" className="btn-chip btn-chip--seleccionar" onClick={() => onIrAPaso('postulacion')}>
-              <span>5. Armar postulación y foro</span>
+              <span>6. Armar postulación y foro</span>
               <span aria-hidden>→</span>
             </button>
           </div>
@@ -1290,6 +1329,53 @@ function CharlasLicitacion({ codigo }: { codigo: string }) {
         </button>
       ))}
       <Link to={`/charlas?codigo=${encodeURIComponent(codigo)}`}>{charlas.length > 3 ? 'Ver todas →' : 'Buscar en las charlas →'}</Link>
+    </div>
+  )
+}
+
+/** Si la empresa declaró registro MINVU (DS 127), lo muestra junto al cruce DS 75 del MOP. */
+function NotaRegistroMINVU({ ds127 }: { ds127: ElegibilidadDS127 | null }) {
+  const { minvu } = useEmpresaMOP()
+  if (!ds127 && (!minvu || minvu.inscripciones.length === 0)) return null
+  const vigente = minvuVigente(minvu)
+  return (
+    <div className="post-ins" style={{ marginTop: 14 }}>
+      <div className="post-ins__top">
+        <div>
+          <h3>{ds127 ? 'Elegibilidad MINVU (DS 127)' : 'Registro MINVU (DS 127)'}</h3>
+          <p className="nota">
+            {ds127
+              ? 'Obra SERVIU/MINVU: se exige el Registro Nacional de Contratistas MINVU, no el DS 75. Cruce contra tu inscripción MINVU (RENAC o declarada).'
+              : 'Si el mandante es SERVIU o MINVU, lo que se exige es este registro, no el DS 75. Confirma en las bases el registro y la categoría pedidos.'}
+          </p>
+        </div>
+        {ds127 ? (
+          <span className={`veredicto veredicto--${tonoClasificacionDS75(ds127.clasificacion)}`}>{ds127.etiqueta}</span>
+        ) : (
+          <span className={`veredicto veredicto--${vigente ? 'ok' : 'alta'}`}>{vigente ? 'Declarado' : 'Certificado vencido'}</span>
+        )}
+      </div>
+      {ds127 && <p className="texto" style={{ marginTop: 8 }}>{ds127.motivo}</p>}
+      {ds127 && !minvu && (
+        <div className="post-lic__acciones" style={{ marginTop: 8 }}>
+          <Link to="/perfil" className="btn btn--secondary btn--sm">
+            Declarar registro MINVU →
+          </Link>
+        </div>
+      )}
+      <div className="post-ds75-tags" style={{ marginTop: 8 }}>
+        {ds127?.monto_uf != null && (
+          <span className="fuente-pill mono">Obra {formatoEntero(Math.round(ds127.monto_uf))} UF</span>
+        )}
+        {(minvu?.inscripciones ?? []).map((ins, i) => {
+          const tope = topesCategoria(ins).monto_max_uf
+          return (
+            <span key={i} className="fuente-pill">
+              {etiquetaInscripcionMINVU(ins)} · tope {tope === null ? 'sin límite' : `${formatoEntero(tope)} UF`}
+            </span>
+          )
+        })}
+      </div>
     </div>
   )
 }

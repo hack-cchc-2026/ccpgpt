@@ -18,9 +18,12 @@ LIMITE_S = 90
 
 
 def _entorno_limpio() -> dict:
-    """Sin claves de API heredadas: así el CLI usa la sesión de la cuenta del usuario."""
+    """Sin claves de API heredadas: así el CLI usa la sesión de la cuenta del usuario.
+    Gemini CLI entra con la cuenta de Google (GOOGLE_GENAI_USE_GCA), nunca con GEMINI_API_KEY."""
     env = {k: v for k, v in os.environ.items()
-           if not k.startswith(("ANTHROPIC_", "CLAUDE_CODE_", "OPENAI_API")) and k not in ("CLAUDECODE",)}
+           if not k.startswith(("ANTHROPIC_", "CLAUDE_CODE_", "OPENAI_API"))
+           and k not in ("CLAUDECODE", "GEMINI_API_KEY", "GOOGLE_API_KEY")}
+    env["GOOGLE_GENAI_USE_GCA"] = "true"
     return env
 
 
@@ -29,7 +32,11 @@ CLIENTES = {
                     "iniciar": "Abre la Terminal, corre claude, escribe /login y entra con la cuenta de la empresa"},
     "codex": {"nombre": "ChatGPT (Codex)", "cuenta": "ChatGPT de empresa", "bin": "codex",
               "iniciar": "Abre la Terminal, corre codex login y entra con la cuenta de la empresa"},
+    "gemini": {"nombre": "Gemini", "cuenta": "Cuenta de Google", "bin": "gemini",
+               "iniciar": "En «Conecta tu IA», aprieta Conectar en Gemini CLI y entra con la cuenta de Google de la empresa"},
 }
+
+RUTA_GEMINI = Path.home() / ".gemini"
 
 
 def _sesion(cid: str) -> bool:
@@ -38,6 +45,8 @@ def _sesion(cid: str) -> bool:
         if cid == "codex":
             r = subprocess.run(["codex", "login", "status"], capture_output=True, text=True, timeout=20, env=env)
             return r.returncode == 0 and "logged in" in (r.stdout + r.stderr).lower()
+        if cid == "gemini":
+            return (RUTA_GEMINI / "oauth_creds.json").is_file()
         if cid == "claude-code":
             r = subprocess.run(["claude", "auth", "status"], capture_output=True, text=True, timeout=20, env=env)
             return bool(json.loads(r.stdout or "{}").get("loggedIn"))
@@ -87,6 +96,17 @@ def preguntar(cid: str, system: str, prompt: str) -> str:
                     ultima = ((r.stderr or r.stdout).strip().splitlines() or ["Codex no respondió"])[-1]
                     raise ErrorCliente(ultima)
                 return salida.read_text(encoding="utf-8")
+            if cid == "gemini":
+                # sin aprobación automática: en modo no interactivo Gemini no usa herramientas, solo responde
+                r = subprocess.run(
+                    ["gemini", "--skip-trust", "-o", "json", "-p", f"{system}\n\n---\n\n{prompt}"],
+                    cwd=tmp, capture_output=True, text=True, timeout=LIMITE_S, env=env, stdin=subprocess.DEVNULL,
+                )
+                datos = json.loads(r.stdout or "{}")
+                if datos.get("error") or r.returncode != 0:
+                    err = datos.get("error") or {}
+                    raise ErrorCliente(err.get("message") if isinstance(err, dict) else str(err) or "Gemini no respondió")
+                return datos.get("response") or ""
             r = subprocess.run(
                 ["claude", "-p", prompt, "--system-prompt", system, "--output-format", "json",
                  "--tools", "", "--strict-mcp-config", "--no-session-persistence"],
