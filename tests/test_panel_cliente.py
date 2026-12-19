@@ -138,3 +138,29 @@ def test_analizar_se_detiene_al_pasarse_del_limite(tmp_path, monkeypatch):
     s = _sesion_con_universo(tmp_path, 60, monkeypatch)
     av = _analizar(s, limite_s=-1)
     assert av[-1]["estado"] == "error" and "continuarlo" in av[-1]["mensaje"]
+
+
+def test_un_grafico_por_dato_del_documento_y_cuadran():
+    d = _datos()
+    g = {x["id"]: x for x in pc.panel(d, LICS)["graficos"]}
+    assert {"atraso", "atraso_anio", "prorroga", "oferentes", "adjudicado_anio", "tamano", "criterios", "precio", "garantias"} <= set(g)
+    assert "relicitadas" not in g and "resolver" not in g                     # sin datos no se ofrecen
+    suma = lambda k, campo="n": sum(f[campo] for f in g[k]["filas"])  # noqa: E731
+    assert suma("atraso_anio") == suma("atraso") == d["metricas"]["plazos"]["resueltas_despues_de_lo_programado"]["n"]
+    assert suma("atraso_anio", "tarde") == d["metricas"]["plazos"]["resueltas_despues_de_lo_programado"]["casos"]
+    assert suma("adjudicado_anio") == d["metricas"]["montos"]["total_adjudicado_clp"]
+    assert suma("precio") == d["metricas"]["condiciones"]["peso_precio_pct"]["n"] == 5
+    assert [f["etiqueta"] for f in g["precio"]["filas"] if f["destacado"]] == ["51 a 70 %"]
+    for x in g.values():
+        assert x["titulo"] and x["boton"] and x["nota"]
+
+
+def test_la_ampliacion_se_ofrece_aunque_falten_los_cronogramas():
+    g = {x["id"]: x for x in pc.panel(_datos() | {"metricas": {}}, [])["graficos"]}
+    assert list(g) == ["prorroga"] and not g["prorroga"]["filas"] and "Actualizar" in g["prorroga"]["vacio"]
+
+
+def test_capacidad_economica_no_es_precio():
+    from agente.reglas.metricas_cliente import es_precio
+    assert es_precio("oferta economica") and es_precio("precio")
+    assert not es_precio("capacidad economica") and not es_precio("situacion financiera")

@@ -322,7 +322,21 @@ export interface PreparacionRevision {
 /** Análisis del organismo comprador (frontend/servidor/cliente_panel.py). null = sin dato. */
 interface Proporcion { n?: number; casos?: number; pct?: number | null }
 interface Tramo { etiqueta: string; n: number }
+/** Un gráfico del carrusel (agente/reglas/panel_cliente.py): «destacado» es lo que conviene mirar. */
+export interface GraficoCliente {
+  id: string
+  forma: 'barras' | 'apiladas' | 'llamados'
+  titulo: string
+  boton: string
+  nota: string
+  vacio?: string
+  filas: {
+    etiqueta: string; n: number; texto?: string; destacado?: boolean; tarde?: number
+    llamados?: { codigo: string; anio: string; estado: string; desenlace: 'adjudicada' | 'desierta' | 'revocada' | 'sin_resolver' }[]
+  }[]
+}
 export interface PanelCliente {
+  graficos: GraficoCliente[]
   desenlaces: { adjudicada: number; desierta: number; revocada: number; sin_resolver: number }
   por_anio: { anio: string; total: number; adjudicada: number; desierta: number; revocada: number; sin_resolver: number; adjudicado_clp: number; n_atraso: number; tarde: number; atraso_mediano_dias: number | null }[]
   atraso: Proporcion & { mediana?: number | null; es_minimo: boolean; tramos: Tramo[] }

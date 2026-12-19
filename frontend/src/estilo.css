@@ -2641,11 +2641,35 @@ button.ranking__fila:hover, button.ranking__fila.activo { background: color-mix(
 .cli-cifras { margin: 20px 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(138px, 1fr)); gap: 18px; }
 .cli-cifras dt { font-size: 12.5px; color: var(--muted); }
 .cli-cifras dd { margin: 4px 0 2px; font: 500 24px/1.15 var(--font-display); letter-spacing: -.02em; }
-.cli-cifras small { font-size: 12px; color: var(--muted); }
-.cli-rejilla { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.cli-ancho { grid-column: 1 / -1; }
-.cli-relicita { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; font-size: 13.5px; line-height: 1.4; }
-.cli-relicita small { display: block; margin-top: 2px; font-size: 12px; }
+.cli-cifras small { display: block; font-size: 12px; line-height: 1.45; color: var(--muted); }
+@media (min-width: 1100px) { .cli-cifras { grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(0, 2.4fr); } }
+@media (max-width: 1099px) { .cli-cifras__pago { grid-column: 1 / -1; } }
+.cli-cifras__pago dd span { margin-left: 8px; font: 400 13px/1.3 var(--font-text); letter-spacing: 0; color: var(--muted); }
+.cli-cifras__pago p { margin: 4px 0; font-size: 13px; line-height: 1.45; }
+/* carrusel de gráficos: la cinta se desplaza, el panel no cambia de alto al elegir otro */
+.cli-graf__nav { display: flex; align-items: center; gap: 8px; margin-bottom: 20px; }
+.cli-graf__cinta { position: relative; flex: 1; min-width: 0; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none;
+  mask-image: linear-gradient(90deg, transparent, #000 20px, #000 calc(100% - 20px), transparent); padding: 3px 20px; }
+.cli-graf__cinta::-webkit-scrollbar { display: none; }
+.cli-graf__cinta button { flex: none; height: 32px; padding: 0 13px; border: 0; border-radius: 999px; background: none; color: var(--muted);
+  font-size: 13px; cursor: pointer; transition: background-color 150ms var(--ease-ui), color 150ms var(--ease-ui); }
+.cli-graf__cinta button:hover { color: var(--ink); }
+.cli-graf__cinta button[aria-selected="true"] { background: color-mix(in oklab, var(--modo) 14%, transparent); color: var(--modo); }
+.cli-graf__cinta button:focus-visible, .cli-graf__flecha:focus-visible { outline: 2px solid var(--modo); outline-offset: -2px; }
+.cli-graf__flecha { flex: none; width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--line); background: none; cursor: pointer;
+  transition: background-color 150ms var(--ease-ui), transform 120ms var(--ease-ui); }
+.cli-graf__flecha:hover { background: color-mix(in oklab, var(--ink) 10%, transparent); }
+.cli-graf__flecha:active { transform: scale(.95); }
+.cli-graf__panel { min-height: 314px; }
+.cli-graf .ranking--ancha .ranking__fila { grid-template-columns: minmax(0, min(270px, 45%)) minmax(24px, 1fr) 84px; }
+.cli-graf .tarjeta__t .tenue { margin-left: auto; }
+.llamados { list-style: none; margin: 18px 0 0; padding: 0; display: flex; flex-direction: column; gap: 16px; font-size: 13.5px; }
+.llamados li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: center; }
+.llamados__t { line-height: 1.4; }
+.llamados__serie { display: flex; flex-wrap: wrap; gap: 6px; }
+.llamados__p { width: 52px; font: 400 11.5px/1 var(--font-mono); color: var(--muted); }
+.llamados__p i { display: block; height: 8px; border-radius: 3px; margin-bottom: 6px; }
+@media (max-width: 760px) { .llamados li { grid-template-columns: minmax(0, 1fr); gap: 8px; } }
 .cli-avance { width: 100%; display: flex; flex-direction: column; gap: 8px; margin-top: 14px; font-size: 13.5px; }
 .cli-avance__pista { height: 6px; border-radius: 6px; background: color-mix(in oklab, var(--ink) 9%, transparent); }
 .cli-avance__pista span { display: block; height: 100%; border-radius: inherit; background: var(--modo); transition: width 400ms var(--ease-ui); }
@@ -2675,5 +2699,4 @@ button.ranking__fila:hover, button.ranking__fila.activo { background: color-mix(
 .apiladas__s--gris { background: #707279; }
 .apiladas__s--contorno { box-shadow: inset 0 0 0 1px #707279; }
 .apiladas__t { position: absolute; bottom: -20px; font: 400 12px/1 var(--font-mono); color: var(--muted); }
-@media (max-width: 900px) { .cli-rejilla { grid-template-columns: minmax(0, 1fr); } }
 @media (prefers-reduced-motion: reduce) { .apiladas__barra { animation: none; } }

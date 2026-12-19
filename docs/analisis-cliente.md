@@ -374,8 +374,9 @@ Está entre «Bases y hallazgos» y «Precio y riesgo». Usa lo guardado; no vue
 
 - **Sin análisis:** invita a hacerlo. El botón corre `cliente_analizar` en Python, sin IA
   (`frontend/servidor/cliente_panel.py`), y muestra el avance. Si hay varios organismos con ese nombre, pregunta cuál es.
-- **Con análisis:** grafica adjudicadas y desiertas por año, retraso en resolver, ampliaciones del plazo de postulación,
-  reclamos por pago, oferentes, criterios y obras relicitadas (`agente/reglas/panel_cliente.py`).
+- **Con análisis:** muestra las cifras principales (con los reclamos por pago), adjudicadas y desiertas por año, y una
+  tarjeta con un carrusel para elegir el resto de los gráficos: uno por cada dato del documento. La lista la arma
+  `_graficos` en `agente/reglas/panel_cliente.py`; para sumar uno basta agregarlo ahí.
 - **Documento:** el resumen completo en Markdown se abre ahí mismo y se descarga, igual que la planilla con todas las
   licitaciones. Se arma al pedirlo, desde la extracción guardada, así que siempre está al día.
 - **Chat:** la IA recibe ese mismo documento en el primer mensaje (y otra vez si cambia el análisis) y usa `cliente_datos`

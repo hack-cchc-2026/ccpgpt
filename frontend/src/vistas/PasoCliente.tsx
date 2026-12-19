@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { api, type AvanceCliente, type PanelCliente } from '../api.ts'
 import { fechaCorta, nombrePropio } from '../formato.ts'
-import { BarrasApiladas, Ranking } from '../ui/graficos.tsx'
+import { BarrasApiladas } from '../ui/graficos.tsx'
 import type { ClienteAnalizado } from '../ui/seguimiento.ts'
 import { ChatCliente } from './ChatCliente.tsx'
+import { GraficosCliente } from './GraficosCliente.tsx'
 import { MarkdownChat } from './MarkdownChat.tsx'
 
 const n0 = new Intl.NumberFormat('es-CL', { maximumFractionDigits: 0 })
@@ -138,72 +139,19 @@ export function PasoCliente({ codigo, organismo, ficticia, onGuardado }: {
         {p.sintesis && <p className="nota">{p.sintesis}</p>}
       </section>
 
-      <div className="cli-rejilla">
-        <section className="tarjeta vidrio cli-ancho">
-          <h2 className="tarjeta__t">Adjudicadas y desiertas, por año de publicación</h2>
-          <BarrasApiladas
-            series={SERIES}
-            filas={p.por_anio.map((a) => ({
-              etiqueta: a.anio,
-              valores: { adjudicada: a.adjudicada, desierta: a.desierta, otras: a.revocada + a.sin_resolver },
-              nota: a.adjudicado_clp ? `${millones(a.adjudicado_clp)} adjudicados` : undefined,
-            }))}
-          />
-        </section>
+      <section className="tarjeta vidrio">
+        <h2 className="tarjeta__t">Adjudicadas y desiertas, por año de publicación</h2>
+        <BarrasApiladas
+          series={SERIES}
+          filas={p.por_anio.map((a) => ({
+            etiqueta: a.anio,
+            valores: { adjudicada: a.adjudicada, desierta: a.desierta, otras: a.revocada + a.sin_resolver },
+            nota: a.adjudicado_clp ? `${millones(a.adjudicado_clp)} adjudicados` : undefined,
+          }))}
+        />
+      </section>
 
-        <Distribucion titulo="Retraso en resolver" destacar={(i) => i >= 2} tramos={p.atraso.tramos}
-          nota={`Días entre la adjudicación programada y la real, en ${n0.format(p.atraso.n ?? 0)} licitaciones.${p.atraso.es_minimo ? ' Es un mínimo: parte de los datos solo trae la última fecha reprogramada.' : ''}`} />
-        <Distribucion titulo="Ampliación del plazo de postulación" destacar={(i) => i >= 1} tramos={p.prorroga.n ? p.prorroga.tramos : []}
-          vacio="Todavía no hay cronogramas revisados en detalle. Presiona «Actualizar» para bajarlos."
-          nota={`Días que se corrió el cierre de ofertas, en ${n0.format(p.prorroga.n ?? 0)} licitaciones revisadas una por una.`} />
-
-        <section className="tarjeta vidrio">
-          <h2 className="tarjeta__t">Reclamos por retraso en pagos</h2>
-          {p.pago?.reclamos_pago_12m == null ? <p className="tenue">Mercado Público no informó este dato.</p> : (
-            <>
-              <div className="cifra-grande">
-                <span className="cifra-grande__n">{n0.format(p.pago.reclamos_pago_12m)}</span>
-                <span className="tenue">reclamos en los últimos 12 meses</span>
-              </div>
-              {p.pago.compras_12m ? (
-                <p className="texto">{num(p.pago.reclamos_por_100_compras)} por cada 100 compras ({n0.format(p.pago.compras_12m)} en el período).</p>
-              ) : null}
-              <p className="nota">Cuenta todas las compras del organismo, no solo obras. Mercado Público no publica cuántos días se atrasó cada pago.</p>
-            </>
-          )}
-        </section>
-        <Distribucion titulo="Cuántas empresas ofertan" unidad="oferentes" destacar={(i) => i <= 1} tramos={p.oferentes.tramos}
-          nota={`Oferentes por licitación, en ${n0.format(p.oferentes.n)} ya cerradas.`} />
-
-        <section className="tarjeta vidrio">
-          <h2 className="tarjeta__t">Qué criterios usa para evaluar</h2>
-          <div className="ranking--ancha">
-            <Ranking items={p.criterios.frecuentes.slice(0, 6).map((c) => ({
-              destacado: /precio|econ[oó]mic/i.test(c.etiqueta) && !/capacidad/i.test(c.etiqueta),
-              etiqueta: c.etiqueta.charAt(0).toUpperCase() + c.etiqueta.slice(1), valor: c.n, texto: n0.format(c.n) }))} />
-          </div>
-          <p className="nota">
-            Licitaciones que usan cada criterio, de {n0.format(p.criterios.n ?? 0)}.
-            {p.criterios.precio_pct?.n ? ` El precio pesa ${n0.format(p.criterios.precio_pct.mediana ?? 0)} % (mediana).` : ''}
-          </p>
-        </section>
-        <section className="tarjeta vidrio">
-          <h2 className="tarjeta__t">Obras que ha vuelto a licitar</h2>
-          {(p.relicitaciones.mas_repetidos ?? []).length === 0 ? <p className="tenue">No encontramos obras relicitadas.</p> : (
-            <ul className="cli-relicita">
-              {p.relicitaciones.mas_repetidos!.slice(0, 4).map((g) => (
-                <li key={g.secuencia[0].codigo}>
-                  <span>{g.nombre}</span>
-                  <small className="tenue">
-                    {g.veces} llamados · {g.secuencia.map((s) => `${(s.fecha ?? '').slice(0, 4)} ${(s.estado ?? 'sin estado').split(' ')[0].toLowerCase()}`).join(' → ')}
-                  </small>
-                </li>
-              ))}
-            </ul>
-          )}
-          <p className="nota">{n0.format(p.relicitaciones.objetos_relicitados ?? 0)} obras en total. Un nombre genérico puede juntar obras distintas.</p>
-        </section>
-      </div>
+      <GraficosCliente graficos={p.graficos} />
 
       <section className="tarjeta vidrio">
         <TablaAnios p={p} />
@@ -262,34 +210,24 @@ function Cifras({ p }: { p: PanelCliente }) {
     { t: 'Desiertas', v: pct(terminadas ? (100 * p.desenlaces.desierta) / terminadas : null), d: `${n0.format(p.desenlaces.desierta)} de ${n0.format(terminadas)} terminadas` },
     { t: 'Resueltas tarde', v: pct(p.atraso.pct), d: p.atraso.n ? `${n0.format(p.atraso.casos ?? 0)} de ${n0.format(p.atraso.n)}` : 'Sin fechas' },
     { t: 'Amplió la postulación', v: pct(p.prorroga.pct), d: p.prorroga.n ? `${n0.format(p.prorroga.casos ?? 0)} de ${n0.format(p.prorroga.n)} revisadas` : 'Sin revisar aún' },
-    { t: 'Reclamos por pago', v: num(p.pago?.reclamos_pago_12m), d: 'En 12 meses, todo el organismo' },
     { t: 'Oferentes', v: num(p.oferentes.mediana), d: 'Mediana por licitación' },
   ]
   return (
     <dl className="cli-cifras" aria-label={`Resumen de ${total} licitaciones`}>
       {items.map((i) => <div key={i.t}><dt>{i.t}</dt><dd>{i.v}</dd><small>{i.d}</small></div>)}
+      <div className="cli-cifras__pago">
+        <dt>Reclamos por retraso en pagos</dt>
+        {p.pago?.reclamos_pago_12m == null ? (
+          <><dd>Sin dato</dd><small>Mercado Público no lo informó para este organismo.</small></>
+        ) : (
+          <>
+            <dd>{n0.format(p.pago.reclamos_pago_12m)}<span>reclamos en los últimos 12 meses</span></dd>
+            {p.pago.compras_12m ? <p>{num(p.pago.reclamos_por_100_compras)} por cada 100 compras ({n0.format(p.pago.compras_12m)} en el período).</p> : null}
+            <small>Cuenta todas las compras del organismo, no solo obras. Mercado Público no publica cuántos días se atrasó cada pago.</small>
+          </>
+        )}
+      </div>
     </dl>
-  )
-}
-
-function Distribucion({ titulo, tramos, nota, unidad, vacio, destacar }: {
-  /** Tramos que piden atención: van en el tono del modo. */
-  destacar: (i: number) => boolean
-  titulo: string; tramos: { etiqueta: string; n: number }[]; nota: string; unidad?: string; vacio?: string
-}) {
-  const hay = tramos.some((t) => t.n > 0)
-  return (
-    <section className="tarjeta vidrio">
-      <h2 className="tarjeta__t">{titulo}</h2>
-      {hay ? (
-        <div className="ranking--ancha">
-          <Ranking items={tramos.map((t, i) => ({
-            destacado: destacar(i),
-            etiqueta: unidad ? `${t.etiqueta} ${t.etiqueta === '1' ? 'oferente' : unidad}` : t.etiqueta, valor: t.n, texto: n0.format(t.n) }))} />
-        </div>
-      ) : <p className="tenue">{vacio ?? 'No hay datos suficientes.'}</p>}
-      {hay && <p className="nota">{nota}</p>}
-    </section>
   )
 }
 

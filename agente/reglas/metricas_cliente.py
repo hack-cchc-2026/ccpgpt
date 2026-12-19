@@ -254,6 +254,12 @@ def pago(regs: list[dict], universo: list[dict]) -> dict:
             "nota": "Lo informa Mercado Público para todo el organismo (todas sus compras, no solo obras)."}
 
 
+def es_precio(criterio: str) -> bool:
+    """¿El criterio (sin tildes) puntúa la oferta económica? «Capacidad económica» mide a la empresa, no el precio."""
+    return ("precio" in criterio or "economic" in criterio) and not any(
+        x in criterio for x in ("capacidad", "situacion", "solvencia", "financier", "patrimoni"))
+
+
 def condiciones(regs: list[dict]) -> dict:
     precio, criterios, garantias = [], {}, {}
     for r in regs:
@@ -262,7 +268,7 @@ def condiciones(regs: list[dict]) -> dict:
             if not k:
                 continue
             criterios[k] = criterios.get(k, 0) + 1
-            if "precio" in k or "economic" in k:
+            if es_precio(k):
                 if c.get("ponderacion_pct") is not None:
                     precio.append((c["ponderacion_pct"], r["codigo"]))
         for g in r.get("garantias") or []:
