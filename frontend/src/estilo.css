@@ -1111,7 +1111,7 @@ button.ranking__fila:hover, button.ranking__fila.activo { background: color-mix(
 .chat-cab__tit { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .chat-cab__tit h1 { font-size: 16px; font-weight: 500; letter-spacing: -.015em; line-height: 1.2; margin: 0; }
 .chat-cab__tit .nota { margin: 0; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.chat-cab__der { display: flex; align-items: center; gap: 8px; flex: none; }
+.chat-cab__der { display: flex; align-items: center; gap: 8px; flex: none; margin-left: auto; }
 
 .chat-toggle-panel { display: inline-flex; align-items: center; gap: 7px; }
 .chat-toggle-panel.activo {

@@ -439,13 +439,6 @@ export function Consulta() {
       {/* COLUMNA IZQUIERDA: CHATBOT AGÉNTICO MULTI-TURNO */}
       <section className="chat-pane vidrio" aria-label="Chat con el copiloto de licitaciones">
         <header className="chat-cab">
-          <div className="chat-cab__izq">
-            <span className={`punto${ocupado ? ' punto--trabajando' : ''}`} />
-            <div className="chat-cab__tit">
-              <h1>Copiloto</h1>
-              <span className="nota">{ia.nombre} · MCP en vivo</span>
-            </div>
-          </div>
           <div className="chat-cab__der">
             {mensajes.length > 0 && (
               <button type="button" className="btn btn--secondary btn--sm" onClick={nuevaConversacion}>

@@ -155,7 +155,7 @@ function Shell() {
               <Link to="/consulta" className="agente-estado" data-tour="agente"
                 title={iaConectada.length ? `Con sesión: ${iaConectada.map((c) => `${c.nombre} (${c.cuenta})`).join(', ')}` : 'Inicia sesión con la cuenta de tu empresa en Codex o Claude Code'}>
                 <span className={iaConectada.length ? 'punto' : 'punto punto--apagado'} />
-                {ias == null ? 'Revisando tu IA…' : iaConectada.length ? `IA de la empresa · ${iaConectada[0].nombre}` : 'IA de la empresa sin sesión'}
+                {ias == null ? 'Revisando tu IA…' : iaConectada.length ? `Proveedor de IA conectado · ${iaConectada[0].nombre}` : 'Proveedor de IA sin sesión'}
               </Link>
             )}
           </header>
