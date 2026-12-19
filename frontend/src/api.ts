@@ -88,6 +88,21 @@ export interface Fin {
   error: string | null
 }
 
+export interface ClienteIA {
+  id: string
+  nombre: string
+  cuenta: string
+  ruta_config: string
+  detectado: boolean
+  conectado: boolean
+  requiere_reinicio: boolean
+}
+
+export interface RespuestaConector {
+  resultados: { id: string; nombre: string; accion: string; ruta_config: string; respaldo: string | null; requiere_reinicio: boolean }[]
+  clientes: ClienteIA[]
+}
+
 async function pedir<T>(url: string, init?: RequestInit): Promise<T> {
   const r = await fetch(url, init)
   const datos = await r.json()
@@ -106,6 +121,19 @@ export const api = {
       body: JSON.stringify({ caso, modulo, cliente }),
     }),
   detener: (id: string) => pedir(`/api/corridas/${id}/detener`, { method: 'POST' }),
+  clientesIA: () => pedir<ClienteIA[]>('/api/conector/clientes'),
+  conectarIA: (cliente: string) =>
+    pedir<RespuestaConector>('/api/conector/instalar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cliente }),
+    }),
+  desconectarIA: (cliente: string) =>
+    pedir<RespuestaConector>('/api/conector/desinstalar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cliente }),
+    }),
 }
 
 export function usePeticion<T>(f: () => Promise<T>) {

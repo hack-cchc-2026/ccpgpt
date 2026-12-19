@@ -68,6 +68,19 @@ Cada resultado dice en `coincidencias` en qué campo calzó cada término; si ni
 
 ## Conectarlo
 
+### Automático (en 1 clic o 1 comando)
+
+- **Desde el panel web:** abre **Mi empresa** (o el enlace en la pantalla de inicio) → **Tu cuenta de IA (MCP local, sin API key)** → pulsa **Conectar** en tu app de IA.
+- **Desde terminal:**
+
+```bash
+.venv/bin/python -m conector detectar           # ve qué apps de IA hay en tu equipo
+.venv/bin/python -m conector instalar todos     # conecta ccpgpt (guarda respaldo .bak)
+.venv/bin/python -m conector desinstalar todos  # revierte sin tocar otros servidores
+```
+
+### Manual
+
 Cambia `RUTA` por la carpeta del repositorio. Todas usan el mismo comando:
 
 ```
