@@ -12,11 +12,11 @@ const pct = (v: number | null | undefined) => (v == null ? 'Sin dato' : `${n1.fo
 const num = (v: number | null | undefined) => (v == null ? 'Sin dato' : n1.format(v))
 const millones = (v: number) => `$${n0.format(v / 1e6)} MM`
 
-/** Validados entre sí y contra la superficie oscura (azul y naranjo; el gris es contexto). */
+/** Lo que conviene mirar va en el tono del modo; el resto es contexto (regla de ui/graficos.tsx). */
 const SERIES = [
-  { clave: 'adjudicada', nombre: 'Adjudicadas', color: '#3987e5' },
-  { clave: 'desierta', nombre: 'Desiertas', color: '#d95926' },
-  { clave: 'otras', nombre: 'Revocadas o sin resolver', color: '#707279' },
+  { clave: 'desierta', nombre: 'Desiertas', tono: 'modo' as const },
+  { clave: 'adjudicada', nombre: 'Adjudicadas', tono: 'gris' as const },
+  { clave: 'otras', nombre: 'Revocadas o sin resolver', tono: 'contorno' as const },
 ]
 
 /** Paso 4 del expediente: cómo se comporta el organismo comprador, con lo que guardó el análisis en Python. */
@@ -151,9 +151,9 @@ export function PasoCliente({ codigo, organismo, ficticia, onGuardado }: {
           />
         </section>
 
-        <Distribucion titulo="Retraso en resolver" tramos={p.atraso.tramos}
+        <Distribucion titulo="Retraso en resolver" destacar={(i) => i >= 2} tramos={p.atraso.tramos}
           nota={`Días entre la adjudicación programada y la real, en ${n0.format(p.atraso.n ?? 0)} licitaciones.${p.atraso.es_minimo ? ' Es un mínimo: parte de los datos solo trae la última fecha reprogramada.' : ''}`} />
-        <Distribucion titulo="Ampliación del plazo de postulación" tramos={p.prorroga.n ? p.prorroga.tramos : []}
+        <Distribucion titulo="Ampliación del plazo de postulación" destacar={(i) => i >= 1} tramos={p.prorroga.n ? p.prorroga.tramos : []}
           vacio="Todavía no hay cronogramas revisados en detalle. Presiona «Actualizar» para bajarlos."
           nota={`Días que se corrió el cierre de ofertas, en ${n0.format(p.prorroga.n ?? 0)} licitaciones revisadas una por una.`} />
 
@@ -172,13 +172,14 @@ export function PasoCliente({ codigo, organismo, ficticia, onGuardado }: {
             </>
           )}
         </section>
-        <Distribucion titulo="Cuántas empresas ofertan" unidad="oferentes" tramos={p.oferentes.tramos}
+        <Distribucion titulo="Cuántas empresas ofertan" unidad="oferentes" destacar={(i) => i <= 1} tramos={p.oferentes.tramos}
           nota={`Oferentes por licitación, en ${n0.format(p.oferentes.n)} ya cerradas.`} />
 
         <section className="tarjeta vidrio">
           <h2 className="tarjeta__t">Qué criterios usa para evaluar</h2>
           <div className="ranking--ancha">
             <Ranking items={p.criterios.frecuentes.slice(0, 6).map((c) => ({
+              destacado: /precio|econ[oó]mic/i.test(c.etiqueta) && !/capacidad/i.test(c.etiqueta),
               etiqueta: c.etiqueta.charAt(0).toUpperCase() + c.etiqueta.slice(1), valor: c.n, texto: n0.format(c.n) }))} />
           </div>
           <p className="nota">
@@ -271,7 +272,9 @@ function Cifras({ p }: { p: PanelCliente }) {
   )
 }
 
-function Distribucion({ titulo, tramos, nota, unidad, vacio }: {
+function Distribucion({ titulo, tramos, nota, unidad, vacio, destacar }: {
+  /** Tramos que piden atención: van en el tono del modo. */
+  destacar: (i: number) => boolean
   titulo: string; tramos: { etiqueta: string; n: number }[]; nota: string; unidad?: string; vacio?: string
 }) {
   const hay = tramos.some((t) => t.n > 0)
@@ -280,7 +283,8 @@ function Distribucion({ titulo, tramos, nota, unidad, vacio }: {
       <h2 className="tarjeta__t">{titulo}</h2>
       {hay ? (
         <div className="ranking--ancha">
-          <Ranking items={tramos.map((t) => ({
+          <Ranking items={tramos.map((t, i) => ({
+            destacado: destacar(i),
             etiqueta: unidad ? `${t.etiqueta} ${t.etiqueta === '1' ? 'oferente' : unidad}` : t.etiqueta, valor: t.n, texto: n0.format(t.n) }))} />
         </div>
       ) : <p className="tenue">{vacio ?? 'No hay datos suficientes.'}</p>}
