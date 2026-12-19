@@ -11,7 +11,7 @@ comprador** (mandante): una municipalidad, un SERVIU, el MOP, un gobierno region
 | 1. Pedido | La persona escribe; puede no alcanzar para saber qué organismo es. | — |
 | 2. Identificar | Router con intención `cliente` y bucle de aclaración (máx. 2); `cliente_analizar` resuelve el organismo en Mercado Público y su nombre en el BIP. | **Implementada** |
 | 3. Universo | Licitaciones de obras del organismo en los últimos 5 años (Mercado Público por ventanas de fechas + proyectos BIP del organismo), unidas sin duplicados. | **Implementada** |
-| 4. Historial | Foto de cada licitación (ficha + OCDS), todas, con caché en `fotos/`; historia BIP del proyecto vinculado. | Pendiente |
+| 4. Historial | Foto de cada licitación (ficha + OCDS), todas, con caché en `fotos/`; historia BIP del proyecto vinculado. | **Implementada** (sin historia BIP) |
 | 5. Métricas | Python: plazos (adjudicación programada vs real, días cierre→adjudicación, relicitaciones), resultado, montos, competencia, pago. Cada cifra con su n y sus códigos. | Pendiente |
 | 6. Patrones | El LLM describe patrones solo con esas cifras, citando código y n. | Pendiente |
 
@@ -89,3 +89,37 @@ Medido el 19-12-2026 (en vivo, sin BIP porque el CKAN no responde desde la nube)
 | MOP DCyF (11 ids) | 6.135 (~614 páginas) | ~20 |
 
 Castro: 125 adjudicadas, 80 sin ofertas recibidas, 17 canceladas por el organismo.
+
+## Etapa 4: historial de cada licitación
+
+Con el universo completo, `cliente_analizar` pone a bajar el historial **en segundo plano**
+(`extractor/historial.py`, clase `Descargador`) y espera hasta 15 s antes de responder con el
+avance. El hilo sigue mientras el servidor MCP esté abierto; si se cierra, la próxima llamada
+retoma desde la caché.
+
+- **Fuente**: la misma foto del resto del arnés (`foto.extraer`: ficha pública + OCDS tender +
+  OCDS award). Con ella se arma un registro compacto, `historial.json`, en
+  `estado/historial_cliente/<código>/` (o en `CCPGPT_HISTORIAL`).
+- **Programado vs real** (verificado con licitaciones de Castro): OCDS tender es la versión de
+  la publicación, así que su `awardPeriod.endDate` es la adjudicación **programada** y su
+  `tenderPeriod.endDate` el cierre programado. La ficha muestra el cronograma vigente: ya resuelta
+  la licitación, su «Fecha de Adjudicación» es la **real** (igual al award) o la de la resolución
+  si quedó desierta o revocada. La foto mezcla ambas con la ficha encima, por eso lo programado
+  se lee del OCDS crudo. Sin ficha no se pone fecha real.
+  Ej. 966131-81-LE22: programada el 14-10-2022, real el 15-11-2022 (32 días de atraso).
+- **Registro**: estado, si es final, fechas programadas y reales, días (publicación→cierre,
+  prórroga del cierre, cierre→resolución, atraso de la resolución), adjudicaciones, monto
+  adjudicado, n.º de oferentes, reclamos por pago (12 meses), criterios y garantías.
+- **Caché**: una licitación en estado final (adjudicada, desierta, revocada…) no se vuelve a
+  bajar; una abierta se revisa a los 7 días; un código inexistente se reintenta al otro día. La
+  ficha cruda (~280 KB) se borra tras leerla; con el MOP serían GB.
+- **Orden**: intercala años, de lo más reciente a lo más antiguo, para que un historial a medias
+  tenga una parte de cada año.
+- **Ritmo**: `red.py` reserva el turno con candado (1 consulta por segundo y dominio, compartida
+  entre el hilo y las llamadas de herramienta). Medido: ~4,4 s por licitación, así que Castro
+  tarda ~17 min y el MOP horas. Tras 5 fallas de red seguidas el hilo se detiene y lo informa.
+- **A la IA**: avance (listas, con error, pendientes y minutos restantes) y `datos_disponibles`:
+  cuántas traen la adjudicación programada, la resolución real, ambas, el monto y los oferentes.
+  Con Castro en vivo, 23 de 28 tenían ambas fechas.
+- **Pendiente**: la historia BIP del proyecto vinculado a cada licitación (el CKAN no responde
+  desde la nube).

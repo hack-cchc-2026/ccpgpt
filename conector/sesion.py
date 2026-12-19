@@ -152,6 +152,7 @@ _CLAVES_IDENTIFICADOR = {"codigo_bip", "bip", "codigos_bip", "codigos", "codigos
 
 
 MAX_CODIGOS_BIP_MOSTRADOS = 20
+ESPERA_HISTORIAL_S = 15         # cuánto espera una llamada al hilo del historial antes de responder
 PRESUPUESTO_MINIMO_S = 10        # aunque el BIP se haya comido el presupuesto, algo avanza MP
 MAX_CODIGOS_BIP_UNIVERSO = 60   # códigos BIP del cliente que se buscan en MP (~3 s cada uno)
 
@@ -232,7 +233,7 @@ def _aviso_rezago(fecha_base: str, rezago_meses: int) -> str:
 
 class Sesion:
     def __init__(self, db_ruta: Path | str | None = None, ocr=None, get=None, post=None,
-                 dir_descargas: Path | None = None):
+                 dir_descargas: Path | None = None, dir_historial: Path | None = None):
         ruta = db_ruta or os.environ.get("CCPGPT_DB") or RAIZ / "estado" / "conector.sqlite"
         if str(ruta) != ":memory:":
             Path(ruta).parent.mkdir(parents=True, exist_ok=True)
@@ -248,6 +249,11 @@ class Sesion:
         self.dir_descargas = Path(dir_descargas) if dir_descargas else _dir_descargas_por_defecto()
         self.db.execute("CREATE TABLE IF NOT EXISTS conector (clave TEXT PRIMARY KEY, valor TEXT)")
         self.db.execute("CREATE TABLE IF NOT EXISTS cliente_universo (clave TEXT PRIMARY KEY, valor TEXT)")
+        # Caché del historial del análisis de cliente: una carpeta por licitación, fuera de las
+        # descargas del usuario (son cientos o miles).
+        self.dir_historial = Path(dir_historial or os.environ.get("CCPGPT_HISTORIAL")
+                                  or RAIZ / "estado" / "historial_cliente")
+        self._descargador = None
         self.db.commit()
 
     # --- Licitaciones disponibles -----------------------------------------------------
@@ -446,11 +452,26 @@ class Sesion:
             salida["universo"], salida["bip"] = self._universo_cliente(r["identidad"])
             av = salida["universo"]["avance"]
             if av["completo"]:
-                salida["siguiente_paso"] = (
-                    "Confirma al usuario el organismo (nombre y región) y resume su universo de licitaciones de "
-                    "obras en 5 años con los conteos entregados (por año, estado y origen). El historial de cada "
-                    "licitación, las métricas y los patrones aún no están conectados: dilo y no inventes cifras "
-                    "ni patrones del cliente.")
+                salida["etapa"] = "historial"
+                salida["historial"] = self._historial_cliente(r["identidad"]["ids"])
+                h = salida["historial"]["avance"]
+                if h["completo"]:
+                    salida["siguiente_paso"] = (
+                        "Confirma al usuario el organismo (nombre y región), resume su universo de licitaciones "
+                        "de obras en 5 años (conteos por año, estado y origen) y di que el historial de cada "
+                        "licitación está descargado. Las métricas y los patrones aún no están conectados: dilo y "
+                        "no inventes cifras ni patrones del cliente.")
+                elif salida["historial"].get("error"):
+                    salida["siguiente_paso"] = (
+                        "La descarga del historial se detuvo por un error de conexión con Mercado Público "
+                        f"({h['listas']} de {h['total']} listas). Díselo al usuario y que lo intente más tarde; "
+                        "no concluyas nada con el historial parcial.")
+                else:
+                    salida["siguiente_paso"] = (
+                        f"El historial se descarga en segundo plano: {h['listas']} de {h['total']} licitaciones "
+                        f"(faltan ~{h['minutos_restantes']} min). Resume al usuario el universo (conteos por año, "
+                        "estado y origen) y dile cuánto falta; cuando lo pida, vuelve a llamar cliente_analizar con "
+                        "los mismos argumentos para ver el avance. No inventes métricas ni patrones.")
             else:
                 salida["siguiente_paso"] = (
                     f"El universo va en {av['paginas_leidas']} de ~{av['paginas_estimadas']} páginas "
@@ -515,6 +536,36 @@ class Sesion:
             r["bip"]["pendientes"] = len(r["bip"]["pendientes"])
         r["avisos"] = avisos
         return r, bip
+
+    def _historial_cliente(self, ids: list[str], hoy: date | None = None,
+                           espera_s: float = ESPERA_HISTORIAL_S) -> dict:
+        """Pone a bajar en segundo plano el historial de las licitaciones del universo y dice cuánto va."""
+        from extractor import historial as h
+        hoy = hoy or date.today()
+        u = self._universo_guardado(ids)
+        codigos = h.orden_de_descarga(list(u["licitaciones"].values()))
+        if self._descargador is None:
+            self._descargador = h.Descargador(self.dir_historial, obtener=self._get)
+        clave = ",".join(u["ids"])
+        pendientes = [c for c in codigos if not h.vigente(h.leer_registro(self.dir_historial, c), hoy)]
+        if pendientes:
+            self._descargador.pedir(clave, pendientes)
+            self._descargador.esperar(espera_s)
+        r = {"avance": h.avance_historial(codigos, self.dir_historial, hoy),
+             "cache": str(self.dir_historial)}
+        if self._descargador.error and not self._descargador.activo(clave):
+            r["error"] = mensaje_sin_conexion("MP", self._descargador.error)
+        regs = [x for x in (h.leer_registro(self.dir_historial, c) for c in codigos) if x and not x.get("error")]
+        f = [x["fechas"] for x in regs]
+        r["datos_disponibles"] = {
+            "registros": len(regs),
+            "con_adjudicacion_programada": sum(bool(x["adjudicacion_programada"]) for x in f),
+            "con_resolucion_real": sum(bool(x["resolucion_real"]) for x in f),
+            "con_ambas": sum(bool(x["adjudicacion_programada"] and x["resolucion_real"]) for x in f),
+            "con_monto_adjudicado": sum(x["monto_adjudicado_clp"] is not None for x in regs),
+            "con_n_oferentes": sum(x["n_oferentes"] is not None for x in regs),
+        }
+        return r
 
     def _enlazar_bip(self, u: dict, identidad: dict, bip: dict, hoy: date, presupuesto_s: float) -> list[str]:
         """Suma las licitaciones que citan los códigos BIP de los proyectos del cliente (de ahí salen

@@ -53,7 +53,9 @@ Cómo trabajar con este conector:
     paga a tiempo, deja desiertas, es confiable). Llama cliente_analizar; si devuelve «ambiguo»,
     pregunta al usuario cuál de los candidatos es y vuelve a llamarla con comprador_id. Ya
     identificado, reúne sus licitaciones de obras de 5 años por tandas: mientras
-    universo.avance.completo sea false, vuelve a llamarla con los mismos argumentos.
+    universo.avance.completo sea false, vuelve a llamarla con los mismos argumentos. Con el
+    universo completo, el historial de cada licitación se descarga en segundo plano (~4,6 s
+    cada una): informa el avance y vuelve a llamarla cuando el usuario lo pida.
 - presupuesto_actualizar, riesgo_hibrido_evaluar y diagnostico_armar son las únicas fuentes de
   cifras de presupuesto al presente, desierta, Monte Carlo, valor esperado y matriz de riesgo:
   no las recalcules ni las inventes, cítalas con su calculo_id (si lo traen) y repite sus
@@ -246,8 +248,9 @@ PROPIAS = [
                     "Identificado, reúne sus licitaciones de obras de los últimos 5 años (buscador de "
                     "Mercado Público por comprador, más las que citan sus proyectos BIP) por tandas de "
                     "~45 s: si universo.avance.completo es false, vuelve a llamar con los mismos "
-                    "argumentos. Entrega conteos por año, estado y origen y una muestra; el historial de "
-                    "cada licitación y los patrones todavía no se calculan.",
+                    "argumentos. Completo el universo, descarga en segundo plano el historial de cada "
+                    "licitación (ficha + OCDS, con caché) y entrega su avance. Las métricas y los "
+                    "patrones todavía no se calculan.",
      "inputSchema": {**_OBJ, "properties": {
          "nombre": {"type": ["string", "null"],
                     "description": "Nombre del organismo como lo escribió el usuario (ej. «muni de Castro»)."},

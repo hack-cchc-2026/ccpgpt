@@ -246,8 +246,9 @@ def test_con_llm_el_cliente_lo_decide_la_regla():
 
 # --- conector MCP ---------------------------------------------------------------------------
 def _llamar(pasos, get=None, post=None):
+    import tempfile
     sesion = Sesion(":memory:", ocr=(None, None), get=get or red_falsa(),
-                    post=post or buscador_falso({2023: 12, 2026: 3}))
+                    post=post or buscador_falso({2023: 12, 2026: 3}), dir_historial=tempfile.mkdtemp())
 
     async def correr():
         async with Client(crear_servidor(sesion)) as c:
@@ -278,7 +279,8 @@ def test_conector_de_pedido_a_organismo_identificado(monkeypatch, tmp_path):
     assert ok["bip"]["estado"] == "sin_conexion" and "Error de conexión con el BIP" in ok["bip"]["nota"]
     assert "no inventes" in ok["siguiente_paso"]
     # Identificado, la misma llamada reúne el universo (aquí cabe completo en una tanda).
-    assert ok["etapa"] == "universo" and ok["universo"]["avance"]["completo"]
+    assert ok["etapa"] == "historial" and ok["universo"]["avance"]["completo"]
+    assert ok["historial"]["avance"]["total"] == 15
     assert ok["universo"]["por_anio"] == {"2023": 12, "2026": 3}
     assert any("BIP no disponible" in a for a in ok["universo"]["avisos"])
 
@@ -289,11 +291,13 @@ def test_conector_guarda_el_universo_entre_sesiones(monkeypatch, tmp_path):
     db = tmp_path / "c.sqlite"
     pedidos = []
     identidad = {"nombre": "I MUNICIPALIDAD DE CASTRO", "ids": ["100127"], "region": 10}
-    s1 = Sesion(db, ocr=(None, None), get=red_falsa(), post=buscador_falso({2024: 15}, pedidos))
+    s1 = Sesion(db, ocr=(None, None), get=red_falsa(), post=buscador_falso({2024: 15}, pedidos),
+                dir_historial=tmp_path / "h")
     r, bip = s1._universo_cliente(identidad, hoy=HOY)
     assert r["avance"]["completo"] and r["avance"]["licitaciones"] == 15 and bip["estado"] == "sin_conexion"
     n = len(pedidos)
-    s2 = Sesion(db, ocr=(None, None), get=red_falsa(), post=buscador_falso({2024: 15}, pedidos))
+    s2 = Sesion(db, ocr=(None, None), get=red_falsa(), post=buscador_falso({2024: 15}, pedidos),
+                dir_historial=tmp_path / "h")
     r2, _ = s2._universo_cliente(identidad, hoy=HOY)
     assert len(pedidos) == n and r2["avance"]["licitaciones"] == 15      # mismo día: no relee MP
 
