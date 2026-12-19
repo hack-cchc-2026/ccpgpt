@@ -649,6 +649,7 @@ async def evaluar_licitaciones_para_ofertante(rut: str, palabra_clave: str = "ob
         nota = f" — {origen}" if req is None else ""
         lineas.append(
             f"- {codigo} | {nombre[:90]} | Cierre: {item.get('FechaCierre', 'N/A')} {etiqueta}{nota}"
+            f" | [Ver bases]({_url_ficha(codigo)})"
         )
 
     return (
@@ -656,6 +657,72 @@ async def evaluar_licitaciones_para_ofertante(rut: str, palabra_clave: str = "ob
         f"Licitaciones activas evaluadas (requisitos DS 75 detectados por regex en la ficha; "
         f"confirmar siempre en las bases):\n" + "\n".join(lineas)
     )
+
+
+# ---------------------------------------------------------------------------
+# Consultar bases: link directo a la ficha + checklist DS 75 (sin descargar PDFs:
+# Mercado Público protege los anexos con CAPTCHA/login)
+# ---------------------------------------------------------------------------
+
+FICHA_URL = "https://www.mercadopublico.cl/Procurement/Modules/RFB/DetailsAcquisition.aspx?idLicitacion={}"
+
+_CHECKLIST_DS75: list[tuple[str, list[str]]] = [
+    ("Requisitos previos y habilitantes", [
+        "Certificado de inscripción vigente en el Registro de Contratistas del MOP "
+        "(mínimo obligatorio, renovación anual).",
+        "Categoría y especialidad acorde (Obras Mayores > 6.000 UTM u Obras Menores < 6.000 UTM).",
+        "Capacidad económica disponible mínima del 10% del presupuesto oficial/estimativo "
+        "(Art. 73 DS 75).",
+        "Declaración jurada de beneficiarios finales (DGOP).",
+    ]),
+    ("Sobre Propuesta Técnica (Arts. 75 y 76 DS 75)", [
+        "Nómina completa de obras iniciadas o en vías de iniciar (omitir una es causal de rechazo).",
+        "Intención de participación laboral femenina (mínimo 10% o lo que fijen las bases).",
+        "Garantía de seriedad de la oferta (cuando lo exijan las bases).",
+        "Sobre cerrado caratulado Propuesta Técnica (en español, unidades métricas y moneda "
+        "nacional, salvo estipulación distinta).",
+    ]),
+    ("Sobre Propuesta Económica (Art. 75 y bases)", [
+        "Formulario Especial entregado por la Dirección convocante.",
+        "Detalle de Gastos Generales y Utilidades según formato de las bases.",
+        "Sobre cerrado caratulado Propuesta Económica.",
+    ]),
+]
+
+_NOTA_BASES = (
+    "Las bases completas están protegidas en Mercado Público. Haz clic en 'Ver bases' "
+    "para revisar manualmente los documentos específicos adicionales de esta licitación."
+)
+
+
+def _url_ficha(codigo: str) -> str:
+    return FICHA_URL.format(codigo)
+
+
+def _checklist_ds75_lineas() -> list[str]:
+    """Los tres bloques completos del checklist transversal DS 75, sin resumir."""
+    lineas = ["Checklist transversal DS 75:"]
+    for titulo, items in _CHECKLIST_DS75:
+        lineas.append("")
+        lineas.append(f"**{titulo}**")
+        lineas.extend(f"- {item}" for item in items)
+    return lineas
+
+
+@mcp.tool()
+def consultar_bases_licitacion(codigo: str) -> str:
+    """Link directo a la ficha pública de la licitación en Mercado Público y checklist transversal
+    completo del DS 75 (tres bloques). No descarga ni lee PDFs (están protegidos con CAPTCHA/login)."""
+    codigo = codigo.strip()
+    if not re.fullmatch(r"[\w-]+", codigo):
+        return f"Código de licitación inválido: {codigo}"
+    return "\n".join([
+        f"Licitación: {codigo} — [Ver bases en Mercado Público]({_url_ficha(codigo)})",
+        "",
+        *_checklist_ds75_lineas(),
+        "",
+        f"Nota: {_NOTA_BASES}",
+    ])
 
 
 if __name__ == "__main__":
