@@ -1,0 +1,256 @@
+"""Pruebas del motor híbrido (Presupuesto al Presente + Logit M7 + Monte Carlo correlacionado)."""
+import asyncio
+import json
+import sqlite3
+
+import pytest
+from mcp import Client
+
+from agente.herramientas.registro import Registro
+from agente.ingesta.indice import Indice
+from agente.reglas.riesgo_hibrido import (
+    estimar_prob_ganar,
+    evaluar_desierta_m7,
+    evaluar_riesgo_hibrido,
+    evaluar_riesgo_hibrido_caso,
+    puertos_hibridos_para_caso,
+    spearman,
+)
+from agente.router import armar_salida_condicion_1, clasificar_rapido
+from conector.servidor import crear_servidor
+from conector.sesion import RAIZ, Sesion
+
+
+def test_spearman_exacto_monotono_y_empates():
+    assert spearman([1, 2, 3, 4, 5], [10, 20, 30, 40, 50]) == pytest.approx(1.0)
+    assert spearman([1, 2, 3, 4, 5], [50, 40, 30, 20, 10]) == pytest.approx(-1.0)
+    # Con empates, correlación negativa limpia
+    assert spearman([1, 1, 2, 3, 4], [10, 9, 5, 2, 1]) < -0.95
+
+
+def test_m7_integrado_mapea_instituciones_y_monedas():
+    r_serviu = evaluar_desierta_m7("1019-86-LE24", 45_000_000, moneda="Peso Chileno", tipo_mandante="SERVIU")
+    r_mop = evaluar_desierta_m7("1019-86-LE24", 45_000_000, moneda="CLP", tipo_mandante="MOP")
+    r_uf = evaluar_desierta_m7("1019-86-LE24", 1500, moneda="Unidad de Fomento (UF)", tipo_mandante="MOP")
+    assert r_serviu["institucion_usada"] == "SERVIU"
+    assert r_serviu["moneda_usada"] == "CLP"
+    assert r_serviu["probabilidad"] > r_mop["probabilidad"]
+    assert r_uf["moneda_usada"] == "CLF"
+    assert r_uf["probabilidad"] > r_mop["probabilidad"]
+    assert "descargar_presupuestos_api.py" in r_mop["advertencia_monto"]
+
+
+def test_curva_prob_ganar_provisional_y_modelo_calibrado():
+    p_barato = estimar_prob_ganar(0.90, n_competidores=5)
+    p_base = estimar_prob_ganar(1.00, n_competidores=5)
+    p_caro = estimar_prob_ganar(1.12, n_competidores=5)
+    assert p_base["estado"] == "provisional_sin_presupuestos_api"
+    assert p_barato["prob_ganar"] > p_base["prob_ganar"] > p_caro["prob_ganar"]
+    assert p_base["prob_ganar"] == pytest.approx(0.20, abs=0.01)
+
+    # Enchufe de modelo calibrado con el contrato JSON
+    modelo_fake = {
+        "version": "logit_ganar_api_v1",
+        "coeficientes": {"const": -1.0, "razon_oferta_presupuesto": -10.0},
+        "estandarizacion": {"razon_oferta_presupuesto": {"media": 1.0, "desv": 1.0}},
+    }
+    p_cal = estimar_prob_ganar(0.95, modelo_ganar=modelo_fake)
+    assert p_cal["estado"] == "calibrado_api"
+    assert p_cal["advertencia"] is None
+
+
+def test_hibrido_reajuste_y_tipo_contrato_reducen_riesgo():
+    base_sa = evaluar_riesgo_hibrido(
+        presupuesto_actualizado_clp=500_000_000,
+        codigo="1019-86-LE24",
+        pesos_canasta={"grupo:95": 0.5, "grupo:99": 0.3, "division:42": 0.2},
+        tipo_contrato="suma_alzada",
+        reajuste_polinomico=False,
+        n_iteraciones=2000,
+        semilla=42,
+    )
+    con_reajuste = evaluar_riesgo_hibrido(
+        presupuesto_actualizado_clp=500_000_000,
+        codigo="1019-86-LE24",
+        pesos_canasta={"grupo:95": 0.5, "grupo:99": 0.3, "division:42": 0.2},
+        tipo_contrato="suma_alzada",
+        reajuste_polinomico=True,
+        n_iteraciones=2000,
+        semilla=42,
+    )
+    precios_unit = evaluar_riesgo_hibrido(
+        presupuesto_actualizado_clp=500_000_000,
+        codigo="1019-86-LE24",
+        pesos_canasta={"grupo:95": 0.5, "grupo:99": 0.3, "division:42": 0.2},
+        tipo_contrato="precios_unitarios",
+        reajuste_polinomico=True,
+        n_iteraciones=2000,
+        semilla=42,
+    )
+
+    # Mismo presupuesto y oferta: reajuste polinómico y precios unitarios mejoran P10 y bajan P(pérdida)
+    assert con_reajuste["monte_carlo_oferta"]["margen_p10_pct"] > base_sa["monte_carlo_oferta"]["margen_p10_pct"]
+    assert precios_unit["monte_carlo_oferta"]["prob_perdida_pct"] <= con_reajuste["monte_carlo_oferta"]["prob_perdida_pct"]
+
+    # Tornado Spearman presente, ordenado por impacto absoluto, con signo negativo (más costo => menos margen)
+    tornado = base_sa["monte_carlo_oferta"]["tornado_spearman"]
+    assert len(tornado) >= 4
+    assert tornado[0]["impacto_absoluto"] >= tornado[-1]["impacto_absoluto"]
+    assert all(t["correlacion_spearman"] <= 0.1 for t in tornado)
+
+    # Curva de valor esperado tiene todos los puntos y recomendaciones
+    assert len(base_sa["curva_valor_esperado"]) >= 7
+    assert "optimo_valor_esperado" in base_sa["recomendaciones_precio"]
+    assert "conservador_max_15pct_perdida" in base_sa["recomendaciones_precio"]
+
+
+def test_hibrido_sobre_caso_c01_y_puertos_router():
+    db = sqlite3.connect(":memory:")
+    indice = Indice(db, ocr=(None, None))
+    registro = Registro(db)
+    indice.ingerir_foto("C01", RAIZ / "evals" / "casos" / "C01" / "foto")
+
+    res = evaluar_riesgo_hibrido_caso(
+        indice, "C01", fecha_base="2021-01", fecha_destino="2026-10", n_iteraciones=1500
+    )
+    assert res["presupuesto_al_presente"]["resumen"]["metodo_principal"] == "por_partida"
+    assert res["desierta_m7"]["institucion_usada"] == "MOP"
+    assert "grupo:95" in res["parametros_simulacion"]["canasta_ine"]
+
+    # Inyección limpia en Output 1 del router único
+    ruta = clasificar_rapido("Quiero el diagnóstico integral y toda la vida del proyecto 9999-1-LP26")
+    salida = armar_salida_condicion_1(
+        ruta,
+        resumen="Diagnóstico integral con motor híbrido.",
+        fuentes_consultadas=["MP"],
+        puertos=puertos_hibridos_para_caso(indice, "C01", registro=registro, fecha_base="2021-01", n_iteraciones=800),
+    )
+    assert salida.presupuesto.estado == "conectado"
+    assert salida.modelo_predictivo.estado == "conectado"
+    assert salida.matriz_riesgo.estado == "conectado"
+    assert salida.presupuesto.calculo_id and salida.presupuesto.calculo_id.startswith("hib-")
+
+
+def test_mcp_riesgo_hibrido_evaluar_abierto_y_directo():
+    sesion = Sesion(":memory:", ocr=(None, None))
+
+    async def correr():
+        async with Client(crear_servidor(sesion)) as c:
+            nombres = [x.name for x in (await c.list_tools()).tools]
+            assert "riesgo_hibrido_evaluar" in nombres
+
+            # Modo directo sin abrir caso
+            r1 = await c.call_tool("riesgo_hibrido_evaluar", {
+                "monto_clp": 400_000_000,
+                "fecha_base": "2022-06",
+                "institucion": "SERVIU",
+                "tipo_contrato": "suma_alzada",
+                "reajuste_polinomico": False,
+                "n_iteraciones": 1000,
+            })
+            assert not r1.is_error
+            d1 = json.loads(r1.content[0].text)
+            assert d1["modo_consulta"] == "monto_directo"
+            assert d1["desierta_m7"]["institucion_usada"] == "SERVIU"
+            assert d1["presupuesto_al_presente"]["monto_actualizado_clp"] > 400_000_000
+
+            # Modo caso abierto (C01) con calculo_id registrado para F4
+            await c.call_tool("caso_abrir", {"codigo": "C01", "modo": "ofertante"})
+            r2 = await c.call_tool("riesgo_hibrido_evaluar", {
+                "fecha_base": "2023-06",
+                "reajuste_polinomico": True,
+                "n_iteraciones": 1000,
+            })
+            assert not r2.is_error
+            d2 = json.loads(r2.content[0].text)
+            assert d2["calculo_id"].startswith("hib-")
+            assert d2["calculo_id"] in sesion.registro.calculos("C01", [d2["calculo_id"]])
+            assert len(d2["monte_carlo_oferta"]["tornado_spearman"]) >= 4
+
+            # Error limpio si pasa n_iteraciones=0 (no silenciado por fallback)
+            r_err = await c.call_tool("riesgo_hibrido_evaluar", {"n_iteraciones": 0})
+            assert r_err.is_error and "n_iteraciones" in r_err.content[0].text
+
+    asyncio.run(correr())
+
+
+def test_hibrido_licitacion_pequena_normaliza_canasta_y_valida_entradas():
+    # Licitación pequeña ($4M): costo de ofertar no puede ser $1,5M
+    peq = evaluar_riesgo_hibrido(
+        presupuesto_actualizado_clp=4_000_000,
+        codigo="1388974-34-L126",
+        pesos_canasta={"grupo:95": 60, "grupo:99": 40},  # sin normalizar -> debe normalizar a 0.6/0.4
+        n_iteraciones=500,
+    )
+    assert peq["parametros_simulacion"]["costo_ofertar_clp"] == 150_000
+    assert peq["parametros_simulacion"]["canasta_ine"] == {"grupo:95": 0.6, "grupo:99": 0.4}
+
+    # Cuando costo_estimado > presupuesto_actualizado, extiende grilla hasta 1.25x
+    ajustado = evaluar_riesgo_hibrido(
+        presupuesto_actualizado_clp=100_000_000,
+        costo_estimado_clp=105_000_000,
+        n_iteraciones=500,
+    )
+    razones = [c["razon_sobre_presupuesto_actualizado"] for c in ajustado["curva_valor_esperado"]]
+    assert 1.25 in razones
+
+    # Validación estricta de parámetros inválidos
+    for kwargs in [
+        {"plazo_meses": 0},
+        {"plazo_meses": True},
+        {"n_iteraciones": 10},
+        {"n_iteraciones": False},
+        {"peso_materiales": 1.5},
+        {"peso_materiales": float("nan")},
+        {"cobertura_reajuste": -0.1},
+        {"cobertura_reajuste": float("inf")},
+        {"margen_meta_pct": float("nan")},
+        {"oferta_clp": float("nan")},
+        {"costo_estimado_clp": float("inf")},
+        {"n_competidores": 0},
+        {"costo_ofertar_clp": -100},
+        {"pesos_canasta": {"grupo:95": -1}},
+    ]:
+        with pytest.raises(ValueError):
+            evaluar_riesgo_hibrido(100_000_000, **kwargs)
+
+    for bad_pres in [float("nan"), float("inf"), True, 0, -1]:
+        with pytest.raises(ValueError):
+            evaluar_riesgo_hibrido(bad_pres, n_iteraciones=200)
+
+
+def test_propiedades_matematicas_cuantiles_monotonicidad_y_plazos_largos():
+    kw = dict(
+        presupuesto_actualizado_clp=300_000_000,
+        pesos_canasta={"grupo:95": 0.5, "grupo:99": 0.3, "division:42": 0.2},
+        n_iteraciones=1500,
+        semilla=12345,
+    )
+    r1 = evaluar_riesgo_hibrido(**kw)
+    r2 = evaluar_riesgo_hibrido(**kw)
+    assert r1 == r2  # determinismo exacto
+
+    mc = r1["monte_carlo_oferta"]
+    assert mc["cvar_10_pct"] <= mc["margen_p10_pct"] <= mc["margen_mediano_pct"] <= mc["margen_p90_pct"]
+
+    # Monotonicidad estricta en la curva de precios (Common Random Numbers)
+    curva = r1["curva_valor_esperado"]
+    for a, b in zip(curva, curva[1:]):
+        assert b["margen_esperado_pct"] >= a["margen_esperado_pct"]
+        assert b["prob_perdida_si_gana_pct"] <= a["prob_perdida_si_gana_pct"]
+        assert b["prob_ganar_pct"] <= a["prob_ganar_pct"]
+
+    # Reajuste polinómico reduce la dispersión (P90 - P10)
+    r_reaj = evaluar_riesgo_hibrido(**kw, reajuste_polinomico=True)
+    disp_sin = mc["margen_p90_pct"] - mc["margen_p10_pct"]
+    disp_con = r_reaj["monte_carlo_oferta"]["margen_p90_pct"] - r_reaj["monte_carlo_oferta"]["margen_p10_pct"]
+    assert disp_con < disp_sin
+
+    # Plazos largos (>24m) usan composición multi-bloque: 8 años sin reajuste destruye margen,
+    # pero con reajuste polinómico el P10 queda contenido.
+    r_48 = evaluar_riesgo_hibrido(**kw, plazo_meses=48)
+    r_96_sin = evaluar_riesgo_hibrido(**kw, plazo_meses=96, reajuste_polinomico=False)
+    r_96_con = evaluar_riesgo_hibrido(**kw, plazo_meses=96, reajuste_polinomico=True)
+    assert r_48["monte_carlo_oferta"]["margen_p10_pct"] > -25.0
+    assert r_96_con["monte_carlo_oferta"]["margen_p10_pct"] > r_96_sin["monte_carlo_oferta"]["margen_p10_pct"] + 20.0
+    assert r_96_con["monte_carlo_oferta"]["margen_p10_pct"] > -20.0

@@ -19,8 +19,9 @@ from typing import Callable
 
 from extractor import ficha as ficha_mp
 from extractor import ocds
-from extractor.normalizar import (CODIGO, EMAIL, comparable, tipo_licitacion,
-                                  tipo_mandante)
+from extractor.moneda import obtener_uf
+from extractor.normalizar import (CODIGO, EMAIL, codigo_moneda, comparable,
+                                  tipo_licitacion, tipo_mandante)
 from extractor.red import ErrorRed, Respuesta, get
 
 FUENTE = "Mercado Público: ficha pública + API OCDS de ChileCompra"
@@ -113,13 +114,36 @@ def extraer(codigo: str, dir_fotos: Path, obtener=get, hoy: date | None = None) 
         return fic.get(campo) if fic.get(campo) is not None else ten.get(campo)
 
     mandante = primero("mandante")
+    fechas = {**{k: v for k, v in ten["fechas"].items() if v},
+              **{k: v for k, v in fic["fechas"].items() if v}}
+    fecha_hoy = (hoy or date.today()).isoformat()
+    moneda_texto = fic.get("moneda") or ten.get("moneda")
+    moneda_cod = primero("moneda_codigo") or codigo_moneda(moneda_texto)
+    monto_original = primero("monto_estimado_original")
+    monto_clp = primero("monto_estimado_clp")
+    conversion_moneda = None
+    if monto_clp is None and monto_original is not None and moneda_cod == "CLF":
+        uf = obtener_uf(fechas.get("publicacion") or fecha_hoy, obtener=obtener)
+        if uf is not None:
+            monto_clp = round(monto_original * uf["valor_uf_clp"])
+            conversion_moneda = {**uf, "monto_original": monto_original}
+
+    if adj and adj.get("adjudicaciones"):
+        for a in adj["adjudicaciones"]:
+            if (a.get("monto_clp") is None and a.get("monto_original") is not None
+                    and a.get("moneda_codigo") == "CLF"):
+                uf_adj = obtener_uf(a.get("fecha") or fecha_hoy, obtener=obtener)
+                if uf_adj is not None:
+                    a["monto_clp"] = round(a["monto_original"] * uf_adj["valor_uf_clp"])
+                    a["conversion_moneda"] = {**uf_adj, "monto_original": a["monto_original"]}
+
     previa = dir_foto / "licitacion.json"
     documentos = (json.loads(previa.read_text(encoding="utf-8")).get("documentos", [])
                   if previa.exists() else [])
     foto = {
         "codigo": codigo,
         "fuente": FUENTE,
-        "fecha_descarga": (hoy or date.today()).isoformat(),
+        "fecha_descarga": fecha_hoy,
         "url_ficha": url_ficha,
         "nombre": primero("nombre"),
         "descripcion": primero("descripcion"),
@@ -132,11 +156,13 @@ def extraer(codigo: str, dir_fotos: Path, obtener=get, hoy: date | None = None) 
         "tipo_texto": fic.get("tipo_texto") or ten.get("metodo"),
         "region": fic.get("region"),
         "comuna": fic.get("comuna"),
-        "monto_estimado_clp": primero("monto_estimado_clp"),
-        "monto_publicado": primero("monto_estimado_clp") is not None,
-        "moneda": fic.get("moneda") or ten.get("moneda"),
-        "fechas": {**{k: v for k, v in ten["fechas"].items() if v},
-                   **{k: v for k, v in fic["fechas"].items() if v}},
+        "monto_estimado_clp": monto_clp,
+        "monto_estimado_original": monto_original,
+        "monto_publicado": monto_clp is not None or monto_original is not None,
+        "moneda": moneda_texto,
+        "moneda_codigo": moneda_cod,
+        "conversion_moneda": conversion_moneda,
+        "fechas": fechas,
         "fechas_otras": fic.get("fechas_otras", []),
         "items": fic.get("items") or ten.get("items", []),
         "criterios_evaluacion": fic.get("criterios_evaluacion", []),

@@ -45,7 +45,17 @@ def validar_datos(licitacion: dict, campo: str = "todo",
 
     if revisar("monto_estimado"):
         monto = licitacion.get("monto_estimado_clp")
-        if monto is None:
+        monto_orig = licitacion.get("monto_estimado_original")
+        moneda_cod = licitacion.get("moneda_codigo") or licitacion.get("moneda")
+        if monto is None and monto_orig is not None:
+            banderas.append({
+                "codigo": "moneda_no_convertida",
+                "campo": "monto_estimado",
+                "severidad": "media",
+                "mensaje": (f"El monto estimado está publicado en {moneda_cod} ({monto_orig}) "
+                            "y no se pudo convertir a CLP; no mezclar con montos en pesos."),
+            })
+        elif monto is None:
             banderas.append({
                 "codigo": "monto_no_publicado",
                 "campo": "monto_estimado",

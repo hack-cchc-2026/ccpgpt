@@ -36,11 +36,13 @@ def conversar(pasos, sesion=None):
 
 def test_expone_las_herramientas_del_harness_y_las_del_conector():
     nombres, _ = conversar([])
-    assert nombres[:5] == ["casos_listar", "caso_abrir", "licitaciones_buscar",
-                           "licitacion_descargar", "hallazgos_ver"]
+    assert nombres[:4] == ["casos_listar", "caso_abrir", "licitaciones_buscar",
+                           "licitacion_descargar"]
+    assert {"proyecto_historial", "seia_expediente", "hallazgos_ver", "pedido_enrutar"} <= set(nombres)
     assert {"docs_buscar", "hallazgo_registrar", "candidato_descartar"} <= set(nombres)
     assert "dato_validar" in nombres
-    assert "riesgo_predecir" not in nombres                    # sin implementar: no se muestra
+    assert "riesgo_predecir" not in nombres                    # sin implementar en catálogo del harness
+    assert {"presupuesto_actualizar", "riesgo_hibrido_evaluar"} <= set(nombres)
 
 
 def test_revision_completa_por_mcp_con_f4():
@@ -154,3 +156,20 @@ def test_la_carpeta_explicita_gana_y_coincide_con_la_del_extractor(tmp_path, mon
     assert sesion.dir_descargas == propia
     import extractor.__main__ as cli
     assert importlib.reload(cli).DIR_FOTOS == propia
+
+
+def test_pedido_enrutar_por_mcp_clasifica_condiciones_y_deja_modulos_desconectados():
+    _, s = conversar([
+        ("pedido_enrutar", {"consulta": "¿Cuál es la fecha de cierre de 6-36-LP26?"}),
+        ("pedido_enrutar", {"consulta": "Toda la vida del proyecto BIP 40077951-0"}),
+        ("pedido_enrutar", {"consulta": "ayúdame a revisar esto"}),
+    ])
+    assert not any(e for _, e in s), s
+    c2 = json.loads(s[0][0])
+    c1 = json.loads(s[1][0])
+    amb = json.loads(s[2][0])
+    assert c2["accion"] == "output_2_fast_path"
+    assert c2["ruta"]["codigo_mp"] == "6-36-LP26"
+    assert c1["accion"] == "output_1_vida_proyecto"
+    assert c1["modulos_desconectados"] == ["presupuesto", "modelo_predictivo", "matriz_riesgo"]
+    assert amb["accion"] == "preguntar_usuario" and amb["pregunta"]

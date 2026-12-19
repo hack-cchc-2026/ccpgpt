@@ -1,0 +1,490 @@
+{
+ "metadata": {
+  "fuente": "ChileCompra lic-da 2019-2024 procesado en mop-sobreprecio/salida/v2/",
+  "universo": "Licitaciones de obra pública MOP tipo O1",
+  "advertencia_csv": "En CSV masivos de ChileCompra, MontoEstimado puede reflejar el monto adjudicado en algunas adjudicadas; reemplazar con presupuestos_api_obras.csv cuando esté disponible.",
+  "n_o1_total": 6675,
+  "n_o1_con_monto_estimado": 6579,
+  "pct_presupuesto_redondeado": 7.4,
+  "monto_estimado_adjudicadas_mil_mm_clp": 6082.12,
+  "monto_adjudicado_mil_mm_clp": 6440.28,
+  "sobrecosto_neto_adjudicadas_mil_mm_clp": 358.17
+ },
+ "razon_adjudicado_sobre_presupuesto": {
+  "global": {
+   "n": 3120,
+   "mediana": 0.9603,
+   "p25": 0.8198,
+   "p75": 1.1067,
+   "promedio": 0.9906
+  },
+  "por_anio": {
+   "2019": {
+    "n": 508,
+    "mediana": 0.9384,
+    "p25": 0.8235,
+    "p75": 1.0439,
+    "promedio": 0.9399
+   },
+   "2020": {
+    "n": 684,
+    "mediana": 0.9157,
+    "p25": 0.7975,
+    "p75": 1.0619,
+    "promedio": 0.9364
+   },
+   "2021": {
+    "n": 491,
+    "mediana": 0.9716,
+    "p25": 0.85,
+    "p75": 1.1326,
+    "promedio": 1.0035
+   },
+   "2022": {
+    "n": 448,
+    "mediana": 1.0447,
+    "p25": 0.8331,
+    "p75": 1.2161,
+    "promedio": 1.0556
+   },
+   "2023": {
+    "n": 350,
+    "mediana": 1.0406,
+    "p25": 0.8708,
+    "p75": 1.2195,
+    "promedio": 1.0993
+   },
+   "2024": {
+    "n": 432,
+    "mediana": 0.9846,
+    "p25": 0.8474,
+    "p75": 1.1111,
+    "promedio": 1.023
+   },
+   "2025": {
+    "n": 207,
+    "mediana": 0.847,
+    "p25": 0.7382,
+    "p75": 0.9717,
+    "promedio": 0.8711
+   }
+  },
+  "por_direccion": {
+   "Aeropuertos": {
+    "n": 313,
+    "mediana": 0.8627,
+    "p25": 0.7468,
+    "p75": 0.9993,
+    "promedio": 0.9282
+   },
+   "Arquitectura": {
+    "n": 233,
+    "mediana": 0.9937,
+    "p25": 0.8402,
+    "p75": 1.1774,
+    "promedio": 1.0846
+   },
+   "Obras Hidráulicas": {
+    "n": 497,
+    "mediana": 0.8526,
+    "p25": 0.7385,
+    "p75": 1.0019,
+    "promedio": 0.9019
+   },
+   "Obras Portuarias": {
+    "n": 227,
+    "mediana": 1.0915,
+    "p25": 0.93,
+    "p75": 1.2322,
+    "promedio": 1.0903
+   },
+   "Otra MOP": {
+    "n": 12,
+    "mediana": 1.1866,
+    "p25": 0.8329,
+    "p75": 1.411,
+    "promedio": 1.1802
+   },
+   "Vialidad": {
+    "n": 1838,
+    "mediana": 0.9766,
+    "p25": 0.8499,
+    "p75": 1.1125,
+    "promedio": 0.9997
+   }
+  },
+  "por_tipo_obra": {
+   "aeroportuaria": {
+    "n": 100,
+    "mediana": 0.8433,
+    "p25": 0.7189,
+    "p75": 0.9993,
+    "promedio": 0.9279
+   },
+   "edificacion": {
+    "n": 79,
+    "mediana": 1.0054,
+    "p25": 0.8825,
+    "p75": 1.2958,
+    "promedio": 1.1234
+   },
+   "hidraulica": {
+    "n": 262,
+    "mediana": 0.905,
+    "p25": 0.7763,
+    "p75": 1.0877,
+    "promedio": 0.9483
+   },
+   "otra": {
+    "n": 1335,
+    "mediana": 0.9595,
+    "p25": 0.818,
+    "p75": 1.0995,
+    "promedio": 0.9899
+   },
+   "portuaria": {
+    "n": 159,
+    "mediana": 1.089,
+    "p25": 0.922,
+    "p75": 1.2479,
+    "promedio": 1.1021
+   },
+   "puente": {
+    "n": 97,
+    "mediana": 1.0541,
+    "p25": 0.9787,
+    "p75": 1.2318,
+    "promedio": 1.0847
+   },
+   "vialidad": {
+    "n": 1088,
+    "mediana": 0.9513,
+    "p25": 0.8172,
+    "p75": 1.0902,
+    "promedio": 0.9729
+   }
+  },
+  "por_tramo_monto": {
+   "100M-500M": {
+    "n": 950,
+    "mediana": 0.9306,
+    "p25": 0.7984,
+    "p75": 1.0859,
+    "promedio": 0.9706
+   },
+   "500M-2.000M": {
+    "n": 1327,
+    "mediana": 0.9567,
+    "p25": 0.8166,
+    "p75": 1.0994,
+    "promedio": 0.9734
+   },
+   "<100M": {
+    "n": 78,
+    "mediana": 0.9185,
+    "p25": 0.8139,
+    "p75": 1.0536,
+    "promedio": 0.968
+   },
+   ">2.000M": {
+    "n": 765,
+    "mediana": 0.9985,
+    "p25": 0.8745,
+    "p75": 1.1632,
+    "promedio": 1.0473
+   }
+  },
+  "por_direccion_y_tipo": {
+   "Aeropuertos|aeroportuaria": {
+    "n": 100,
+    "mediana": 0.8433,
+    "p25": 0.7189,
+    "p75": 0.9993,
+    "promedio": 0.9279
+   },
+   "Aeropuertos|otra": {
+    "n": 184,
+    "mediana": 0.8697,
+    "p25": 0.7731,
+    "p75": 0.9977,
+    "promedio": 0.931
+   },
+   "Aeropuertos|vialidad": {
+    "n": 21,
+    "mediana": 0.8118,
+    "p25": 0.6593,
+    "p75": 0.8927,
+    "promedio": 0.8008
+   },
+   "Arquitectura|edificacion": {
+    "n": 64,
+    "mediana": 1.0141,
+    "p25": 0.8825,
+    "p75": 1.3222,
+    "promedio": 1.1465
+   },
+   "Arquitectura|otra": {
+    "n": 159,
+    "mediana": 0.9867,
+    "p25": 0.8361,
+    "p75": 1.1192,
+    "promedio": 1.0656
+   },
+   "Obras Hidráulicas|hidraulica": {
+    "n": 243,
+    "mediana": 0.886,
+    "p25": 0.7729,
+    "p75": 1.0477,
+    "promedio": 0.9324
+   },
+   "Obras Hidráulicas|otra": {
+    "n": 225,
+    "mediana": 0.831,
+    "p25": 0.7144,
+    "p75": 0.984,
+    "promedio": 0.874
+   },
+   "Obras Hidráulicas|vialidad": {
+    "n": 27,
+    "mediana": 0.7565,
+    "p25": 0.6551,
+    "p75": 0.8526,
+    "promedio": 0.855
+   },
+   "Obras Portuarias|otra": {
+    "n": 68,
+    "mediana": 1.0986,
+    "p25": 0.9386,
+    "p75": 1.2243,
+    "promedio": 1.0875
+   },
+   "Obras Portuarias|portuaria": {
+    "n": 150,
+    "mediana": 1.0879,
+    "p25": 0.922,
+    "p75": 1.2347,
+    "promedio": 1.0875
+   },
+   "Vialidad|edificacion": {
+    "n": 11,
+    "mediana": 0.9672,
+    "p25": 0.8807,
+    "p75": 1.0503,
+    "promedio": 1.0019
+   },
+   "Vialidad|otra": {
+    "n": 691,
+    "mediana": 0.9904,
+    "p25": 0.87,
+    "p75": 1.1269,
+    "promedio": 1.0149
+   },
+   "Vialidad|puente": {
+    "n": 92,
+    "mediana": 1.0592,
+    "p25": 0.9787,
+    "p75": 1.2352,
+    "promedio": 1.0909
+   },
+   "Vialidad|vialidad": {
+    "n": 1032,
+    "mediana": 0.9571,
+    "p25": 0.8263,
+    "p75": 1.0951,
+    "promedio": 0.9787
+   }
+  }
+ },
+ "razon_mediana_ofertas_sobre_presupuesto": {
+  "n": 5670,
+  "mediana": 1.0923,
+  "p25": 0.9586,
+  "p75": 1.2701,
+  "promedio": 1.1545
+ },
+ "sesgo_unidades_o1": [
+  {
+   "unidad": "DIRECCIÓN DE VIALIDAD - NIVEL CENTRAL - LICITACIÓN DE OBRAS",
+   "n_2019_21": 34,
+   "n_2022_24": 26,
+   "sesgo_2019_21_pct": 11.1,
+   "sesgo_2022_24_pct": 28.1
+  },
+  {
+   "unidad": "DIRECCIÓN DE VIALIDAD - VII REGIÓN - LICITACIÓN DE OBRAS",
+   "n_2019_21": 31,
+   "n_2022_24": 71,
+   "sesgo_2019_21_pct": 7.0,
+   "sesgo_2022_24_pct": 14.7
+  },
+  {
+   "unidad": "DIRECCIÓN DE OBRAS PORTUARIAS - PUERTO MONTT",
+   "n_2019_21": 38,
+   "n_2022_24": 25,
+   "sesgo_2019_21_pct": 12.2,
+   "sesgo_2022_24_pct": 4.8
+  },
+  {
+   "unidad": "DIRECCIÓN DE VIALIDAD - IX REGIÓN - LICITACIÓN DE OBRAS",
+   "n_2019_21": 110,
+   "n_2022_24": 26,
+   "sesgo_2019_21_pct": 2.8,
+   "sesgo_2022_24_pct": 10.4
+  },
+  {
+   "unidad": "DIRECCIÓN DE VIALIDAD - XIV REGIÓN - LICITACIÓN DE OBRAS",
+   "n_2019_21": 99,
+   "n_2022_24": 83,
+   "sesgo_2019_21_pct": 6.0,
+   "sesgo_2022_24_pct": 5.2
+  },
+  {
+   "unidad": "DIRECCIÓN DE VIALIDAD - XI REGIÓN - LICITACIÓN DE OBRAS",
+   "n_2019_21": 51,
+   "n_2022_24": 21,
+   "sesgo_2019_21_pct": -0.0,
+   "sesgo_2022_24_pct": 7.8
+  },
+  {
+   "unidad": "DIRECCIÓN DE OBRAS PORTUARIAS - CONCEPCIÓN",
+   "n_2019_21": 39,
+   "n_2022_24": 33,
+   "sesgo_2019_21_pct": 0.1,
+   "sesgo_2022_24_pct": 3.6
+  },
+  {
+   "unidad": "DIRECCIÓN DE AEROPUERTOS - MOPTT",
+   "n_2019_21": 35,
+   "n_2022_24": 24,
+   "sesgo_2019_21_pct": 3.8,
+   "sesgo_2022_24_pct": -0.6
+  },
+  {
+   "unidad": "DIRECCIÓN DE OBRAS HIDRÁULICAS - II REGIÓN",
+   "n_2019_21": 25,
+   "n_2022_24": 17,
+   "sesgo_2019_21_pct": 4.4,
+   "sesgo_2022_24_pct": -2.5
+  },
+  {
+   "unidad": "DIRECCION DE VIALIDAD - II REGIÓN - LICITACIÓN DE OBRAS",
+   "n_2019_21": 46,
+   "n_2022_24": 32,
+   "sesgo_2019_21_pct": -3.0,
+   "sesgo_2022_24_pct": 4.2
+  },
+  {
+   "unidad": "DIRECCIÓN DE VIALIDAD - DR ÑUBLE - LICITACIÓN OBRA",
+   "n_2019_21": 76,
+   "n_2022_24": 78,
+   "sesgo_2019_21_pct": -1.5,
+   "sesgo_2022_24_pct": 0.5
+  },
+  {
+   "unidad": "DIRECCIÓN DE VIALIDAD - VIII REGIÓN - LICITACIÓN DE OBRAS",
+   "n_2019_21": 151,
+   "n_2022_24": 147,
+   "sesgo_2019_21_pct": -1.3,
+   "sesgo_2022_24_pct": -0.8
+  },
+  {
+   "unidad": "DIRECCIÓN DE OBRAS HIDRÁULICAS - VIII REGIÓN",
+   "n_2019_21": 18,
+   "n_2022_24": 29,
+   "sesgo_2019_21_pct": -2.3,
+   "sesgo_2022_24_pct": -1.1
+  },
+  {
+   "unidad": "DIRECCIÓN DE VIALIDAD - XV REGIÓN - LIC DE OBRAS",
+   "n_2019_21": 55,
+   "n_2022_24": 34,
+   "sesgo_2019_21_pct": -3.9,
+   "sesgo_2022_24_pct": -0.2
+  },
+  {
+   "unidad": "DIRECCIÓN DE OBRAS HIDRÁULICAS - R.M.",
+   "n_2019_21": 18,
+   "n_2022_24": 23,
+   "sesgo_2019_21_pct": 9.7,
+   "sesgo_2022_24_pct": -14.6
+  },
+  {
+   "unidad": "DIRECCIÓN DE VIALIDAD - V REGIÓN - LICITACIÓN DE OBRAS",
+   "n_2019_21": 160,
+   "n_2022_24": 79,
+   "sesgo_2019_21_pct": -9.2,
+   "sesgo_2022_24_pct": -10.6
+  },
+  {
+   "unidad": "DIRECCIÓN DE OBRAS HIDRÁULICAS - XI REGIÓN",
+   "n_2019_21": 22,
+   "n_2022_24": 30,
+   "sesgo_2019_21_pct": -11.8,
+   "sesgo_2022_24_pct": -11.4
+  }
+ ],
+ "impacto_desierta_por_tramo": [
+  {
+   "tramo": "menos de 0,9",
+   "licitaciones": 2840,
+   "desiertas": 161,
+   "tasa_pct": 5.7
+  },
+  {
+   "tramo": "0,9 a 1",
+   "licitaciones": 806,
+   "desiertas": 63,
+   "tasa_pct": 7.8
+  },
+  {
+   "tramo": "1 a 1,1",
+   "licitaciones": 514,
+   "desiertas": 46,
+   "tasa_pct": 8.9
+  },
+  {
+   "tramo": "1,1 a 1,2",
+   "licitaciones": 305,
+   "desiertas": 36,
+   "tasa_pct": 11.8
+  },
+  {
+   "tramo": "1,2 a 1,5",
+   "licitaciones": 394,
+   "desiertas": 92,
+   "tasa_pct": 23.4
+  },
+  {
+   "tramo": "más de 1,5",
+   "licitaciones": 193,
+   "desiertas": 71,
+   "tasa_pct": 36.8
+  }
+ ],
+ "impacto_atraso_por_razon": [
+  {
+   "grupo_razon_adjudicada": "bajo 1",
+   "n": 3175,
+   "mediana_dias": 78,
+   "p25_dias": 26,
+   "p75_dias": 245,
+   "promedio_dias": 179
+  },
+  {
+   "grupo_razon_adjudicada": "entre 1 y 1,2",
+   "n": 849,
+   "mediana_dias": 266,
+   "p25_dias": 153,
+   "p75_dias": 441,
+   "promedio_dias": 328
+  },
+  {
+   "grupo_razon_adjudicada": "sobre 1,2",
+   "n": 533,
+   "mediana_dias": 329,
+   "p25_dias": 169,
+   "p75_dias": 503,
+   "promedio_dias": 359
+  }
+ ]
+}

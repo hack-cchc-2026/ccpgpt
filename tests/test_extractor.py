@@ -174,3 +174,107 @@ def test_la_red_vive_solo_en_extractor_red():
             assert not _importes(ruta) & red_libs, ruta
     for ruta in (RAIZ / "agente").rglob("*.py"):
         assert "extractor" not in _importes(ruta), ruta       # el agente no dispara descargas
+
+
+def _html_o1(codigo: str, moneda: str, presupuesto: str, pub: str = "29-10-2026 10:00:00") -> bytes:
+    return (
+        f'<html><body><span id="lblNumLicitacion">{codigo}</span>'
+        f'<span id="lblNombreLicitacion">Obra vial de prueba</span>'
+        f'<span id="lblFicha1TituloMoneda">Moneda:</span>'
+        f'<span id="lblFicha1Moneda">{moneda}</span>'
+        f'<span id="lblFicha1TituloPresupuestoMOP">Presupuesto:</span>'
+        f'<span id="lblFicha1PresupuestoMOP">{presupuesto}</span>'
+        f'<span id="lblFicha2TituloRazon">Organismo:</span>'
+        f'<span id="lblFicha2Razon">SERVIU Región de Tarapacá</span>'
+        f'<span id="lblFicha3TituloPublicacion">Publicación:</span>'
+        f'<span id="lblFicha3Publicacion">{pub}</span>'
+        f'</body></html>'
+    ).encode("utf-8")
+
+
+def test_o1_presupuesto_mop_en_clp(fotos):
+    def fake(url: str) -> Respuesta:
+        if "DetailsAcquisition" in url:
+            return Respuesta(url, url, 200, _html_o1("861693-3-O126", "Peso Chileno", "1390000000"), 5)
+        return Respuesta(url, url, 404, b'{"status": 404}', 5)
+
+    f = extraer("861693-3-O126", fotos, obtener=fake, hoy=HOY)
+    assert f["monto_estimado_clp"] == 1_390_000_000
+    assert f["monto_estimado_original"] == 1_390_000_000.0
+    assert f["moneda_codigo"] == "CLP"
+    assert f["monto_publicado"] is True
+    assert f["conversion_moneda"] is None
+
+
+def test_o1_y_adjudicacion_en_uf_convierte_con_mindicador(fotos):
+    award_clf = json.dumps({
+        "releases": [{
+            "awards": [{
+                "statusDetails": "8-Adjudicada",
+                "date": "2026-12-18T17:56:01Z",
+                "value": {"amount": 6421.8, "currency": "CLF"},
+                "suppliers": [{"id": "s1"}],
+            }],
+            "parties": [{"roles": ["tenderer"]}],
+        }]
+    }).encode("utf-8")
+
+    def fake(url: str) -> Respuesta:
+        if "DetailsAcquisition" in url:
+            return Respuesta(url, url, 200, _html_o1("6-23-O126", "Unidad de Fomento", "6559,09"), 5)
+        if "/award/" in url:
+            return Respuesta(url, url, 200, award_clf, 5)
+        if "mindicador.cl/api/uf/29-10-2026" in url:
+            return Respuesta(url, url, 200, b'{"serie":[{"fecha":"2026-10-29T03:00:00.000Z","valor":41237.01}]}', 5)
+        if "mindicador.cl/api/uf/18-12-2026" in url:
+            return Respuesta(url, url, 200, b'{"serie":[{"fecha":"2026-12-18T03:00:00.000Z","valor":41574.08}]}', 5)
+        return Respuesta(url, url, 404, b'{"status": 404}', 5)
+
+    f = extraer("6-23-O126", fotos, obtener=fake, hoy=HOY)
+    assert f["moneda_codigo"] == "CLF"
+    assert f["monto_estimado_original"] == 6559.09
+    assert f["monto_estimado_clp"] == round(6559.09 * 41237.01)
+    assert f["conversion_moneda"]["fecha_uf"] == "2026-10-29"
+    assert f["monto_publicado"] is True
+    adj = f["adjudicacion"]["adjudicaciones"][0]
+    assert adj["monto_original"] == 6421.8
+    assert adj["moneda_codigo"] == "CLF"
+    assert adj["monto_clp"] == round(6421.8 * 41574.08)
+    assert adj["conversion_moneda"]["fecha_uf"] == "2026-12-18"
+
+
+def test_uf_sin_red_deja_monto_clp_en_none_y_no_guarda_uf_como_pesos(fotos):
+    from agente.reglas.validacion import validar_datos
+
+    award_clf = json.dumps({
+        "releases": [{
+            "awards": [{
+                "statusDetails": "8-Adjudicada",
+                "date": "2026-12-18T17:56:01Z",
+                "value": {"amount": 6421.8, "currency": "CLF"},
+                "suppliers": [{"id": "s1"}],
+            }],
+            "parties": [],
+        }]
+    }).encode("utf-8")
+
+    def fake_sin_uf(url: str) -> Respuesta:
+        if "DetailsAcquisition" in url:
+            return Respuesta(url, url, 200, _html_o1("6-23-O126", "Unidad de Fomento", "6559,09"), 5)
+        if "/award/" in url:
+            return Respuesta(url, url, 200, award_clf, 5)
+        if "mindicador.cl" in url:
+            raise ErrorRed("sin conexión a mindicador")
+        return Respuesta(url, url, 404, b'{"status": 404}', 5)
+
+    f = extraer("6-23-O126", fotos, obtener=fake_sin_uf, hoy=HOY)
+    assert f["monto_estimado_original"] == 6559.09
+    assert f["monto_estimado_clp"] is None
+    assert f["monto_publicado"] is True
+    assert f["conversion_moneda"] is None
+    adj = f["adjudicacion"]["adjudicaciones"][0]
+    assert adj["monto_original"] == 6421.8
+    assert adj["monto_clp"] is None
+
+    val = validar_datos(f, "monto_estimado")
+    assert [b["codigo"] for b in val["banderas"]] == ["moneda_no_convertida"]

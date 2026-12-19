@@ -18,7 +18,13 @@ from urllib.parse import quote, urlsplit
 
 import certifi
 
-DOMINIOS = frozenset({"api.mercadopublico.cl", "www.mercadopublico.cl"})
+DOMINIOS = frozenset({
+    "api.mercadopublico.cl",
+    "www.mercadopublico.cl",
+    "mindicador.cl",
+    "www.ine.gob.cl",
+    "ine.gob.cl",
+})
 URL_BUSCADOR = "https://www.mercadopublico.cl/BuscarLicitacion/Home/Buscar"
 AGENTE_USUARIO = "ccpgpt-extractor/0.1 (Hack CChC 2026; solo lectura)"
 TIMEOUT_S = 20
