@@ -149,16 +149,32 @@ _CLAVES_IDENTIFICADOR = {"codigo_bip", "bip", "codigos_bip", "codigos", "codigos
                          "codigo", "codigo_mp", "codigo_licitacion", "ids", "comprador_id"}
 
 
+MAX_CODIGOS_BIP_MOSTRADOS = 20
+
+
 def _alias_bip(identidad: dict) -> dict:
-    """Nombre del organismo en el BIP; sin la base local (o sin el extra «bip») lo dice y sigue."""
+    """Nombre del organismo en el BIP y sus proyectos, con el mismo tool que proyecto_historial:
+    asegurar_corte trae del CKAN el último corte si falta o hay uno nuevo (~336 MB la primera vez).
+    El BIP es un complemento: si falla, se dice y la identificación en Mercado Público sigue."""
     try:
-        from bip.instituciones import alias_en_bip
-        return alias_en_bip(identidad["nombre"], identidad.get("region"))
+        import requests
+        from bip import bip_tool
     except ImportError:
-        return {"estado": "sin_base", "alias": [],
+        return {"estado": "sin_tool", "alias": [],
                 "nota": "Falta instalar el tool del BIP: pip install -e \".[bip]\"."}
-    except Exception as e:          # el alias es un extra: nunca tumba la identificación
-        return {"estado": "error", "alias": [], "nota": f"No se pudo leer la base del BIP ({type(e).__name__})."}
+    try:
+        fuente = bip_tool.asegurar_corte(aviso=lambda m: None)
+        r = bip_tool.cargar().por_institucion(identidad["nombre"], identidad.get("region"))
+    except requests.RequestException as e:
+        return {"estado": "sin_conexion", "alias": [], "nota": mensaje_sin_conexion("BIP", str(e))}
+    except Exception as e:          # base dañada u otra falla: no tumba la identificación
+        return {"estado": "error", "alias": [], "nota": f"No se pudo leer la base del BIP ({type(e).__name__}: {e})."}
+    for a in r["alias"]:            # la lista completa la usa la etapa de licitaciones
+        a["codigos_bip"] = a["codigos_bip"][:MAX_CODIGOS_BIP_MOSTRADOS]
+    r["corte"] = fuente.get("corte")
+    if fuente.get("avisos"):
+        r["avisos"] = fuente["avisos"]
+    return r
 
 
 def _sin_pii(obj):

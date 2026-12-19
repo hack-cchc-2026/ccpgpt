@@ -10,7 +10,7 @@ import pytest
 from mcp import Client
 
 from agente.router import clasificar_rapido, enrutar_pedido, plan_ejecucion
-from bip.instituciones import alias_en_bip, claves_bip
+from bip.instituciones import claves_bip
 from conector.servidor import crear_servidor
 from conector.sesion import Sesion
 from extractor.cliente import (ErrorCliente, agrupar, consultas_para, identificar_cliente,
@@ -182,42 +182,6 @@ def test_sin_conexion_es_error_de_red():
 
 
 # --- bip/instituciones.py -----------------------------------------------------------------
-INSTITUCIONES = [("MUNICIPALIDAD DE CASTRO", "EBI_INS_RESPONSABLE", 178, 40),
-                 ("MUNICIPALIDAD DE CASTRO", "EBI_INS_TECNICA", 178, 12),
-                 ("SERVICIO DE SALUD CHILOE", "EBI_INS_RESPONSABLE", 178, 5),
-                 ("MUNICIPALIDAD DE CASTRO", "EBI_INS_RESPONSABLE", 170, 1)]
-
-
-def test_alias_en_bip_por_palabras_propias_y_region():
-    r = alias_en_bip("I MUNICIPALIDAD DE CASTRO", 10, INSTITUCIONES)
-    assert r["estado"] == "ok"
-    assert r["alias"] == [{"nombre": "MUNICIPALIDAD DE CASTRO", "proyectos": 40,
-                           "columnas": ["EBI_INS_RESPONSABLE", "EBI_INS_TECNICA"]}]
-
-
-def test_alias_no_confunde_tipo_de_organismo():
-    assert alias_en_bip("HOSPITAL DE CASTRO DR. AUGUSTO RIFFART", 10, INSTITUCIONES)["estado"] == "sin_alias"
-
-
-def test_alias_sin_base_local_no_descarga(monkeypatch, tmp_path):
-    from bip import bip_tool
-    monkeypatch.setattr(bip_tool, "DATOS", tmp_path)
-    assert alias_en_bip("I MUNICIPALIDAD DE CASTRO", 10)["estado"] == "sin_base"
-
-
-def test_alias_lee_la_base_local(monkeypatch, tmp_path):
-    pl = pytest.importorskip("polars")
-    from bip import bip_tool
-    (tmp_path / "bip").mkdir()
-    pl.DataFrame({"EBI_CODIGO": ["1", "2", "3"], "REG_CLAVE": [178.0, 178.0, 176.0],
-                  "EBI_INS_RESPONSABLE": ["MUNICIPALIDAD DE CASTRO", "MUNICIPALIDAD DE CASTRO", "OTRA"],
-                  "EBI_INS_TECNICA": [None, "MUNICIPALIDAD DE CASTRO", None],
-                  "EBI_INS_FINANCIERAS": ["GORE", None, None]}).write_parquet(tmp_path / "bip" / "bip.parquet")
-    monkeypatch.setattr(bip_tool, "DATOS", tmp_path)
-    r = alias_en_bip("I MUNICIPALIDAD DE CASTRO", 10)
-    assert r["alias"][0]["nombre"] == "MUNICIPALIDAD DE CASTRO" and r["alias"][0]["proyectos"] == 2
-
-
 def test_claves_bip_incluyen_la_region_de_origen():
     assert claves_bip(10) == {178} and claves_bip(16) == {186, 176} and claves_bip(None) == set()
 
@@ -295,7 +259,9 @@ def _llamar(pasos, get=None):
     return asyncio.run(correr())
 
 
-def test_conector_de_pedido_a_organismo_identificado():
+def test_conector_de_pedido_a_organismo_identificado(monkeypatch, tmp_path):
+    from bip import bip_tool
+    monkeypatch.setattr(bip_tool, "DATOS", tmp_path)        # sin base local y sin red: no baja nada
     nombres, [(plan, e0), (amb, e1), (ok, e2)] = _llamar([
         ("pedido_enrutar", {"consulta": "¿La muni de Castro suele aplazar las adjudicaciones?"}),
         ("cliente_analizar", {"nombre": "castro"}),
@@ -307,7 +273,8 @@ def test_conector_de_pedido_a_organismo_identificado():
     assert amb["estado"] == "ambiguo" and "No elijas por él" in amb["siguiente_paso"]
     ok = json.loads(ok)
     assert ok["estado"] == "identificado" and ok["identidad"]["ids"] == ["100127"]
-    assert ok["bip"]["estado"] in ("sin_base", "ok", "sin_alias")
+    # Sin conexión con el CKAN el BIP queda como aviso y la identificación en Mercado Público sigue.
+    assert ok["bip"]["estado"] == "sin_conexion" and "Error de conexión con el BIP" in ok["bip"]["nota"]
     assert "no inventes" in ok["siguiente_paso"]
 
 

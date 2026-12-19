@@ -33,9 +33,12 @@ pedido_enrutar  →  accion «analisis_cliente»  →  cliente_analizar(nombre |
   (`BuscarComprador`), con consultas alternativas (SERVIU, GORE, MOP, «muni de X» →
   «municipalidad de X») y filtro de región en local. Con un código de licitación se usa el
   mandante que declara OCDS.
-- **BIP** (`bip/instituciones.py`): busca el nombre en `EBI_INS_RESPONSABLE`, `EBI_INS_TECNICA`
-  y `EBI_INS_FINANCIERAS`. Solo lee la base local: si no está, responde `sin_base` y no
-  descarga los ~336 MB.
+- **BIP**: mismo tool y mismo corte del CKAN que `proyecto_historial` (`bip_tool.asegurar_corte`
+  + `cargar()`). Lo nuevo es la búsqueda **por institución**, que el tool no tenía:
+  `Bip.instituciones` (responsable, técnica y financiera, con sus códigos) y
+  `Bip.por_institucion(nombre, region)`, que compara nombres en `bip/instituciones.py`. La
+  primera consulta en un equipo sin base baja ~336 MB. Si el CKAN no responde, el BIP queda
+  como aviso y la identificación en Mercado Público sigue.
 
 ### Lo medido el 19-12-2026
 
