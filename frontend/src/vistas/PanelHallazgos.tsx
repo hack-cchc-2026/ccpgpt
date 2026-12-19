@@ -1,7 +1,13 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import type { HerramientaChat, OpcionRecomendada } from '../api.ts'
+import type { HerramientaChat, OpcionRecomendada, Severidad } from '../api.ts'
 import { capitalizar, fechaCorta, montoCorto, nombrePropio } from '../formato.ts'
+import {
+  coberturaDesdeHallazgos,
+  seguirProyecto,
+  useProyectosSeguidos,
+  type CoberturaProyecto,
+} from '../ui/seguimiento.ts'
 import { detalleHerramienta, etiquetaHerramienta, resultadoHerramienta } from '../ui/herramientas.ts'
 
 export interface CandidatoPanel {
@@ -717,6 +723,10 @@ function TarjetaCandidato({
   ocupado: boolean
   onSeleccionar: () => void
 }) {
+  const seguidos = useProyectosSeguidos()
+  const esLicitacion = c.origen === 'Mercado Público' || c.origen === 'Local'
+  const yaSeguida = esLicitacion && seguidos.some((p) => p.codigo === c.codigo)
+
   return (
     <article className="cand-card">
       <div className="cand-card__top">
@@ -735,9 +745,27 @@ function TarjetaCandidato({
         <button type="button" className="btn-seleccionar" disabled={ocupado} onClick={onSeleccionar}>
           Seleccionar en el chat →
         </button>
-        {c.rutaLocal && (
-          <Link to={c.rutaLocal} className="panel-link">
-            Abrir ficha
+        {esLicitacion && (
+          <button
+            type="button"
+            className={`btn-seguir btn-seguir--sm${yaSeguida ? ' btn-seguir--activo' : ''}`}
+            onClick={() =>
+              seguirProyecto({
+                codigo: c.codigo,
+                nombre: c.nombre,
+                organismo: c.subtitulo || 'Mercado Público',
+                monto: c.monto,
+                etapa: 'estudio',
+                origen: 'copiloto',
+              })
+            }
+          >
+            {yaSeguida ? 'En seguimiento ✓' : '+ Seguir'}
+          </button>
+        )}
+        {esLicitacion && (
+          <Link to={`/proyecto/${encodeURIComponent(c.codigo)}`} className="panel-link">
+            Expediente →
           </Link>
         )}
       </div>
@@ -754,6 +782,7 @@ function VistaAnalisisPanel({
   ocupado: boolean
   onEnviarPrompt: (prompt: string) => void
 }) {
+  const seguidos = useProyectosSeguidos()
   const pres = (estado.presupuesto?.resumen ?? estado.riesgo?.presupuesto_al_presente ?? null) as Record<string, unknown> | null
   const riesgo = estado.riesgo
   const mc = (riesgo?.monte_carlo_oferta ?? null) as Record<string, unknown> | null
@@ -767,9 +796,81 @@ function VistaAnalisisPanel({
   const maxAbsVe = Math.max(1, ...curva.map((p) => Math.abs(num(p.valor_esperado_clp) ?? 0)))
 
   const proy = estado.proyectoActivo
+  const codigoActivo =
+    str(riesgo?.codigo) ||
+    str(estado.casoAbierto?.codigo) ||
+    estado.candidatos.find((c) => c.origen !== 'BIP')?.codigo ||
+    ''
+  const nombreActivo =
+    str(estado.casoAbierto?.nombre) ||
+    str(proy?.nombre) ||
+    estado.candidatos.find((c) => c.codigo === codigoActivo)?.nombre ||
+    (codigoActivo ? `Licitación ${codigoActivo}` : '')
+  const yaEnSeguimiento = !!codigoActivo && seguidos.some((p) => p.codigo === codigoActivo)
+
+  const guardarAnalisisEnSeguimiento = () => {
+    if (!codigoActivo) return
+    const cobertura: CoberturaProyecto = {}
+    if (riesgo) {
+      const sem = str(riesgo.semaforo_integrado)
+      cobertura.riesgo = {
+        estado: sem === 'favorable' ? 'ok' : sem === 'alto_riesgo' ? 'alta' : 'media',
+        semaforo: sem.replace('_', ' ') || 'evaluado',
+        margenPct: num(mc?.margen_esperado_pct) ?? undefined,
+        optimoClp: num(opt?.oferta_clp) ?? undefined,
+      }
+    }
+    if (proy) {
+      const desiertas = estado.licitacionesProyecto.filter((l) => /desiert/i.test(str(l.estado))).length
+      cobertura.bip = {
+        estado: desiertas > 0 ? 'alta' : 'ok',
+        codigoBip: str(proy.codigo_bip) || undefined,
+        desiertas,
+        etiqueta: str(proy.codigo_bip) ? `BIP ${str(proy.codigo_bip)}` : 'BIP consultado',
+      }
+    }
+    if (estado.hallazgos.length > 0) {
+      const hs = estado.hallazgos.map((h) => ({
+        severidad: (['alta', 'media', 'baja'].includes(str(h.severidad)) ? str(h.severidad) : 'media') as Severidad,
+      }))
+      cobertura.bases = coberturaDesdeHallazgos(hs)
+    }
+    seguirProyecto({
+      codigo: codigoActivo,
+      nombre: nombreActivo || codigoActivo,
+      organismo: str(estado.casoAbierto?.mandante) || 'Mercado Público',
+      monto: num(pres?.monto_original_clp ?? pres?.monto_publicado_clp) ?? null,
+      codigoBip: str(proy?.codigo_bip) || null,
+      etapa: 'estudio',
+      origen: 'copiloto',
+      cobertura,
+    })
+  }
 
   return (
     <div className="panel-stack">
+      {codigoActivo && (
+        <section className="panel-bloque panel-bloque--puente">
+          <div>
+            <span className="mono cand-card__cod">{codigoActivo}</span>
+            <p className="nota" style={{ margin: '2px 0 0' }}>
+              Lleva este análisis del Copiloto directo a tu tablero de Seguimiento.
+            </p>
+          </div>
+          <div className="panel-acciones" style={{ marginTop: 8 }}>
+            <button
+              type="button"
+              className={`btn-seguir${yaEnSeguimiento ? ' btn-seguir--activo' : ''}`}
+              onClick={guardarAnalisisEnSeguimiento}
+            >
+              {yaEnSeguimiento ? 'Actualizar en Seguimiento ✓' : '+ Guardar en Seguimiento'}
+            </button>
+            <Link to={`/proyecto/${encodeURIComponent(codigoActivo)}`} className="panel-link">
+              Abrir expediente →
+            </Link>
+          </div>
+        </section>
+      )}
       {pres && (
         <section className="panel-bloque">
           <div className="panel-bloque__cab">

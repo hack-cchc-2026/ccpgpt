@@ -4,43 +4,68 @@ import { HashRouter, Link, Navigate, Outlet, Route, Routes, useLocation, useNavi
 import { api, usePeticion } from './api.ts'
 import './estilo.css'
 import type { Ctx } from './ui/contexto.ts'
+import { useEmpresaMOP } from './ui/empresa.ts'
 import { Icono, type NombreIcono } from './ui/iconos.tsx'
+import { useProyectosSeguidos } from './ui/seguimiento.ts'
 import { Signo } from './ui/signo.tsx'
 import { BandejaGlass } from './vistas/Bandeja.tsx'
-import { CasoLayout } from './vistas/Caso.tsx'
 import { ConectarIA } from './vistas/ConectarIA.tsx'
-import { HallazgosGlass } from './vistas/Hallazgos.tsx'
+import { Consulta } from './vistas/Consulta.tsx'
+import { Expediente } from './vistas/Expediente.tsx'
 import { CLAVE_INICIO, Inicio } from './vistas/Inicio.tsx'
-import { Informe } from './vistas/Informe.tsx'
-import { FichaLicitacion } from './vistas/Licitacion.tsx'
-import { Oferta } from './vistas/Oferta.tsx'
 import { PerfilVista } from './vistas/Perfil.tsx'
 import { Postulacion } from './vistas/Postulacion.tsx'
-import { Presupuesto } from './vistas/Presupuesto.tsx'
-import { RiesgoCaso } from './vistas/Riesgo.tsx'
-import { Consulta } from './vistas/Consulta.tsx'
 import { CLAVE_RECORRIDO, Recorrido } from './vistas/Recorrido.tsx'
+import { Seguimiento } from './vistas/Seguimiento.tsx'
 import { abrirChat, useChatActual, useChatsRecientes } from './ui/chats.ts'
 
 document.documentElement.dataset.perfil = 'ofertante'
 
 /**
- * Barra de herramientas del panel. Agregar una herramienta nueva es sumar una línea aquí: aparece con su
- * ícono, en su grupo, y también en la barra compacta.
+ * Barra de herramientas del panel. Organizada por el flujo real de la constructora:
+ * Copiloto → Proyectos (Seguimiento, Explorar, Cruce MOP) → Tu empresa.
  */
-type Herramienta = { to: string; icono: NombreIcono; texto: string; activa: (ruta: string) => boolean; tour?: string }
+type Herramienta = {
+  to: string
+  icono: NombreIcono
+  texto: string
+  activa: (ruta: string) => boolean
+  tour?: string
+  insignia?: 'activos' | 'mop'
+}
+
 const GRUPOS: { titulo: string; items: Herramienta[] }[] = [
   {
-    titulo: 'Herramientas',
+    titulo: 'Proyectos',
     items: [
-      { to: '/', icono: 'bandeja', texto: 'Oportunidades', activa: (r) => r === '/' || r.startsWith('/caso') || r.startsWith('/licitacion') },
-      { to: '/postulacion', icono: 'postulacion', texto: 'Postulación', activa: (r) => r === '/postulacion', tour: 'postulacion-nav' },
+      {
+        to: '/',
+        icono: 'seguimiento',
+        texto: 'Seguimiento',
+        activa: (r) => r === '/' || r === '/seguimiento' || r.startsWith('/proyecto') || r.startsWith('/caso') || r.startsWith('/licitacion'),
+        tour: 'seguimiento-nav',
+        insignia: 'activos',
+      },
+      {
+        to: '/explorar',
+        icono: 'explorar',
+        texto: 'Explorar obras',
+        activa: (r) => r === '/explorar',
+        tour: 'explorar-nav',
+      },
+      {
+        to: '/postulacion',
+        icono: 'postulacion',
+        texto: 'Cruce masivo MOP',
+        activa: (r) => r === '/postulacion',
+        tour: 'postulacion-nav',
+      },
     ],
   },
   {
     titulo: 'Tu empresa',
     items: [
-      { to: '/perfil', icono: 'perfil', texto: 'Mi empresa', activa: (r) => r === '/perfil', tour: 'empresa' },
+      { to: '/perfil', icono: 'perfil', texto: 'Mi empresa', activa: (r) => r === '/perfil', tour: 'empresa', insignia: 'mop' },
       { to: '/conectar', icono: 'ia', texto: 'Conecta tu IA', activa: (r) => r === '/conectar', tour: 'conectar-ia' },
     ],
   },
@@ -73,21 +98,22 @@ function ChatsLateral({ enChat }: { enChat: boolean }) {
 }
 
 function Shell() {
-  // la plataforma es solo para el sector privado: un único panel, el de la empresa que evalúa licitaciones
   const perfil = 'ofertante' as const
   const { error: sinAgente } = usePeticion(api.config)
-  // App de IA con sesión iniciada (Codex, Claude Code): con ella piensa el agente, sin clave de API.
   const { datos: ias } = usePeticion(api.clisIA)
   const iaConectada = (ias ?? []).filter((c) => c.sesion)
+  const proyectos = useProyectosSeguidos()
+  const activosCount = proyectos.filter((p) => p.etapa !== 'cerrada').length
+  const { perfil: perfilMOP } = useEmpresaMOP()
+
   const { pathname } = useLocation()
   const ir = useNavigate()
   const [compacta, setCompacta] = useState(() => localStorage.getItem(CLAVE_COMPACTA) === '1')
   const alternarCompacta = () => setCompacta((c) => { localStorage.setItem(CLAVE_COMPACTA, c ? '0' : '1'); return !c })
-  // El copiloto queda montado una vez abierto: cambiar de menú no corta la respuesta ni borra la charla.
   const enChat = pathname === '/consulta'
   const [chatMontado, setChatMontado] = useState(enChat)
   if (enChat && !chatMontado) setChatMontado(true)
-  // el recorrido en vivo parte al entrar desde la portada (o la primera vez en este navegador)
+
   const [recorrido, setRecorrido] = useState(() => sessionStorage.getItem(CLAVE_RECORRIDO) === 'pendiente' || !localStorage.getItem(CLAVE_RECORRIDO))
   const cerrarRecorrido = () => {
     sessionStorage.removeItem(CLAVE_RECORRIDO)
@@ -98,10 +124,16 @@ function Shell() {
   // la primera visita de la sesión parte en la pantalla de inicio
   if (pathname === '/' && !sessionStorage.getItem(CLAVE_INICIO)) return <Navigate to="/inicio" replace />
 
-  const item = (to: string, icono: NombreIcono, texto: string, actual: boolean, tour?: string) => (
+  const item = (to: string, icono: NombreIcono, texto: string, actual: boolean, tour?: string, insignia?: Herramienta['insignia']) => (
     <Link to={to} className="lateral__item" aria-current={actual ? 'page' : undefined} data-tour={tour} title={compacta ? texto : undefined}>
       <Icono nombre={icono} />
       <span className="lateral__texto">{texto}</span>
+      {!compacta && insignia === 'activos' && activosCount > 0 && (
+        <span className="lateral__contador mono">{activosCount}</span>
+      )}
+      {!compacta && insignia === 'mop' && perfilMOP?.estado === 'inscrito' && (
+        <span className="lateral__mop-ok" title={`MOP vigente · ${perfilMOP.rut}`} />
+      )}
     </Link>
   )
 
@@ -135,7 +167,7 @@ function Shell() {
             {GRUPOS.map((g) => (
               <div key={g.titulo} className="lateral__seccion">
                 <p className="lateral__grupo"><span className="lateral__texto">{g.titulo}</span></p>
-                {g.items.map((h) => <div key={h.to}>{item(h.to, h.icono, h.texto, h.activa(pathname), h.tour)}</div>)}
+                {g.items.map((h) => <div key={h.to}>{item(h.to, h.icono, h.texto, h.activa(pathname), h.tour, h.insignia)}</div>)}
               </div>
             ))}
           </nav>
@@ -147,6 +179,12 @@ function Shell() {
 
         <div className="principal">
           <header className="barra">
+            {perfilMOP?.estado === 'inscrito' && (
+              <Link to="/perfil" className="agente-estado" title="Certificado MOP vigente">
+                <span className="punto" />
+                MOP · {perfilMOP.rut}
+              </Link>
+            )}
             {sinAgente ? (
               <span className="agente-estado" data-tour="agente" title="No se pudo conectar con el agente local">
                 <span className="punto punto--error" />Agente desconectado
@@ -184,19 +222,16 @@ createRoot(document.getElementById('root')!).render(
       <Routes>
         <Route path="inicio" element={<Inicio />} />
         <Route element={<Shell />}>
-          <Route index element={<BandejaGlass />} />
+          <Route index element={<Seguimiento />} />
+          <Route path="seguimiento" element={<Seguimiento />} />
+          <Route path="explorar" element={<BandejaGlass />} />
           <Route path="perfil" element={<PerfilVista />} />
           <Route path="conectar" element={<ConectarIA />} />
           <Route path="consulta" element={null} />
           <Route path="postulacion" element={<Postulacion />} />
-          <Route path="licitacion/:codigo" element={<FichaLicitacion />} />
-          <Route path="caso/:caso" element={<CasoLayout />}>
-            <Route index element={<HallazgosGlass />} />
-            <Route path="riesgo" element={<RiesgoCaso />} />
-            <Route path="presupuesto" element={<Presupuesto />} />
-            <Route path="informe" element={<Informe />} />
-            <Route path="oferta" element={<Oferta />} />
-          </Route>
+          <Route path="proyecto/:codigo" element={<Expediente />} />
+          <Route path="licitacion/:codigo" element={<Expediente />} />
+          <Route path="caso/:caso/*" element={<Expediente />} />
         </Route>
       </Routes>
     </HashRouter>
