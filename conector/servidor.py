@@ -51,7 +51,9 @@ Cómo trabajar con este conector:
   · sin_entender: no hay qué buscar; explica qué puede hacer ccpgpt y pide un código o una obra.
   · analisis_cliente: la constructora quiere conocer a un organismo comprador (si aplaza plazos,
     paga a tiempo, deja desiertas, es confiable). Llama cliente_analizar; si devuelve «ambiguo»,
-    pregunta al usuario cuál de los candidatos es y vuelve a llamarla con comprador_id.
+    pregunta al usuario cuál de los candidatos es y vuelve a llamarla con comprador_id. Ya
+    identificado, reúne sus licitaciones de obras de 5 años por tandas: mientras
+    universo.avance.completo sea false, vuelve a llamarla con los mismos argumentos.
 - presupuesto_actualizar, riesgo_hibrido_evaluar y diagnostico_armar son las únicas fuentes de
   cifras de presupuesto al presente, desierta, Monte Carlo, valor esperado y matriz de riesgo:
   no las recalcules ni las inventes, cítalas con su calculo_id (si lo traen) y repite sus
@@ -237,11 +239,15 @@ PROPIAS = [
      "annotations": {"readOnlyHint": True}},
     {"name": "cliente_analizar",
      "description": "Análisis de un cliente: un organismo comprador (municipalidad, SERVIU, MOP, gobierno "
-                    "regional…). Hoy hace la primera etapa: identificar al organismo en Mercado Público "
+                    "regional…). Primero identifica al organismo en Mercado Público "
                     "(nombre oficial e ids de comprador, que pueden ser varios para un mismo organismo) y su "
                     "nombre en el BIP si la base está en el equipo. estado: identificado, ambiguo (muestra "
-                    "los candidatos al usuario y vuelve a llamar con comprador_id) o no_encontrado. Las "
-                    "licitaciones del cliente, su historial y los patrones todavía no se calculan.",
+                    "los candidatos al usuario y vuelve a llamar con comprador_id) o no_encontrado. "
+                    "Identificado, reúne sus licitaciones de obras de los últimos 5 años (buscador de "
+                    "Mercado Público por comprador, más las que citan sus proyectos BIP) por tandas de "
+                    "~45 s: si universo.avance.completo es false, vuelve a llamar con los mismos "
+                    "argumentos. Entrega conteos por año, estado y origen y una muestra; el historial de "
+                    "cada licitación y los patrones todavía no se calculan.",
      "inputSchema": {**_OBJ, "properties": {
          "nombre": {"type": ["string", "null"],
                     "description": "Nombre del organismo como lo escribió el usuario (ej. «muni de Castro»)."},

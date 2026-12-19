@@ -1050,12 +1050,13 @@ def _plan_cliente(ruta: DecisionRuta, base: dict) -> dict:
                         {"nombre": ruta.cliente, "codigo_mp": ruta.codigo_mp, "region": ruta.region,
                          "comprador_id": None},
                         completar={"comprador_id": "solo tras una respuesta «ambiguo»: id elegido por el usuario"})],
-        "modulos_conectados": ["identificacion_cliente"],
-        "modulos_desconectados": ["universo_licitaciones", "historial_licitaciones", "metricas_cliente",
-                                  "patrones_llm"],
-        "nota": ("Análisis de cliente (etapa 1 de 5 implementada): identifica al organismo. Las licitaciones "
-                 "del cliente, su historial, las métricas y los patrones aún no están conectados: no los "
-                 "inventes ni los deduzcas; di que vienen en una próxima versión."),
+        "modulos_conectados": ["identificacion_cliente", "universo_licitaciones"],
+        "modulos_desconectados": ["historial_licitaciones", "metricas_cliente", "patrones_llm"],
+        "nota": ("Análisis de cliente (etapas 1 y 2 de 5): identifica al organismo y reúne sus licitaciones "
+                 "de obras de 5 años (Mercado Público y BIP). Si universo.avance.completo es false, vuelve a "
+                 "llamar cliente_analizar con los mismos argumentos. El historial de cada licitación, las "
+                 "métricas y los patrones aún no están conectados: no los inventes ni los deduzcas de la "
+                 "muestra; di que vienen en una próxima versión."),
     }
 
 

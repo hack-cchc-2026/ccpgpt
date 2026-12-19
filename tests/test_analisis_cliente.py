@@ -245,8 +245,9 @@ def test_con_llm_el_cliente_lo_decide_la_regla():
 
 
 # --- conector MCP ---------------------------------------------------------------------------
-def _llamar(pasos, get=None):
-    sesion = Sesion(":memory:", ocr=(None, None), get=get or red_falsa(), post=get or red_falsa())
+def _llamar(pasos, get=None, post=None):
+    sesion = Sesion(":memory:", ocr=(None, None), get=get or red_falsa(),
+                    post=post or buscador_falso({2023: 12, 2026: 3}))
 
     async def correr():
         async with Client(crear_servidor(sesion)) as c:
@@ -276,6 +277,25 @@ def test_conector_de_pedido_a_organismo_identificado(monkeypatch, tmp_path):
     # Sin conexión con el CKAN el BIP queda como aviso y la identificación en Mercado Público sigue.
     assert ok["bip"]["estado"] == "sin_conexion" and "Error de conexión con el BIP" in ok["bip"]["nota"]
     assert "no inventes" in ok["siguiente_paso"]
+    # Identificado, la misma llamada reúne el universo (aquí cabe completo en una tanda).
+    assert ok["etapa"] == "universo" and ok["universo"]["avance"]["completo"]
+    assert ok["universo"]["por_anio"] == {"2023": 12, "2026": 3}
+    assert any("BIP no disponible" in a for a in ok["universo"]["avisos"])
+
+
+def test_conector_guarda_el_universo_entre_sesiones(monkeypatch, tmp_path):
+    from bip import bip_tool
+    monkeypatch.setattr(bip_tool, "DATOS", tmp_path / "bip")
+    db = tmp_path / "c.sqlite"
+    pedidos = []
+    identidad = {"nombre": "I MUNICIPALIDAD DE CASTRO", "ids": ["100127"], "region": 10}
+    s1 = Sesion(db, ocr=(None, None), get=red_falsa(), post=buscador_falso({2024: 15}, pedidos))
+    r, bip = s1._universo_cliente(identidad, hoy=HOY)
+    assert r["avance"]["completo"] and r["avance"]["licitaciones"] == 15 and bip["estado"] == "sin_conexion"
+    n = len(pedidos)
+    s2 = Sesion(db, ocr=(None, None), get=red_falsa(), post=buscador_falso({2024: 15}, pedidos))
+    r2, _ = s2._universo_cliente(identidad, hoy=HOY)
+    assert len(pedidos) == n and r2["avance"]["licitaciones"] == 15      # mismo día: no relee MP
 
 
 @pytest.mark.parametrize("args, mensaje", [
@@ -293,3 +313,98 @@ def test_conector_sin_conexion_dice_que_es_de_mercado_publico():
         return Respuesta(url, url, 503, b"", 5)
     _, [(texto, error)] = _llamar([("cliente_analizar", {"nombre": "castro"})], get=caida)
     assert error and "Error de conexión con Mercado Público" in texto
+
+
+# --- etapa 2: universo de licitaciones ------------------------------------------------------
+from datetime import date  # noqa: E402
+
+from extractor.cliente import (avance_universo, avanzar_universo, resumen_universo,  # noqa: E402
+                               sumar_bip, universo_nuevo, ventanas_anuales)
+
+HOY = date(2026, 12, 19)
+
+
+def _bloque(codigo, anio, estado="Adjudicada a uno o varios proveedores"):
+    return (f'<div class="lic-bloq-wrap"><h2>Obra {codigo}</h2>'
+            f'<strong>ID Licitación:</strong> <span>{codigo}</span>'
+            f'<span class="clearfix estado-texto">{estado}</span>'
+            f'<p><strong>Fecha de publicación</strong></p> <span>15/03/{anio}</span></div>')
+
+
+def buscador_falso(por_anio, pedidos=None, falla_en=None):
+    """POST del buscador: devuelve por_anio[año del filtro] licitaciones, de a 10 por página."""
+    def post(filtros):
+        if pedidos is not None:
+            pedidos.append(filtros)
+        if falla_en is not None and len(pedidos) == falla_en:
+            from extractor.red import ErrorRed
+            raise ErrorRed("se cortó")
+        anio = int(filtros["fechaInicio"][:4])
+        n, pag = por_anio.get(anio, 0), filtros["pagina"]
+        codigos = [f"{anio % 100}{i:04d}-1-LP{anio % 100}" for i in range(n)][(pag - 1) * 10: pag * 10]
+        html = (f"<p>Se están encontrando {n} resultados</p>" if n else "<p>No se han encontrado</p>")
+        html += "".join(_bloque(c, anio) for c in codigos)
+        return Respuesta("u", "u", 200, html.encode(), 5)
+    return post
+
+
+def test_ventanas_anuales_cubren_cinco_anios_por_anio_calendario():
+    v = ventanas_anuales(HOY)
+    assert v[0] == ("2021-12-19", "2021-12-31") and v[-1] == ("2026-01-01", "2026-12-19")
+    assert len(v) == 6
+
+
+def test_universo_completo_lee_cada_anio_hasta_el_final():
+    u = universo_nuevo(["100127"], HOY)
+    pedidos = []
+    avanzar_universo(u, HOY, presupuesto_s=999, obtener=buscador_falso({2022: 23, 2025: 10, 2026: 4}, pedidos))
+    av = avance_universo(u)
+    assert av["completo"] and av["licitaciones"] == 37 and av["total_declarado"] == 37
+    # 2022: 3 páginas; 2025: 1 (10 justas); 2026: 1; años vacíos: 1 cada uno.
+    assert len(pedidos) == 3 + 1 + 1 + 3
+    assert all(p["compradores"] == ["100127"] for p in pedidos)
+    r = resumen_universo(u)
+    assert r["por_anio"] == {"2022": 23, "2025": 10, "2026": 4} and r["por_origen"]["MP"] == 37
+    assert len(r["muestra_recientes"]) == 10 and r["muestra_recientes"][0]["fecha_publicacion"].startswith("2026")
+
+
+def test_universo_por_tandas_sigue_donde_quedo():
+    reloj = iter(range(0, 1000, 10))        # cada lectura del reloj avanza 10 s
+    u = universo_nuevo(["1"], HOY)
+    post = buscador_falso({2022: 50})
+    avanzar_universo(u, HOY, presupuesto_s=25, obtener=post, reloj=lambda: next(reloj))
+    assert not avance_universo(u)["completo"]
+    leidas = avance_universo(u)["paginas_leidas"]
+    pedidos = []
+    avanzar_universo(u, HOY, presupuesto_s=999, obtener=buscador_falso({2022: 50}, pedidos))
+    assert avance_universo(u)["completo"] and avance_universo(u)["licitaciones"] == 50
+    assert sum(1 for p in pedidos) == avance_universo(u)["paginas_leidas"] - leidas  # sin releer
+
+
+def test_universo_error_de_red_no_pierde_lo_avanzado():
+    u = universo_nuevo(["1"], HOY)
+    pedidos = []
+    avanzar_universo(u, HOY, presupuesto_s=999, obtener=buscador_falso({2022: 30}, pedidos, falla_en=3))
+    assert u["error"] == "se cortó" and avance_universo(u)["licitaciones"] == 10
+    avanzar_universo(u, HOY, presupuesto_s=999, obtener=buscador_falso({2022: 30}))
+    assert "error" not in u and avance_universo(u)["completo"] and avance_universo(u)["licitaciones"] == 30
+
+
+def test_universo_de_otro_dia_relee_lo_reciente():
+    u = universo_nuevo(["1"], HOY)
+    avanzar_universo(u, HOY, presupuesto_s=999, obtener=buscador_falso({2022: 5, 2026: 5}))
+    pedidos = []
+    avanzar_universo(u, date(2026, 12, 20), presupuesto_s=999, obtener=buscador_falso({2022: 5, 2026: 6}, pedidos))
+    assert len(pedidos) == 1 and avance_universo(u)["licitaciones"] == 11
+
+
+def test_sumar_bip_marca_ambos_y_las_de_otro_comprador():
+    u = universo_nuevo(["1"], HOY)
+    avanzar_universo(u, HOY, presupuesto_s=999, obtener=buscador_falso({2023: 2}))
+    propia = next(iter(u["licitaciones"]))
+    sumar_bip(u, {"30123456": [{"codigo": propia}, {"codigo": "999-1-LP24", "nombre": "x",
+                                                     "fecha_publicacion": "2024-01-02"}]})
+    assert u["licitaciones"][propia]["origen"] == ["MP", "BIP"]
+    ajena = u["licitaciones"]["999-1-LP24"]
+    assert ajena["origen"] == ["BIP"] and ajena["otro_comprador"] and ajena["codigos_bip"] == ["30123456"]
+    assert resumen_universo(u)["por_origen"] == {"MP": 1, "BIP": 1, "ambos": 1}

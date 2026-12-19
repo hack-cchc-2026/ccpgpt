@@ -18,13 +18,16 @@ mandante que declara OCDS. Medido el 19-12-2026:
 Solo guarda nombres e ids de organismos públicos, nunca de personas.
 """
 import re
+import time
 import unicodedata
+from datetime import date, timedelta
 
 from extractor import ocds
-from extractor.busqueda import (REGIONES, ROMANOS, ErrorBusqueda, region_de_comuna,
+from extractor.busqueda import (CATEGORIAS, POR_PAGINA, REGIONES, ROMANOS, ErrorBusqueda,
+                                _filtros, leer_resultados, region_de_comuna,
                                 resolver_comprador)
 from extractor.normalizar import CODIGO
-from extractor.red import ErrorRed, get
+from extractor.red import ErrorRed, get, post_buscador
 
 MAX_CONSULTAS = 4          # llamadas al autocompletar por identificación (~1 s cada una)
 MAX_CANDIDATOS = 10
@@ -264,3 +267,132 @@ def _codigo_region(region) -> int | None:
 
 def _identidad(g: dict) -> dict:
     return {"nombre": g["nombre"], "ids": g["ids"], "region": g["region"]}
+
+
+# --- Etapa 3: universo de licitaciones del cliente ---------------------------------------------
+# Medido el 19-12-2026 (estado «todas», rubros de obras, ids del comprador): Municipalidad de Castro
+# 231 licitaciones en 5 años (24 páginas, ~45 s); SERVIU Los Lagos 153; MOP (11 ids) 6.135 (~614
+# páginas, ~15 min). El filtro de fechas es por fecha de publicación; sin fechas el buscador trae
+# solo lo reciente. El orden de las páginas es estable y se puede paginar hasta el final (más
+# allá responde 0). Por eso se lee por años y por tandas: cada llamada avanza lo que alcanza en
+# su presupuesto de tiempo y el estado se guarda para seguir en la siguiente.
+ANIOS_UNIVERSO = 5
+PRESUPUESTO_S = 45            # por llamada: los clientes MCP cortan herramientas largas
+REFRESCO_DIAS = 1             # la ventana que incluye hoy se relee si el estado es de otro día
+ORDEN_RELEVANCIA = 1
+CAMPOS_FILA = ("codigo", "nombre", "tipo", "estado", "monto_clp", "fecha_publicacion",
+               "fecha_cierre", "organismo", "compras_12m", "reclamos_pago_12m", "url_ficha")
+
+
+def ventanas_anuales(hoy: date, anios: int = ANIOS_UNIVERSO) -> list[tuple[str, str]]:
+    """[(desde, hasta)] por año calendario, de hoy menos `anios` años hasta hoy."""
+    inicio = date(hoy.year - anios, hoy.month, min(hoy.day, 28))
+    salida, d = [], inicio
+    while d <= hoy:
+        fin = min(date(d.year, 12, 31), hoy)
+        salida.append((d.isoformat(), fin.isoformat()))
+        d = fin + timedelta(days=1)
+    return salida
+
+
+def universo_nuevo(ids: list[str], hoy: date, anios: int = ANIOS_UNIVERSO) -> dict:
+    return {"ids": sorted(ids), "categoria": "obras", "creado": hoy.isoformat(), "actualizado": None,
+            "ventanas": [{"desde": d, "hasta": h, "total": None, "paginas": 0, "completa": False}
+                         for d, h in ventanas_anuales(hoy, anios)],
+            "licitaciones": {}}
+
+
+def avanzar_universo(universo: dict, hoy: date, presupuesto_s: float = PRESUPUESTO_S,
+                     obtener=post_buscador, reloj=time.monotonic) -> dict:
+    """Lee páginas del buscador hasta completar todas las ventanas o agotar el presupuesto.
+
+    Modifica y devuelve `universo`. Un error de red no pierde lo avanzado: queda en
+    universo["error"] y quien llama guarda el estado antes de avisar."""
+    universo.pop("error", None)
+    hoy_txt = hoy.isoformat()
+    if universo.get("actualizado") and universo["actualizado"] != hoy_txt:
+        for v in universo["ventanas"]:       # lo reciente cambia (adjudicaciones, desiertas)
+            if date.fromisoformat(v["hasta"]) >= hoy - timedelta(days=30):
+                v.update(total=None, paginas=0, completa=False)
+    rubros = list(CATEGORIAS[universo.get("categoria", "obras")])
+    t0 = reloj()
+    for v in universo["ventanas"]:
+        while not v["completa"]:
+            if reloj() - t0 >= presupuesto_s:
+                return universo
+            filtros = _filtros("", -1, -1, -1, ORDEN_RELEVANCIA, v["paginas"] + 1, rubros,
+                               universo["ids"], None, None, (), v["desde"], v["hasta"])
+            try:
+                r = obtener(filtros)
+                if r.estado != 200:
+                    raise ErrorRed(f"El buscador de Mercado Público respondió HTTP {r.estado}")
+            except ErrorRed as e:
+                universo["error"] = str(e)
+                return universo
+            total, filas = leer_resultados(r.cuerpo.decode("utf-8", errors="replace"))
+            if total is None and not filas:
+                raise ErrorBusqueda("No pude leer la respuesta del buscador: Mercado Público "
+                                    "puede haber cambiado la página.")
+            v["paginas"] += 1
+            if v["total"] is None or (total and v["paginas"] == 1):
+                v["total"] = total or 0
+            for f in filas:
+                universo["licitaciones"][f["codigo"]] = {**{k: f.get(k) for k in CAMPOS_FILA},
+                                                         "origen": ["MP"]}
+            v["completa"] = len(filas) < POR_PAGINA or v["paginas"] * POR_PAGINA >= (v["total"] or 0)
+            universo["actualizado"] = hoy_txt
+    universo["actualizado"] = hoy_txt
+    return universo
+
+
+def avance_universo(universo: dict) -> dict:
+    """Cuánto falta: páginas leídas y estimadas, licitaciones y si quedó completo."""
+    vs = universo["ventanas"]
+    leidas = sum(v["paginas"] for v in vs)
+    estimadas = sum(-(-v["total"] // POR_PAGINA) if v["total"] is not None else 1 for v in vs)
+    declarado = sum(v["total"] or 0 for v in vs)
+    completo = all(v["completa"] for v in vs)
+    return {"completo": completo, "paginas_leidas": leidas, "paginas_estimadas": max(leidas, estimadas),
+            "licitaciones": len(universo["licitaciones"]), "total_declarado": declarado,
+            "ventanas_pendientes": [f"{v['desde']} a {v['hasta']}" for v in vs if not v["completa"]]}
+
+
+def sumar_bip(universo: dict, enlaces: dict[str, list[dict]]) -> None:
+    """Marca las licitaciones ligadas a proyectos BIP del cliente. enlaces: {codigo_bip: [licitación]}
+    (lo que trae bip.licitaciones.buscar_licitaciones por código). Una licitación que el buscador
+    del comprador no trajo entra con origen «BIP» y otro_comprador (otro organismo la licitó)."""
+    lic = universo["licitaciones"]
+    for codigo_bip, filas in enlaces.items():
+        for f in filas:
+            x = lic.get(f["codigo"])
+            if x is None:
+                x = lic[f["codigo"]] = {**{k: f.get(k) for k in CAMPOS_FILA}, "origen": [],
+                                        "otro_comprador": True}
+            if "BIP" not in x["origen"]:
+                x["origen"].append("BIP")
+            x.setdefault("codigos_bip", [])
+            if codigo_bip not in x["codigos_bip"]:
+                x["codigos_bip"].append(codigo_bip)
+
+
+def resumen_universo(universo: dict, muestra: int = 10) -> dict:
+    """Lo que vuelve a la IA: conteos y una muestra. La lista completa queda guardada para las
+    etapas de historial y métricas (no se le pasan cientos de filas al LLM)."""
+    lic = list(universo["licitaciones"].values())
+    por_anio: dict[str, int] = {}
+    por_estado: dict[str, int] = {}
+    for x in lic:
+        a = (x.get("fecha_publicacion") or "")[:4] or "sin fecha"
+        por_anio[a] = por_anio.get(a, 0) + 1
+        e = x.get("estado") or "sin estado"
+        por_estado[e] = por_estado.get(e, 0) + 1
+    origen = {"MP": 0, "BIP": 0, "ambos": 0}
+    for x in lic:
+        o = x.get("origen") or []
+        origen["ambos" if len(o) == 2 else (o[0] if o else "MP")] += 1
+    recientes = sorted(lic, key=lambda x: x.get("fecha_publicacion") or "", reverse=True)[:muestra]
+    return {"avance": avance_universo(universo), "por_anio": dict(sorted(por_anio.items())),
+            "por_estado": dict(sorted(por_estado.items(), key=lambda kv: -kv[1])), "por_origen": origen,
+            "periodo": {"desde": universo["ventanas"][0]["desde"], "hasta": universo["ventanas"][-1]["hasta"]},
+            "muestra_recientes": [{k: x.get(k) for k in ("codigo", "nombre", "estado", "fecha_publicacion",
+                                                          "monto_clp", "origen")} for x in recientes]}

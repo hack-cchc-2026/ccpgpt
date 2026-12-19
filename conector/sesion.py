@@ -10,6 +10,8 @@ import os
 import re
 import sqlite3
 import threading
+import time
+from datetime import date
 from pathlib import Path
 
 from agente.contexto.armado import SYSTEM_MODO, herramientas_disponibles
@@ -150,6 +152,8 @@ _CLAVES_IDENTIFICADOR = {"codigo_bip", "bip", "codigos_bip", "codigos", "codigos
 
 
 MAX_CODIGOS_BIP_MOSTRADOS = 20
+PRESUPUESTO_MINIMO_S = 10        # aunque el BIP se haya comido el presupuesto, algo avanza MP
+MAX_CODIGOS_BIP_UNIVERSO = 60   # códigos BIP del cliente que se buscan en MP (~3 s cada uno)
 
 
 def _alias_bip(identidad: dict) -> dict:
@@ -243,6 +247,7 @@ class Sesion:
         self._descargas_fijas = dir_descargas is not None
         self.dir_descargas = Path(dir_descargas) if dir_descargas else _dir_descargas_por_defecto()
         self.db.execute("CREATE TABLE IF NOT EXISTS conector (clave TEXT PRIMARY KEY, valor TEXT)")
+        self.db.execute("CREATE TABLE IF NOT EXISTS cliente_universo (clave TEXT PRIMARY KEY, valor TEXT)")
         self.db.commit()
 
     # --- Licitaciones disponibles -----------------------------------------------------
@@ -437,11 +442,21 @@ class Sesion:
             raise ErrorConector(str(e)) from e
         salida = {"etapa": "identificacion", **r}
         if r["estado"] == "identificado":
-            salida["bip"] = _alias_bip(r["identidad"])
-            salida["siguiente_paso"] = (
-                "Confirma al usuario el organismo identificado (nombre y región). Las siguientes etapas "
-                "(licitaciones del cliente en 5 años, historial, métricas y patrones) aún no están "
-                "conectadas: dilo y no inventes cifras ni patrones del cliente.")
+            salida["etapa"] = "universo"
+            salida["universo"], salida["bip"] = self._universo_cliente(r["identidad"])
+            av = salida["universo"]["avance"]
+            if av["completo"]:
+                salida["siguiente_paso"] = (
+                    "Confirma al usuario el organismo (nombre y región) y resume su universo de licitaciones de "
+                    "obras en 5 años con los conteos entregados (por año, estado y origen). El historial de cada "
+                    "licitación, las métricas y los patrones aún no están conectados: dilo y no inventes cifras "
+                    "ni patrones del cliente.")
+            else:
+                salida["siguiente_paso"] = (
+                    f"El universo va en {av['paginas_leidas']} de ~{av['paginas_estimadas']} páginas "
+                    f"({av['licitaciones']} licitaciones). Dile al usuario en una línea que sigue la lectura y "
+                    "vuelve a llamar cliente_analizar con los MISMOS argumentos (incluido comprador_id si lo "
+                    "usaste) hasta que avance.completo sea true. No concluyas nada con el universo parcial.")
         elif r["estado"] == "ambiguo":
             salida["siguiente_paso"] = (
                 "Muestra al usuario los candidatos (nombre y región) y pregúntale cuál es. Con su respuesta, "
@@ -452,6 +467,94 @@ class Sesion:
                 "Dile al usuario que no se encontró el organismo en Mercado Público y pídele el nombre "
                 "oficial (ej. «Municipalidad de …») o el código de una de sus licitaciones.")
         return _sin_pii(salida)
+
+    # Universo del cliente: se guarda entre llamadas porque un organismo grande (MOP: ~600 páginas)
+    # no cabe en una sola llamada de herramienta.
+    def _universo_guardado(self, ids: list[str]) -> dict | None:
+        fila = self.db.execute("SELECT valor FROM cliente_universo WHERE clave = ?",
+                               (",".join(sorted(ids)),)).fetchone()
+        return json.loads(fila[0]) if fila else None
+
+    def _guardar_universo(self, u: dict) -> None:
+        self.db.execute("INSERT OR REPLACE INTO cliente_universo (clave, valor) VALUES (?, ?)",
+                        (",".join(u["ids"]), json.dumps(u, ensure_ascii=False)))
+        self.db.commit()
+
+    def _universo_cliente(self, identidad: dict, hoy: date | None = None,
+                          presupuesto_s: float | None = None) -> tuple[dict, dict]:
+        """Avanza el universo lo que quepa en el presupuesto y devuelve (resumen, alias BIP).
+
+        El alias BIP se pide una vez al día y se guarda con el universo: si el CKAN no responde,
+        cada llamada pagaría su timeout."""
+        from extractor import cliente as c
+        hoy = hoy or date.today()
+        inicio = time.monotonic()
+        presupuesto = c.PRESUPUESTO_S if presupuesto_s is None else presupuesto_s
+        u = self._universo_guardado(identidad["ids"]) or c.universo_nuevo(identidad["ids"], hoy)
+        if u.get("alias_bip_dia") != hoy.isoformat():
+            u["alias_bip"], u["alias_bip_dia"] = _alias_bip(identidad), hoy.isoformat()
+        bip = u["alias_bip"]
+        try:
+            resto = max(PRESUPUESTO_MINIMO_S, presupuesto - (time.monotonic() - inicio))
+            c.avanzar_universo(u, hoy, presupuesto_s=resto, obtener=self._post)
+        finally:
+            self._guardar_universo(u)
+        avisos = []
+        if u.get("error"):
+            avisos.append(mensaje_sin_conexion("MP", u["error"]))
+        if all(v["completa"] for v in u["ventanas"]):
+            resto = max(0.0, presupuesto - (time.monotonic() - inicio))
+            avisos += self._enlazar_bip(u, identidad, bip, hoy, resto)
+            self._guardar_universo(u)
+        r = c.resumen_universo(u)
+        r["bip"] = {k: v for k, v in u.get("bip", {"estado": bip.get("estado")}).items() if k != "hechos"}
+        if r["bip"].get("pendientes") is None:
+            r["bip"].pop("pendientes", None)
+        elif r["bip"]["pendientes"]:
+            r["avance"]["completo"] = False
+            r["bip"]["pendientes"] = len(r["bip"]["pendientes"])
+        r["avisos"] = avisos
+        return r, bip
+
+    def _enlazar_bip(self, u: dict, identidad: dict, bip: dict, hoy: date, presupuesto_s: float) -> list[str]:
+        """Suma las licitaciones que citan los códigos BIP de los proyectos del cliente (de ahí salen
+        las que licitó otro organismo, ej. una Dirección del MOP mandatada por el municipio)."""
+        estado = u.setdefault("bip", {"estado": bip.get("estado"), "pendientes": None, "hechos": [],
+                                      "codigos_omitidos": 0})
+        if bip.get("estado") != "ok":
+            estado["estado"] = bip.get("estado")
+            return [f"BIP no disponible ({bip.get('estado')}): el universo es solo de Mercado Público."]
+        if estado["pendientes"] is None:
+            try:
+                from bip import bip_tool
+                alias = bip_tool.cargar().por_institucion(identidad["nombre"], identidad.get("region"))
+            except Exception as e:  # noqa: BLE001 — el BIP es complemento
+                estado["estado"] = "error"
+                return [f"No se pudo leer el BIP para enlazar licitaciones ({type(e).__name__})."]
+            codigos = sorted({k for a in alias["alias"] for k in a["codigos_bip"]}, reverse=True)
+            estado["pendientes"] = codigos[:MAX_CODIGOS_BIP_UNIVERSO]
+            estado["codigos_omitidos"] = max(0, len(codigos) - MAX_CODIGOS_BIP_UNIVERSO)
+        from functools import partial
+
+        from bip.licitaciones import buscar_licitaciones
+        from extractor.busqueda import buscar
+        anio = hoy.year - 5
+        t0, enlaces = time.monotonic(), {}
+        while estado["pendientes"] and time.monotonic() - t0 < presupuesto_s:
+            cod = estado["pendientes"].pop(0)
+            r = buscar_licitaciones(cod, desde=anio, buscar=partial(buscar, obtener=self._post,
+                                                                    obtener_get=self._get))
+            enlaces[cod] = [x for x in r["licitaciones"] if x["confianza"] == "confirmada"
+                            and (x.get("fecha_publicacion") or "") >= u["ventanas"][0]["desde"]]
+            estado["hechos"].append(cod)
+        from extractor.cliente import sumar_bip
+        sumar_bip(u, enlaces)
+        estado["completo"] = not estado["pendientes"]
+        estado["estado"] = "ok"
+        if estado["codigos_omitidos"]:
+            return [f"Se enlazaron los {MAX_CODIGOS_BIP_UNIVERSO} proyectos BIP más recientes del cliente; "
+                    f"quedaron {estado['codigos_omitidos']} sin revisar."]
+        return []
 
     def proyecto(self, consulta: str | None) -> dict:
         if consulta is not None and not isinstance(consulta, str):
