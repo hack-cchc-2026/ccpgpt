@@ -200,6 +200,11 @@ CREATE TABLE IF NOT EXISTS analisis_cliente_licitacion (
   PRIMARY KEY (clave, codigo)
 );
 CREATE INDEX IF NOT EXISTS analisis_cliente_codigo ON analisis_cliente_licitacion(codigo);
+-- Vínculo explícito: el análisis se pidió desde ese proyecto.
+CREATE TABLE IF NOT EXISTS analisis_cliente_vinculo (
+  codigo TEXT PRIMARY KEY,
+  clave  TEXT NOT NULL REFERENCES analisis_cliente(clave) ON DELETE CASCADE
+);
 """
 
 
@@ -561,6 +566,9 @@ def _vinculo(c: sqlite3.Connection, clientes: list[dict], codigo: str | None, or
     if not clientes:
         return None
     codigo, por_clave = _codigo(codigo) or "", {x["clave"]: x for x in clientes}
+    pedido = c.execute("SELECT clave FROM analisis_cliente_vinculo WHERE codigo = ?", (codigo,)).fetchone()
+    if pedido and pedido["clave"] in por_clave:
+        return por_clave[pedido["clave"]]
     exactas = c.execute("SELECT clave, propia FROM analisis_cliente_licitacion WHERE codigo = ? ORDER BY propia DESC",
                         (codigo,)).fetchall()
     if exactas and exactas[0]["propia"]:
@@ -584,13 +592,32 @@ def _resumen_cliente(x: dict) -> dict:
             "sintesis": (x["patrones"] or {}).get("sintesis"), "patrones_fecha": (x["patrones"] or {}).get("fecha")}
 
 
+def cliente_vincular(codigo: str, ids: list) -> None:
+    with closing(conectar()) as c, c:
+        c.execute("INSERT OR REPLACE INTO analisis_cliente_vinculo VALUES (?,?)", (_codigo(codigo), clave_cliente(ids)))
+
+
+def cliente_completo(codigo: str | None, organismo: str | None = None) -> dict | None:
+    """Todo lo guardado del organismo que está detrás de una licitación, con su extracción cruda."""
+    with closing(conectar()) as c:
+        x = _vinculo(c, _clientes(c), codigo, organismo or _organismo_seguido(c, codigo))
+        if not x:
+            return None
+        crudo = [json.loads(r[0]) for r in
+                 c.execute("SELECT datos_json FROM analisis_cliente_licitacion WHERE clave = ? ORDER BY codigo", (x["clave"],))]
+    return {"nombre": x["nombre"], "datos": x["datos"], "patrones": x["patrones"], "resumen": _resumen_cliente(x),
+            "licitaciones": crudo}
+
+
+def _organismo_seguido(c: sqlite3.Connection, codigo: str | None) -> str | None:
+    r = c.execute("SELECT datos FROM proyecto_seguido WHERE codigo = ?", (_codigo(codigo),)).fetchone()
+    return json.loads(r["datos"]).get("organismo") if r else None
+
+
 def cliente_de(codigo: str | None, organismo: str | None = None) -> dict | None:
     """Análisis guardado del organismo que está detrás de una licitación (None si no se ha analizado)."""
     with closing(conectar()) as c:
-        if not organismo:
-            r = c.execute("SELECT datos FROM proyecto_seguido WHERE codigo = ?", (_codigo(codigo),)).fetchone()
-            organismo = json.loads(r["datos"]).get("organismo") if r else None
-        x = _vinculo(c, _clientes(c), codigo, organismo)
+        x = _vinculo(c, _clientes(c), codigo, organismo or _organismo_seguido(c, codigo))
     return _resumen_cliente(x) if x else None
 
 
@@ -653,8 +680,7 @@ def cliente_consultar(cliente: str | None = None, codigo_mp: str | None = None, 
         if cliente:
             hallados = _buscar_cliente(clientes, str(cliente))
         else:
-            r = c.execute("SELECT datos FROM proyecto_seguido WHERE codigo = ?", (_codigo(codigo_mp),)).fetchone()
-            v = _vinculo(c, clientes, codigo_mp, json.loads(r["datos"]).get("organismo") if r else None)
+            v = _vinculo(c, clientes, codigo_mp, _organismo_seguido(c, codigo_mp))
             hallados = [v] if v else []
         if len(hallados) != 1:
             return {"estado": "ambiguo" if hallados else "sin_analisis",

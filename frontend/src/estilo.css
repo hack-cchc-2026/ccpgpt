@@ -2263,7 +2263,7 @@ button.ranking__fila:hover, button.ranking__fila.activo { background: color-mix(
 
 /* Mini-roadmap de 5 segmentos finos */
 .kcard__progreso { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
-.kcard__barras { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; flex: 1; }
+.kcard__barras { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; flex: 1; }
 .kcard__seg {
   height: 4px;
   padding: 0;
@@ -2468,16 +2468,16 @@ button.ranking__fila:hover, button.ranking__fila.activo { background: color-mix(
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(5, minmax(112px, 1fr));
+  grid-template-columns: repeat(6, minmax(112px, 1fr));
   gap: 6px;
-  min-width: 580px;
+  min-width: 702px;
 }
-/* Riel horizontal continuo que une el centro del paso 1 con el centro del paso 5 */
+/* Riel horizontal continuo que une el centro del paso 1 con el centro del paso 6 */
 .roadmap__riel {
   position: absolute;
   top: 23px;
-  left: 10%;
-  right: 10%;
+  left: 8.33%;
+  right: 8.33%;
   height: 2px;
   border-radius: 999px;
   background: color-mix(in oklab, var(--ink) 14%, transparent);
@@ -2627,3 +2627,47 @@ button.ranking__fila:hover, button.ranking__fila.activo { background: color-mix(
   .agenda-item { grid-template-columns: 12px 1fr auto; }
   .agenda-item__tipo, .agenda-item__obra { grid-column: 2; }
 }
+
+/* ---------- Expediente, paso 4: análisis del cliente ---------- */
+.ranking--ancha .ranking__fila { grid-template-columns: minmax(0, 170px) minmax(24px, 1fr) 40px; }
+.cli .nota { margin-top: 10px; }
+.cli-invita { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
+.cli-invita .tarjeta__t { font-size: 20px; margin: 0; }
+.cli-invita .texto { max-width: 68ch; margin: 0; }
+.cli-cab { flex-wrap: wrap; }
+.cli-cab .tarjeta__t { margin: 0; }
+.cli-cab .nota { margin-top: 4px; }
+.cli-cab__acc { display: flex; flex-wrap: wrap; gap: 8px; }
+.cli-cifras { margin: 20px 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(138px, 1fr)); gap: 18px; }
+.cli-cifras dt { font-size: 12.5px; color: var(--muted); }
+.cli-cifras dd { margin: 4px 0 2px; font: 500 24px/1.15 var(--font-display); letter-spacing: -.02em; }
+.cli-cifras small { font-size: 12px; color: var(--muted); }
+.cli-rejilla { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.cli-ancho { grid-column: 1 / -1; }
+.cli-relicita { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; font-size: 13.5px; line-height: 1.4; }
+.cli-relicita small { display: block; margin-top: 2px; font-size: 12px; }
+.cli-avance { width: 100%; display: flex; flex-direction: column; gap: 8px; margin-top: 14px; font-size: 13.5px; }
+.cli-avance__pista { height: 6px; border-radius: 6px; background: color-mix(in oklab, var(--ink) 9%, transparent); }
+.cli-avance__pista span { display: block; height: 100%; border-radius: inherit; background: var(--modo); transition: width 400ms var(--ease-ui); }
+.cli-avance .nota { margin: 0; }
+.cli-elegir { display: flex; flex-wrap: wrap; gap: 8px; }
+.cli-elegir .texto { flex-basis: 100%; }
+.cli-plegable + .cli-plegable { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.cli-plegable summary { cursor: pointer; font-size: 14px; }
+.cli-plegable .chat-md__tabla, .cli-doc { margin-top: 12px; }
+.cli-doc { max-height: 560px; overflow-y: auto; padding-right: 8px; }
+.cli-chat .chat-cab .tarjeta__t { margin: 0; }
+.cli-chat .chat-cab .nota { margin: 4px 0 0; }
+.cli-chat__hilo { max-height: 520px; overflow-y: auto; padding: 18px 20px; }
+.cli-chat__op { padding: 14px 18px; margin: 0; }
+.apiladas__leyenda { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0; padding: 0; font-size: 12.5px; color: var(--muted); }
+.apiladas__leyenda li { display: flex; align-items: center; gap: 7px; }
+.apiladas__leyenda i { width: 10px; height: 10px; border-radius: 3px; }
+.apiladas__plano { display: flex; align-items: flex-end; gap: 8px; height: 220px; margin-top: 16px; padding-bottom: 24px; }
+.apiladas__c { flex: 1; height: 100%; position: relative; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; border-radius: 6px; outline: none; }
+.apiladas__c:hover, .apiladas__c:focus-visible { background: color-mix(in oklab, var(--ink) 5%, transparent); }
+.apiladas__v { font: 500 12px/1 var(--font-mono); margin-bottom: 6px; }
+.apiladas__barra { width: 24px; flex: none; min-height: 2px; display: flex; flex-direction: column; gap: 2px; border-radius: 4px 4px 0 0; overflow: hidden; }
+.apiladas__barra span { flex-basis: 0; min-height: 2px; }
+.apiladas__t { position: absolute; bottom: -20px; font: 400 12px/1 var(--font-mono); color: var(--muted); }
+@media (max-width: 900px) { .cli-rejilla { grid-template-columns: minmax(0, 1fr); } }

@@ -41,18 +41,20 @@ import {
 } from '../ui/seguimiento.ts'
 import { HallazgosGlass } from './Hallazgos.tsx'
 import { HistoriaProyecto } from './HistoriaProyecto.tsx'
+import { PasoCliente } from './PasoCliente.tsx'
 import { Oferta } from './Oferta.tsx'
 import { Presupuesto } from './Presupuesto.tsx'
 import { AnalisisRiesgo } from './Riesgo.tsx'
 
-type PasoId = 'resumen' | 'historia' | 'bases' | 'precio' | 'postulacion'
+type PasoId = 'resumen' | 'historia' | 'bases' | 'cliente' | 'precio' | 'postulacion'
 
 const PASOS: { id: PasoId; num: string; titulo: string; sub: string }[] = [
   { id: 'resumen', num: '1', titulo: 'Resumen y MOP', sub: '¿Puedo postular?' },
   { id: 'historia', num: '2', titulo: 'Historia BIP/SEIA', sub: '¿Tiene bandera roja?' },
   { id: 'bases', num: '3', titulo: 'Bases y hallazgos', sub: '¿Qué trampas hay?' },
-  { id: 'precio', num: '4', titulo: 'Precio y riesgo', sub: '¿A cuánto oferto?' },
-  { id: 'postulacion', num: '5', titulo: 'Postulación y foro', sub: '¿Qué entrego?' },
+  { id: 'cliente', num: '4', titulo: 'Análisis del cliente', sub: '¿Cómo se comporta?' },
+  { id: 'precio', num: '5', titulo: 'Precio y riesgo', sub: '¿A cuánto oferto?' },
+  { id: 'postulacion', num: '6', titulo: 'Postulación y foro', sub: '¿Qué entrego?' },
 ]
 
 const urlMercado = (codigo: string) =>
@@ -63,7 +65,7 @@ const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFi
 
 /**
  * Expediente unificado de una licitación o proyecto.
- * Reúne en 5 pasos ordenados: Ficha + DS 75, Historia BIP/SEIA, Bases y hallazgos F4,
+ * Reúne en 6 pasos ordenados: Ficha + DS 75, Historia BIP/SEIA, Bases y hallazgos F4, Análisis del cliente,
  * Simulador de precio/riesgo + Comparables, y Paquete de postulación + Foro + Checklist.
  */
 export function Expediente() {
@@ -136,7 +138,7 @@ export function Expediente() {
       activo = false
     }
   }, [codigoCanonico, organismo, casoIlustrativo])
-  const cliente = casoIlustrativo ? null : (seguido?.cliente ?? clienteMemoria)
+  const cliente = casoIlustrativo ? null : (clienteMemoria ?? seguido?.cliente ?? null)
 
   // Paso activo en la URL (?paso=...)
   const pasoParam = searchParams.get('paso') as PasoId | null
@@ -399,6 +401,10 @@ export function Expediente() {
       if (cob?.bases) return { tono: cob.bases.estado, detalle: `${cob.bases.total} hallazgos` }
       return { tono: null, detalle: 'Pendiente' }
     }
+    if (id === 'cliente') {
+      if (!cliente?.con_metricas) return { tono: null, detalle: 'Sin analizar' }
+      return { tono: cliente.preliminar ? 'media' : 'ok', detalle: `${cliente.licitaciones ?? 0} licitaciones` }
+    }
     if (id === 'precio') {
       if (cob?.riesgo) {
         return {
@@ -426,7 +432,7 @@ export function Expediente() {
 
   const hito = proximoHito(fechas)
 
-  if (cargandoViva) {
+  if (cargandoViva && necesitaViva) {
     return (
       <section className="tarjeta vidrio" aria-busy="true">
         <h2 className="tarjeta__t">Cargando expediente {codigoCanonico}…</h2>
@@ -549,7 +555,7 @@ export function Expediente() {
         </div>
       </section>
 
-      {/* ROADMAP / FLUJO CONECTADO DE 5 PASOS */}
+      {/* ROADMAP / FLUJO CONECTADO DE 6 PASOS */}
       <nav className="roadmap vidrio" aria-label="Flujo de decisión del expediente">
         <div className="roadmap__cab">
           <div className="roadmap__tit">
@@ -603,7 +609,6 @@ export function Expediente() {
           {paso === 'resumen' && (
             <PasoResumen
               codigo={codigoCanonico}
-              cliente={cliente}
               fichaMP={fichaMP}
               fechas={fechas}
               rut={rut}
@@ -664,6 +669,10 @@ export function Expediente() {
                 onAbrirCopiloto={abrirEnCopiloto}
               />
             )
+          )}
+
+          {paso === 'cliente' && (
+            <PasoCliente codigo={codigoCanonico} organismo={organismo} ficticia={!!casoIlustrativo} onGuardado={setClienteMemoria} />
           )}
 
           {paso === 'precio' && (
@@ -736,7 +745,6 @@ export function Expediente() {
 
 function PasoResumen({
   codigo,
-  cliente,
   fichaMP,
   fechas,
   rut,
@@ -750,7 +758,6 @@ function PasoResumen({
   onIrAPaso,
 }: {
   codigo: string
-  cliente: ClienteAnalizado | null
   fichaMP: FichaMP | null
   fechas: FechasProyecto
   rut: string
@@ -819,23 +826,6 @@ function PasoResumen({
           <section className="tarjeta vidrio">
             <h2 className="tarjeta__t">Qué se contrata</h2>
             <p className="texto">{fichaMP.descripcion}</p>
-          </section>
-        )}
-
-        {cliente?.con_metricas && (
-          <section className="tarjeta vidrio">
-            <h2 className="tarjeta__t">Cómo se comporta este cliente</h2>
-            <p className="nota">
-              {nombrePropio(cliente.nombre)} · {cliente.con_historial ?? '—'} de {cliente.licitaciones ?? '—'} licitaciones de
-              obras de los últimos 5 años · {fechaCorta(cliente.fecha)}
-              {cliente.preliminar ? ' · preliminar' : ''}
-            </p>
-            <ul className="cliente-analisis__lista">
-              {(cliente.patrones.length ? cliente.patrones : cliente.senales.map((s) => s.texto)).map((t) => (
-                <li key={t}>{t}</li>
-              ))}
-            </ul>
-            {cliente.sintesis && <p className="nota">{cliente.sintesis}</p>}
           </section>
         )}
 
@@ -987,12 +977,16 @@ function PasoResumen({
               <span>3. Revisar bases y hallazgos</span>
               <span aria-hidden>→</span>
             </button>
+            <button type="button" className="btn-chip btn-chip--analizar" onClick={() => onIrAPaso('cliente')}>
+              <span>4. Analizar al cliente</span>
+              <span aria-hidden>→</span>
+            </button>
             <button type="button" className="btn-chip btn-chip--analizar" onClick={() => onIrAPaso('precio')}>
-              <span>4. Simular precio y margen</span>
+              <span>5. Simular precio y margen</span>
               <span aria-hidden>→</span>
             </button>
             <button type="button" className="btn-chip btn-chip--seleccionar" onClick={() => onIrAPaso('postulacion')}>
-              <span>5. Armar postulación y foro</span>
+              <span>6. Armar postulación y foro</span>
               <span aria-hidden>→</span>
             </button>
           </div>

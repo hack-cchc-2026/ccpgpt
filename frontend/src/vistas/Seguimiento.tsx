@@ -26,18 +26,20 @@ type ModoVista = 'tablero' | 'cronograma' | 'lista'
 const ETAPAS_ACTIVAS = ETAPAS.filter((e) => e.id !== 'cerrada')
 
 const SEGMENTOS_ROADMAP: {
-  clave: keyof ProyectoSeguido['cobertura']
+  clave: keyof ProyectoSeguido['cobertura'] | 'cliente'
   etiqueta: string
   paso: string
 }[] = [
   { clave: 'mop', etiqueta: 'MOP / DS 75', paso: 'resumen' },
   { clave: 'bip', etiqueta: 'Historia BIP/SEIA', paso: 'historia' },
   { clave: 'bases', etiqueta: 'Bases y hallazgos', paso: 'bases' },
+  { clave: 'cliente', etiqueta: 'Análisis del cliente', paso: 'cliente' },
   { clave: 'riesgo', etiqueta: 'Precio y riesgo', paso: 'precio' },
   { clave: 'paquete', etiqueta: 'Postulación y foro', paso: 'postulacion' },
 ]
 
-function tonoSegmento(p: ProyectoSeguido, clave: keyof ProyectoSeguido['cobertura']): TonoCobertura | null {
+function tonoSegmento(p: ProyectoSeguido, clave: keyof ProyectoSeguido['cobertura'] | 'cliente'): TonoCobertura | null {
+  if (clave === 'cliente') return p.cliente?.con_metricas ? (p.cliente.preliminar ? 'media' : 'ok') : null
   return p.cobertura[clave]?.estado ?? null
 }
 
@@ -391,7 +393,7 @@ export function Seguimiento() {
   )
 }
 
-/** Tarjeta serena: sin cajas anidadas, mini-roadmap de 5 segmentos, clic abre el Expediente. */
+/** Tarjeta serena: sin cajas anidadas, mini-roadmap de 6 segmentos, clic abre el Expediente. */
 function TarjetaLimpia({
   proyecto: p,
   onAbrir,
@@ -404,7 +406,7 @@ function TarjetaLimpia({
   onDragEnd: () => void
 }) {
   const hito = proximoHito(p.fechas)
-  const { hechos, total } = contarCobertura(p.cobertura)
+  const { hechos, total } = contarCobertura(p)
   const prox = siguienteEtapa(p.etapa)
   const proxTitulo = prox ? ETAPAS.find((e) => e.id === prox)?.titulo : null
 
@@ -448,7 +450,7 @@ function TarjetaLimpia({
         </p>
       )}
 
-      {/* Mini-roadmap de 5 segmentos: refleja visualmente los 5 pasos del Expediente */}
+      {/* Mini-roadmap de 6 segmentos: refleja visualmente los 6 pasos del Expediente */}
       <div className="kcard__progreso" title={`Avance del expediente: ${hechos} de ${total} módulos`}>
         <div className="kcard__barras">
           {SEGMENTOS_ROADMAP.map((seg) => {
@@ -633,7 +635,7 @@ function VistaTabla({
         <tbody>
           {proyectos.map((p) => {
             const hito = proximoHito(p.fechas)
-            const { hechos, total } = contarCobertura(p.cobertura)
+            const { hechos, total } = contarCobertura(p)
             return (
               <tr key={p.codigo} className="fila" onClick={() => onAbrir(p)}>
                 <td>

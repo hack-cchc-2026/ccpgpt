@@ -133,6 +133,40 @@ export function Ranking({ items, activo, onElegir }: { items: ItemRanking[]; act
   )
 }
 
+/* ------------------------------------------------------------ barras apiladas */
+
+export interface FilaApilada { etiqueta: string; valores: Record<string, number>; nota?: string }
+
+/** Una columna por período, partida en pocas series. El total va arriba; el detalle, en la punta. */
+export function BarrasApiladas({ series, filas }: { series: { clave: string; nombre: string; color: string }[]; filas: FilaApilada[] }) {
+  const { enlazar, nodo } = usePunta()
+  const suma = (f: FilaApilada) => series.reduce((s, x) => s + (f.valores[x.clave] ?? 0), 0)
+  const max = Math.max(1, ...filas.map(suma))
+  const texto = (f: FilaApilada) => series.map((s) => `${s.nombre}: ${f.valores[s.clave] ?? 0}`)
+  return (
+    <div className="apiladas">
+      <ul className="apiladas__leyenda">
+        {series.map((s) => <li key={s.clave}><i style={{ background: s.color }} />{s.nombre}</li>)}
+      </ul>
+      <div className="apiladas__plano">
+        {filas.map((f) => (
+          <div key={f.etiqueta} className="apiladas__c" role="img" aria-label={`${f.etiqueta}: ${texto(f).join('; ')}`}
+            {...enlazar(<Punta valor={`${f.etiqueta} · ${suma(f)} licitaciones`} texto={<>{texto(f).map((t) => <span key={t}>{t}<br /></span>)}{f.nota}</>} />)}>
+            <span className="apiladas__v">{suma(f)}</span>
+            <span className="apiladas__barra" style={{ height: `calc((100% - 20px) * ${suma(f) / max})` }}>
+              {[...series].reverse().filter((s) => f.valores[s.clave]).map((s) => (
+                <span key={s.clave} style={{ flexGrow: f.valores[s.clave], background: s.color }} />
+              ))}
+            </span>
+            <span className="apiladas__t">{f.etiqueta}</span>
+          </div>
+        ))}
+      </div>
+      {nodo}
+    </div>
+  )
+}
+
 /* ------------------------------------------------------------ tira (escala logarítmica) */
 
 export interface ValorTira { valor: number; nombre: string; etiqueta?: string }

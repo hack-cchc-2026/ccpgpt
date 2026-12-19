@@ -556,9 +556,10 @@ export function proximoHito(fechas: FechasProyecto): HitoProximo | null {
 }
 
 /** Cuenta cuántos de los 5 análisis están completos para un proyecto. */
-export function contarCobertura(c: CoberturaProyecto): { hechos: number; total: number } {
-  const hechos = [c.mop, c.bip, c.bases, c.riesgo, c.paquete].filter(Boolean).length
-  return { hechos, total: 5 }
+export function contarCobertura(p: Pick<ProyectoSeguido, 'cobertura' | 'cliente'>): { hechos: number; total: number } {
+  const c = p.cobertura
+  const hechos = [c.mop, c.bip, c.bases, p.cliente?.con_metricas, c.riesgo, c.paquete].filter(Boolean).length
+  return { hechos, total: 6 }
 }
 
 /** Resume severidades de hallazgos en cobertura.bases. */

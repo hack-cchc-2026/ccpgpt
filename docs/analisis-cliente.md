@@ -367,3 +367,28 @@ Esa prueba destapó dos fallas, corregidas y con test:
 
 `tests/fixtures/cliente/castro_metricas.json` guarda las métricas reales de Castro completo (datos
 públicos de Mercado Público) para probar señales y verificación con datos verdaderos.
+
+## Paso 4 del expediente: «Análisis del cliente»
+
+Está entre «Bases y hallazgos» y «Precio y riesgo». Usa lo guardado; no vuelve a consultar la red al abrirlo.
+
+- **Sin análisis:** invita a hacerlo. El botón corre `cliente_analizar` en Python, sin IA
+  (`frontend/servidor/cliente_panel.py`), y muestra el avance. Si hay varios organismos con ese nombre, pregunta cuál es.
+- **Con análisis:** grafica adjudicadas y desiertas por año, retraso en resolver, ampliaciones del plazo de postulación,
+  reclamos por pago, oferentes, criterios y obras relicitadas (`agente/reglas/panel_cliente.py`).
+- **Documento:** el resumen completo en Markdown se abre ahí mismo y se descarga, igual que la planilla con todas las
+  licitaciones. Se arma al pedirlo, desde la extracción guardada, así que siempre está al día.
+- **Chat:** la IA recibe ese mismo documento en el primer mensaje (y otra vez si cambia el análisis) y usa `cliente_datos`
+  para lo que pida el detalle de una licitación.
+
+Límites de los datos:
+
+- Las ampliaciones del plazo no vienen en los archivos masivos. Al analizar desde el expediente se revisan una por una
+  hasta juntar 60 licitaciones terminadas, repartidas entre los años; el gráfico dice cuántas se revisaron.
+- De los pagos solo se publica el número de reclamos en 12 meses de todo el organismo, no los días de atraso.
+
+| Ruta | Qué hace |
+|---|---|
+| `GET /api/clientes/:codigo/panel` | Datos de los gráficos |
+| `GET /api/clientes/:codigo/documento` · `/planilla` | Descarga en Markdown · CSV |
+| `POST /api/clientes/:codigo/analizar` | Inicia el análisis; `GET` entrega el avance |
