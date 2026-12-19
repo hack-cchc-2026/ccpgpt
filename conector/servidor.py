@@ -49,6 +49,9 @@ Cómo trabajar con este conector:
     diagnostico_armar. Ejecuta los pasos en orden.
   · output_1_simulacion_ofertante: simulación con el monto que dio el usuario, sin licitación.
   · sin_entender: no hay qué buscar; explica qué puede hacer ccpgpt y pide un código o una obra.
+  · analisis_cliente: la constructora quiere conocer a un organismo comprador (si aplaza plazos,
+    paga a tiempo, deja desiertas, es confiable). Llama cliente_analizar; si devuelve «ambiguo»,
+    pregunta al usuario cuál de los candidatos es y vuelve a llamarla con comprador_id.
 - presupuesto_actualizar, riesgo_hibrido_evaluar y diagnostico_armar son las únicas fuentes de
   cifras de presupuesto al presente, desierta, Monte Carlo, valor esperado y matriz de riesgo:
   no las recalcules ni las inventes, cítalas con su calculo_id (si lo traen) y repite sus
@@ -232,6 +235,24 @@ PROPIAS = [
                     "para armar el resumen.",
      "inputSchema": {**_OBJ, "properties": {}, "required": []},
      "annotations": {"readOnlyHint": True}},
+    {"name": "cliente_analizar",
+     "description": "Análisis de un cliente: un organismo comprador (municipalidad, SERVIU, MOP, gobierno "
+                    "regional…). Hoy hace la primera etapa: identificar al organismo en Mercado Público "
+                    "(nombre oficial e ids de comprador, que pueden ser varios para un mismo organismo) y su "
+                    "nombre en el BIP si la base está en el equipo. estado: identificado, ambiguo (muestra "
+                    "los candidatos al usuario y vuelve a llamar con comprador_id) o no_encontrado. Las "
+                    "licitaciones del cliente, su historial y los patrones todavía no se calculan.",
+     "inputSchema": {**_OBJ, "properties": {
+         "nombre": {"type": ["string", "null"],
+                    "description": "Nombre del organismo como lo escribió el usuario (ej. «muni de Castro»)."},
+         "codigo_mp": {"type": ["string", "null"],
+                       "description": "Código de una licitación del organismo: se usa su mandante."},
+         "region": {"type": ["string", "integer", "null"],
+                    "description": "Región si el usuario la dio: nombre, número o romano."},
+         "comprador_id": {"type": ["string", "null"],
+                          "description": "Solo tras «ambiguo»: el id del candidato que eligió el usuario."}},
+         "required": []},
+     "annotations": {"readOnlyHint": True, "openWorldHint": True}},
     {"name": "pedido_enrutar",
      "description": "Llámala primero ante cada pedido nuevo de la constructora, con el texto tal "
                     "cual. Clasifica sin red: Condición 1 (vida del proyecto BIP + MP + SEIA, "
@@ -496,6 +517,8 @@ def _ejecutar(sesion: Sesion, nombre: str, args: dict) -> tuple[str, bool]:
             return json.dumps(sesion.carpeta(args), ensure_ascii=False), False
         if nombre == "licitacion_descargar":
             return json.dumps(sesion.descargar(args.get("codigo", "")), ensure_ascii=False), False
+        if nombre == "cliente_analizar":
+            return json.dumps(sesion.cliente_analizar(args), ensure_ascii=False), False
         if nombre == "proyecto_historial":
             return json.dumps(sesion.proyecto(args.get("consulta")), ensure_ascii=False), False
         if nombre == "seia_expediente":

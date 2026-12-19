@@ -146,7 +146,19 @@ def _dir_descargas_por_defecto() -> Path:
 
 
 _CLAVES_IDENTIFICADOR = {"codigo_bip", "bip", "codigos_bip", "codigos", "codigos_alternativos",
-                         "codigo", "codigo_mp", "codigo_licitacion"}
+                         "codigo", "codigo_mp", "codigo_licitacion", "ids", "comprador_id"}
+
+
+def _alias_bip(identidad: dict) -> dict:
+    """Nombre del organismo en el BIP; sin la base local (o sin el extra «bip») lo dice y sigue."""
+    try:
+        from bip.instituciones import alias_en_bip
+        return alias_en_bip(identidad["nombre"], identidad.get("region"))
+    except ImportError:
+        return {"estado": "sin_base", "alias": [],
+                "nota": "Falta instalar el tool del BIP: pip install -e \".[bip]\"."}
+    except Exception as e:          # el alias es un extra: nunca tumba la identificación
+        return {"estado": "error", "alias": [], "nota": f"No se pudo leer la base del BIP ({type(e).__name__})."}
 
 
 def _sin_pii(obj):
@@ -385,6 +397,45 @@ class Sesion:
             raise ErrorConector("Indica en «consulta» el código BIP o el nombre de la obra (no hay "
                                 "una licitación abierta de donde tomarlo).")
         return str(consulta)
+
+    # --- Análisis de cliente (organismo comprador) -------------------------------------
+    def cliente_analizar(self, args: dict) -> dict:
+        """Etapa implementada: identificar al organismo comprador (Mercado Público + alias BIP)."""
+        from extractor.cliente import ErrorCliente, identificar_cliente
+        from extractor.red import ErrorRed
+        nombre = _texto_opcional(args, "nombre")
+        codigo_mp = _texto_opcional(args, "codigo_mp")
+        region = args.get("region")
+        if region is not None and not isinstance(region, (str, int)):
+            raise ErrorConector("«region» debe ser texto (Los Lagos, X) o un número del 1 al 16.")
+        comprador_id = args.get("comprador_id")
+        if comprador_id is not None and not isinstance(comprador_id, (str, int)):
+            raise ErrorConector("«comprador_id» debe ser el id que trae un candidato (texto o número).")
+        try:
+            r = identificar_cliente(nombre=nombre, codigo_mp=codigo_mp, region=region,
+                                    comprador_id=None if comprador_id is None else str(comprador_id),
+                                    obtener_get=self._get)
+        except ErrorRed as e:
+            raise ErrorConexion("MP", str(e)) from e
+        except ErrorCliente as e:
+            raise ErrorConector(str(e)) from e
+        salida = {"etapa": "identificacion", **r}
+        if r["estado"] == "identificado":
+            salida["bip"] = _alias_bip(r["identidad"])
+            salida["siguiente_paso"] = (
+                "Confirma al usuario el organismo identificado (nombre y región). Las siguientes etapas "
+                "(licitaciones del cliente en 5 años, historial, métricas y patrones) aún no están "
+                "conectadas: dilo y no inventes cifras ni patrones del cliente.")
+        elif r["estado"] == "ambiguo":
+            salida["siguiente_paso"] = (
+                "Muestra al usuario los candidatos (nombre y región) y pregúntale cuál es. Con su respuesta, "
+                "vuelve a llamar cliente_analizar con el mismo nombre y comprador_id = el primer id del "
+                "candidato elegido. No elijas por él.")
+        else:
+            salida["siguiente_paso"] = (
+                "Dile al usuario que no se encontró el organismo en Mercado Público y pídele el nombre "
+                "oficial (ej. «Municipalidad de …») o el código de una de sus licitaciones.")
+        return _sin_pii(salida)
 
     def proyecto(self, consulta: str | None) -> dict:
         if consulta is not None and not isinstance(consulta, str):
