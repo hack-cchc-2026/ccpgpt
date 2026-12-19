@@ -9,6 +9,7 @@ dependencies = [
     "pydantic>=2.14",
     "python-dotenv>=1.0",
     "pymupdf>=1.26",
+    "pyobjc-framework-Vision>=10; sys_platform == 'darwin'",  # OCR local de páginas escaneadas
     "rapidfuzz>=3.0",
 ]
 

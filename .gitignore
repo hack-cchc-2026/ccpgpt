@@ -18,3 +18,6 @@ evals/corridas/
 # Fotos reales del extractor: la respuesta cruda de la ficha trae nombres y correos de funcionarios
 fotos/
 *.egg-info/
+
+# Caché del OCR: texto crudo de PDFs escaneados, antes del borrado de datos personales
+.cache/

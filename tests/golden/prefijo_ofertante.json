@@ -315,7 +315,7 @@
   },
   {
    "name": "hallazgo_registrar",
-   "description": "Registra UN hallazgo de la revisión en estado 'pendiente' para que un humano lo apruebe. No publica ni envía nada. Úsala solo cuando tengas una cita textual copiada de una página leída con docs_leer_pagina; el sistema verifica la cita y rechaza el hallazgo si el texto no está en esa página. Si el hallazgo menciona cifras, pon en calculo_ids los identificadores que devolvieron riesgo_predecir, riesgo_ponderar o itemizado_ver: no escribas números propios. Si el candidato no es un problema real, usa candidato_descartar en vez de esta herramienta.",
+   "description": "Registra UN hallazgo de la revisión en estado 'pendiente' para que un humano lo apruebe. No publica ni envía nada. Úsala solo cuando tengas una cita textual copiada de una página leída con docs_leer_pagina; el sistema verifica la cita y rechaza el hallazgo si el texto no está en esa página. Si el hallazgo menciona cifras, pon en calculo_ids los identificadores que devolvieron riesgo_predecir, riesgo_ponderar o itemizado_ver: no escribas números propios. Si el hallazgo es una contradicción entre documentos (por ejemplo EETT y lámina), pon la cita principal en doc_id, pagina y cita_textual, y la del otro documento en citas_adicionales (máximo 3); el sistema verifica cada una y acepta las cifras que estén en cualquiera de ellas. Si no hay otra cita, deja citas_adicionales vacía. Si el candidato no es un problema real, usa candidato_descartar en vez de esta herramienta.",
    "strict": true,
    "input_schema": {
     "type": "object",
@@ -363,6 +363,30 @@
       "type": "string",
       "description": "Por qué es un problema, en 2 o 3 oraciones."
      },
+     "citas_adicionales": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "doc_id": {
+         "type": "string"
+        },
+        "pagina": {
+         "type": "integer"
+        },
+        "cita_textual": {
+         "type": "string",
+         "description": "Texto copiado tal cual, de 1 a 3 oraciones."
+        }
+       },
+       "required": [
+        "doc_id",
+        "pagina",
+        "cita_textual"
+       ],
+       "additionalProperties": false
+      }
+     },
      "calculo_ids": {
       "type": "array",
       "items": {
@@ -384,6 +408,7 @@
      "pagina",
      "cita_textual",
      "explicacion",
+     "citas_adicionales",
      "calculo_ids",
      "candidato_id"
     ],

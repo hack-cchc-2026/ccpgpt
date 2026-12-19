@@ -220,6 +220,10 @@ HALLAZGO_REGISTRAR = {
         "rechaza el hallazgo si el texto no está en esa página. Si el hallazgo menciona "
         "cifras, pon en calculo_ids los identificadores que devolvieron "
         "riesgo_predecir, riesgo_ponderar o itemizado_ver: no escribas números propios. Si el "
+        "hallazgo es una contradicción entre documentos (por ejemplo EETT y lámina), pon la "
+        "cita principal en doc_id, pagina y cita_textual, y la del otro documento en "
+        "citas_adicionales (máximo 3); el sistema verifica cada una y acepta las cifras que "
+        "estén en cualquiera de ellas. Si no hay otra cita, deja citas_adicionales vacía. Si el "
         "candidato no es un problema real, usa candidato_descartar en vez de esta herramienta."
     ),
     "strict": True,
@@ -233,6 +237,12 @@ HALLAZGO_REGISTRAR = {
                          "description": "Texto copiado tal cual, de 1 a 3 oraciones."},
         "explicacion": {"type": "string",
                         "description": "Por qué es un problema, en 2 o 3 oraciones."},
+        "citas_adicionales": {"type": "array", "items": _obj({
+            "doc_id": {"type": "string"},
+            "pagina": {"type": "integer"},
+            "cita_textual": {"type": "string",
+                             "description": "Texto copiado tal cual, de 1 a 3 oraciones."},
+        })},
         "calculo_ids": {"type": "array", "items": {"type": "string"}},
         "candidato_id": {"type": ["string", "null"]},
     }),

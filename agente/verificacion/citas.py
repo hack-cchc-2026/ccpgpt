@@ -4,6 +4,8 @@ import unicodedata
 
 from rapidfuzz import fuzz
 
+from agente.verificacion.numeros import valores
+
 UMBRAL = 92
 LARGO_MINIMO = 15
 
@@ -16,10 +18,14 @@ def _norm(s: str) -> str:
 
 
 def cita_en_texto(texto_pagina: str, cita: str, umbral: int = UMBRAL) -> bool:
+    """La cita está en la página: tal cual, o parecida (saltos de línea, guiones de corte)
+    pero con todas sus cifras idénticas. Sin esto, "25 cm" pasaría por "20 cm"."""
     p, c = _norm(texto_pagina), _norm(cita)
     if len(c) < LARGO_MINIMO:                 # citas muy cortas no prueban nada
         return False
-    return c in p or fuzz.partial_ratio(c, p) >= umbral
+    if c in p:
+        return True
+    return fuzz.partial_ratio(c, p) >= umbral and valores(c) <= valores(p)
 
 
 def verificar_cita(leer_pagina, n_paginas: int, pagina: int, cita: str) -> int | None:

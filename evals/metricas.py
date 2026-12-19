@@ -2,13 +2,24 @@
 casi defectos marcados, costo y caché."""
 
 
+def _citas(h: dict) -> list[dict]:
+    """Cita principal más las adicionales (hallazgos con conflicto entre documentos)."""
+    return [{"doc_id": h["doc_id"], "pagina": h["pagina"], "cita_textual": h["cita_textual"]},
+            *h.get("citas_adicionales", [])]
+
+
+def _calza(h: dict, d: dict) -> bool:
+    """Alguna cita del hallazgo trae la clave del defecto y cae en una de sus ubicaciones."""
+    return any(d["clave"].lower() in c["cita_textual"].lower() and
+               any(u["doc_id"] == c["doc_id"] and abs(u["pagina"] - c["pagina"]) <= 1
+                   for u in d["ubicaciones"])
+               for c in _citas(h))
+
+
 def _empareja(h: dict, d: dict) -> bool:
     if h["modulo"].upper() != d["modulo"].upper() or h["tipo"].lower() != d["tipo"].lower():
         return False
-    if d["clave"].lower() not in h["cita_textual"].lower():
-        return False
-    return any(u["doc_id"] == h["doc_id"] and abs(u["pagina"] - h["pagina"]) <= 1
-               for u in d["ubicaciones"])
+    return _calza(h, d)
 
 
 def evaluar(verdad: dict, hallazgos: list[dict], intentos: list[dict],
@@ -32,10 +43,7 @@ def evaluar(verdad: dict, hallazgos: list[dict], intentos: list[dict],
         por_dificultad[d["dificultad"]][1] += 1
 
     casi = verdad.get("casi_defectos", [])
-    casi_marcados = [h["hallazgo_id"] for h in sobrantes
-                     if any(c["clave"].lower() in h["cita_textual"].lower() and
-                            any(u["doc_id"] == h["doc_id"] and abs(u["pagina"] - h["pagina"]) <= 1
-                                for u in c["ubicaciones"]) for c in casi)]
+    casi_marcados = [h["hallazgo_id"] for h in sobrantes if any(_calza(h, c) for c in casi)]
 
     revisados = [i for i in intentos if i["herramienta"] == "hallazgo_registrar"
                  and not (i["motivo"] or "").startswith("previo:")]

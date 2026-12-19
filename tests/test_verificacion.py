@@ -48,3 +48,13 @@ def test_huerfanos():
     assert huerfanos("El itemizado dice 120 m3 y las EETT 150 m3 en 4.2.1", [cita, calculo]) == []
     assert huerfanos("Faltan 30 m3, un 25% más", [cita, calculo]) == ["25", "30"]
     assert huerfanos("Hay 2 documentos en conflicto", []) == []
+
+
+def test_cita_parecida_con_cifra_cambiada_no_pasa():
+    pagina = "La losa tendrá un espesor de 20 cm en toda su extensión. Hormigón G25."
+    assert cita_en_texto(pagina, "La losa tendrá un espesor de 20 cm en toda su")
+    assert cita_en_texto(pagina, "La losa tendra un espesor de 20 cm en toda  su")   # tilde y espacio
+    assert not cita_en_texto(pagina, "La losa tendrá un espesor de 25 cm en toda su")
+    assert not cita_en_texto(pagina, "La losa tendrá un espesor de 200 cm en toda su")
+    assert not cita_en_texto("partida 4.2.1 es de 150 m3 de hormigón G25",
+                             "partida 4.2.1 es de 180 m3 de hormigón G25")

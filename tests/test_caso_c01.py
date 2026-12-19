@@ -40,9 +40,12 @@ GUION = [
           _hallazgo("b3", doc_id="LA-01", pagina=2, tipo="inconsistencia_laminas",
                     cita_textual="Espesor de losa: 15 cm. Hormigón G25.",
                     explicacion="La lámina dice 15 cm y las EETT 20 cm.")], "tool_use"),
+    # Segundo intento: la cifra de las EETT llega con su propia cita y F4 la acepta.
     paso([_hallazgo("c1", doc_id="LA-01", pagina=2, tipo="inconsistencia_laminas",
                     cita_textual="Espesor de losa: 15 cm. Hormigón G25.",
-                    explicacion="El espesor de la losa en la lámina no coincide con el de las EETT."),
+                    citas_adicionales=[{"doc_id": "ET-01", "pagina": 5, "cita_textual":
+                                        "La losa tendrá un espesor de 20 cm en toda su"}],
+                    explicacion="La lámina dice 15 cm y las EETT 20 cm."),
           _descartar("c2", "K1", "85,5 y 85.50 son la misma cantidad con distinto formato."),
           _descartar("c3", "K2", "m2 y m² son la misma unidad y la cantidad coincide."),
           _descartar("c4", "K4", "18.000 y 18000 kg son la misma cantidad.")], "tool_use"),

@@ -129,3 +129,66 @@ def test_candidato_descartar(h):
         h("candidato_descartar", {"candidato_id": "K2", "motivo": "otra vez el mismo motivo"})
     with pytest.raises(ErrorHerramienta, match="No existe"):
         h("candidato_descartar", {"candidato_id": "K99", "motivo": "no existe este candidato"})
+
+
+# --- Citas múltiples (conflictos entre documentos) ----------------------------------
+LAMINA = {"doc_id": "LA-01", "pagina": 2, "cita_textual": "Espesor de losa: 15 cm. Hormigón G25."}
+EETT_20 = {"doc_id": "ET-01", "pagina": 5,
+           "cita_textual": "La losa tendrá un espesor de 20 cm en toda su"}
+
+
+def conflicto(**kw):
+    return hallazgo(tipo="inconsistencia_laminas", **LAMINA,
+                    explicacion="La lámina dice 15 cm y las EETT 20 cm.", **kw)
+
+
+def test_cifra_de_otro_documento_sin_su_cita_es_huerfana(h):
+    with pytest.raises(ErrorHerramienta, match="citas_adicionales"):
+        h("hallazgo_registrar", conflicto(citas_adicionales=[]))
+
+
+def test_conflicto_entre_documentos_con_ambas_citas_se_acepta(h):
+    r = json.loads(h("hallazgo_registrar", conflicto(citas_adicionales=[EETT_20])))
+    guardado = h.registro.hallazgos("C01")[0]
+    assert r["hallazgo_id"] == guardado["hallazgo_id"] == "H-001"
+    assert guardado["citas_adicionales"] == [{**EETT_20, "pagina_indicada": 5}]
+
+
+def test_cita_adicional_inventada_se_rechaza(h):
+    falsa = {**EETT_20, "cita_textual": "La losa tendrá un espesor de 25 cm en toda su"}
+    with pytest.raises(ErrorHerramienta, match="cita adicional 1"):
+        h("hallazgo_registrar", conflicto(citas_adicionales=[falsa]))
+    assert h.registro.intentos("C01")[-1]["motivo"] == "cita"
+
+
+def test_cita_adicional_con_pagina_vecina_se_corrige(h):
+    r = json.loads(h("hallazgo_registrar", conflicto(citas_adicionales=[{**EETT_20, "pagina": 4}])))
+    assert "ET-01" in r["nota"] and h.registro.hallazgos("C01")[0]["citas_adicionales"][0]["pagina"] == 5
+
+
+@pytest.mark.parametrize("adicionales,motivo", [
+    ([EETT_20] * 4, "Máximo 3"),
+    ([LAMINA], "repetidas"),
+    ([{**EETT_20, "doc_id": "XX-99"}], "Cita adicional 1"),
+])
+def test_citas_adicionales_mal_formadas(h, adicionales, motivo):
+    with pytest.raises(ErrorHerramienta, match=motivo):
+        h("hallazgo_registrar", conflicto(citas_adicionales=adicionales))
+    assert h.registro.intentos("C01")[-1]["motivo"].startswith("previo:")
+
+
+def test_no_se_ensucia_la_entrada_del_modelo(h):
+    entrada = conflicto(citas_adicionales=[dict(EETT_20)])
+    h("hallazgo_registrar", entrada)
+    assert entrada["citas_adicionales"] == [EETT_20]
+
+
+def test_base_antigua_sin_columna_se_migra():
+    db = sqlite3.connect(":memory:")
+    db.execute("CREATE TABLE hallazgos (hallazgo_id TEXT, caso_id TEXT, modulo TEXT, tipo TEXT, "
+               "severidad TEXT, doc_id TEXT, pagina INTEGER, pagina_indicada INTEGER, "
+               "cita_textual TEXT, explicacion TEXT, calculo_ids TEXT, candidato_id TEXT, "
+               "estado TEXT DEFAULT 'pendiente', PRIMARY KEY (caso_id, hallazgo_id))")
+    db.execute("INSERT INTO hallazgos (hallazgo_id, caso_id, modulo, tipo, severidad, doc_id, "
+               "pagina, cita_textual) VALUES ('H-001','C01','C','x','alta','ET-01',1,'c')")
+    assert Registro(db).hallazgos("C01")[0]["citas_adicionales"] == []
