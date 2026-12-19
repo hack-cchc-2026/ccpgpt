@@ -24,12 +24,20 @@ log = logging.getLogger("ccpgpt.conector")
 
 INSTRUCCIONES = SYSTEM_COMUN + """
 Cómo trabajar con este conector:
-- pedido_enrutar clasifica el pedido del usuario en Condición 1 (toda la vida del proyecto:
-  MP + BIP + SEIA + revisión documental F4) o Condición 2 (fast-path para un dato puntual:
-  solo la licitación, fechas, monto, estado o garantías). Úsala al inicio cuando la intención
-  o la ruta no sean obvias; si pide aclaración, haz esa única pregunta al usuario antes de buscar.
-  Nota: análisis de presupuesto, modelo predictivo y matriz de riesgo están desconectados
-  (en desarrollo paralelo): nunca inventes proyecciones ni puntajes de riesgo.
+- Ante cada pedido nuevo, llama primero a pedido_enrutar con el texto del usuario tal cual en
+  «consulta». Devuelve «accion» y «pasos» (con «args» sugeridos cuando se conocen):
+  · preguntar_usuario: haz solo esa pregunta. Con la respuesta, vuelve a llamar con la misma
+    «consulta» y «aclaraciones» = [todas las respuestas del usuario, en orden] (máximo 2).
+  · output_2_fast_path (Condición 2): un dato puntual (fechas, monto, estado, garantías,
+    criterios, documentos) o una búsqueda de licitaciones. Ejecuta los pasos y responde solo eso.
+  · output_1_vida_proyecto (Condición 1): trabajo pesado. Historia del proyecto (BIP + MP + SEIA),
+    revisión documental con F4, riesgo y conveniencia de ofertar, o actualizar el presupuesto.
+    Ejecuta los pasos en orden.
+  · sin_identificador: no hay qué buscar; explica qué puede hacer ccpgpt y pide un código o una obra.
+  Si un paso necesita el modo y «ruta.modo» es null, pregunta si revisa como mandante u ofertante.
+- presupuesto_actualizar (INE IPMIC) y riesgo_hibrido_evaluar (desierta M7 + Monte Carlo + valor
+  esperado) están disponibles. Usa solo sus cifras, cita su calculo_id y repite sus advertencias:
+  nunca inventes proyecciones ni puntajes fuera de ellas.
 - licitaciones_buscar busca en Mercado Público (estado, región, comunas, tipo, texto, palabras).
   Cuando el usuario pregunte por un proyecto o un código BIP, busca primero por el código BIP y
   también por el nombre del recinto/obra usando sinónimos y quitando verbos de etapa (reposición,
@@ -182,16 +190,18 @@ PROPIAS = [
      "inputSchema": {**_OBJ, "properties": {}, "required": []},
      "annotations": {"readOnlyHint": True}},
     {"name": "pedido_enrutar",
-     "description": "Clasifica el pedido del usuario en Condición 1 (toda la vida del proyecto: "
-                    "BIP + Mercado Público + SEIA + revisión F4) o Condición 2 (fast-path para "
-                    "un dato específico: licitación, fechas, monto, estado o garantías) y "
-                    "devuelve el plan de herramientas a ejecutar o una sola pregunta si el "
-                    "pedido es ambiguo. Sin red. Mantiene presupuesto, modelo predictivo y "
-                    "matriz de riesgo marcados como desconectados (en desarrollo paralelo).",
+     "description": "Llámala primero ante cada pedido nuevo, con el texto del usuario tal cual. "
+                    "Clasifica sin red: Condición 1 (vida del proyecto BIP + MP + SEIA, revisión "
+                    "documental F4, riesgo o conveniencia de ofertar, actualizar presupuesto) o "
+                    "Condición 2 (un dato puntual: fechas, monto, estado, garantías, criterios, "
+                    "documentos; o una búsqueda de licitaciones). Devuelve accion y los pasos a "
+                    "ejecutar, o una sola pregunta si falta un código o una obra. «aclaraciones» "
+                    "es la lista de respuestas del usuario a las preguntas anteriores.",
      "inputSchema": {**_OBJ, "properties": {
-         "consulta": {"type": "string", "description": "Pedido original del usuario."},
+         "consulta": {"type": "string", "description": "Pedido del usuario, tal cual lo escribió."},
          "aclaraciones": {"type": ["array", "null"], "items": {"type": "string"},
-                          "description": "Respuestas breves del usuario a aclaraciones previas."}},
+                          "description": "Lista con las respuestas del usuario a las preguntas "
+                                         "previas de pedido_enrutar, en orden (máximo 2)."}},
          "required": ["consulta"]},
      "annotations": {"readOnlyHint": True}},
     {"name": "presupuesto_actualizar",

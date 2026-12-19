@@ -24,7 +24,7 @@ from agente.reglas.riesgo_hibrido import (
     evaluar_riesgo_hibrido,
     evaluar_riesgo_hibrido_caso,
 )
-from agente.router import enrutar_pedido, plan_ejecucion
+from agente.router import enrutar_pedido, normalizar_aclaraciones, plan_ejecucion
 
 RAIZ = Path(__file__).resolve().parent.parent
 MODOS = ("mandante", "ofertante")
@@ -287,10 +287,10 @@ class Sesion:
                                for e in ("abierto", "hallazgo", "descartado")},
                 "nota": "Todos los hallazgos están pendientes: una persona los aprueba o descarta."}
 
-    def enrutar(self, consulta: str, aclaraciones: list[str] | None = None) -> dict:
-        if not (consulta or "").strip():
-            raise ErrorConector("Indica el pedido del usuario en «consulta».")
-        ruta = enrutar_pedido(consulta, cliente=None, aclaraciones=aclaraciones)
+    def enrutar(self, consulta, aclaraciones=None) -> dict:
+        if not isinstance(consulta, str) or not consulta.strip():
+            raise ErrorConector("Indica en «consulta» el pedido del usuario, como texto y tal cual lo escribió.")
+        ruta = enrutar_pedido(consulta, cliente=None, aclaraciones=normalizar_aclaraciones(aclaraciones))
         return plan_ejecucion(ruta)
 
     def actualizar_presupuesto(self, args: dict) -> dict:

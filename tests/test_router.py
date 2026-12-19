@@ -1,4 +1,4 @@
-"""Pruebas del router único (Condición 1 vs Condición 2) y puertos desconectados."""
+"""Pruebas del router único (Condición 1 vs Condición 2) y puertos de presupuesto y riesgo."""
 import json
 
 import pytest
@@ -45,8 +45,8 @@ def test_condicion_1_vida_completa_del_proyecto_por_bip_o_historia():
 
     plan = plan_ejecucion(r2)
     assert plan["accion"] == "output_1_vida_proyecto"
-    assert plan["modulos_desconectados"] == ["presupuesto", "modelo_predictivo", "matriz_riesgo"]
-    assert all(v["estado"] == "pendiente_integracion" for v in plan["puertos_pendientes"].values())
+    assert plan["modulos_desconectados"] == []          # presupuesto y riesgo ya están conectados
+    assert [p["herramienta"] for p in plan["pasos"]][0] == "proyecto_historial"
 
 
 def test_pedido_ambiguo_pide_una_aclaracion_y_respeta_tope():

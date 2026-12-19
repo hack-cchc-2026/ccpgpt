@@ -158,7 +158,7 @@ def test_la_carpeta_explicita_gana_y_coincide_con_la_del_extractor(tmp_path, mon
     assert importlib.reload(cli).DIR_FOTOS == propia
 
 
-def test_pedido_enrutar_por_mcp_clasifica_condiciones_y_deja_modulos_desconectados():
+def test_pedido_enrutar_por_mcp_clasifica_condiciones_con_modulos_conectados():
     _, s = conversar([
         ("pedido_enrutar", {"consulta": "¿Cuál es la fecha de cierre de 6-36-LP26?"}),
         ("pedido_enrutar", {"consulta": "Toda la vida del proyecto BIP 40077951-0"}),
@@ -171,7 +171,7 @@ def test_pedido_enrutar_por_mcp_clasifica_condiciones_y_deja_modulos_desconectad
     assert c2["accion"] == "output_2_fast_path"
     assert c2["ruta"]["codigo_mp"] == "6-36-LP26"
     assert c1["accion"] == "output_1_vida_proyecto"
-    assert c1["modulos_desconectados"] == ["presupuesto", "modelo_predictivo", "matriz_riesgo"]
+    assert c1["modulos_desconectados"] == []
     assert amb["accion"] == "preguntar_usuario" and amb["pregunta"]
 
 
