@@ -1,10 +1,10 @@
-"""Router único de intención (Condición 1 vs Condición 2) y puertos desconectados.
+"""Router único de intención (Condición 1 vs Condición 2) y plan de herramientas.
 
 Reemplaza el bucle de múltiples subagentes por 1 sola decisión estructurada:
-- Condición 1 (`condicion_1_vida_proyecto`): toda la vida del proyecto (MP + BIP + SEIA
-  + revisión documental F0/F2/F3/F4). Deja desconectados los puertos de análisis de
-  presupuesto, modelo predictivo (regresión logística + Monte Carlo) y matriz de riesgo
-  para que se conecten sin conflictos cuando termine el desarrollo paralelo.
+- Condición 1 (`condicion_1_vida_proyecto`): toda la vida del proyecto o la decisión de
+  ofertar/publicar (MP + BIP + SEIA + revisión documental F0/F2/F3/F4 + presupuesto al
+  presente, modelo predictivo y matriz de riesgo con `riesgo_hibrido_evaluar`). Un mandante
+  que todavía no publica va por la simulación con `monto_clp`, sin licitación.
 - Condición 2 (`condicion_2_dato_especifico`): fast-path para un dato puntual
   (licitación, fechas, monto, estado, garantías o bases) sin correr el pipeline pesado.
 
@@ -58,8 +58,34 @@ _SEÑALES_DATO_ESPECIFICO: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("licitacion", ("solo la licitacion", "ficha de la licitacion", "resumen de la licitacion", "dato especifico")),
 )
 
-_SEÑALES_MANDANTE = ("como mandante", "soy mandante", "voy a publicar", "antes de publicar", "servicio publico", "municipalidad", "mop", "serviu")
-_SEÑALES_OFERTANTE = ("como ofertante", "como constructora", "quiero postular", "vale la pena ofertar", "ofertar", "postular", "mi empresa")
+# Riesgo, presupuesto y decisión de ofertar: lo que responde el motor híbrido (Condición 1).
+_SEÑALES_RIESGO = (
+    "riesgo", "riesgos", "matriz", "monte carlo", "simulacion", "margen", "rentab",
+    "vale la pena", "conviene", "cuanto ofertar", "cuanto deberia ofertar", "precio de oferta",
+    "precio optimo", "valor esperado", "probabilidad de ganar", "perdida", "incertidumbre",
+    "presupuesto actualizado", "actualizar el presupuesto", "actualiza el presupuesto",
+    "traer al presente", "desfase", "desfasado", "ipmic", "alza de materiales", "sobrecosto",
+)
+# Quién habla. Primero la identidad explícita; después la intención.
+_IDENTIDAD_OFERTANTE = ("como ofertante", "como constructora", "como contratista", "soy constructora",
+                        "somos una constructora", "mi constructora", "nuestra constructora", "mi empresa")
+_IDENTIDAD_MANDANTE = ("como mandante", "soy mandante", "somos mandante", "como servicio publico",
+                       "como municipalidad", "como municipio")
+_RE_SOY_DE_MANDANTE = re.compile(
+    r"\b(soy|somos|trabajo|trabajamos)\s+(?:en\s+|para\s+)?(?:el\s+|la\s+|del?\s+|de\s+la\s+)?"
+    r"(mop|serviu|minvu|municipalidad|municipio|gore|gobierno regional|junji|vialidad|"
+    r"direccion de arquitectura|direccion de obras|secplan)\b")
+_INTENCION_MANDANTE = ("voy a publicar", "vamos a publicar", "antes de publicar", "voy a licitar",
+                       "vamos a licitar", "antes de licitar", "nuestro presupuesto", "mi presupuesto oficial")
+_INTENCION_OFERTANTE = ("quiero postular", "vale la pena ofertar", "ofertar", "postular", "presentar oferta")
+_PRE_PUBLICACION = ("voy a publicar", "vamos a publicar", "antes de publicar", "voy a licitar",
+                    "vamos a licitar", "antes de licitar", "por publicar", "por licitar")
+
+MOTIVO_PRE_PUBLICACION = "Mandante antes de publicar"
+
+_RE_MONTO_MILLONES = re.compile(
+    r"(\d+(?:[.,]\d+)?)\s*(mil\s+millones|millones|millon|mm\$?|mmclp)\b")
+_RE_MONTO_PESOS = re.compile(r"\$\s*(\d{1,3}(?:\.\d{3}){2,})")
 
 _PALABRAS_VACIAS_CONSULTA = {
     "hola", "ayuda", "ayudame", "revisa", "revisar", "revisame", "analiza", "analizar",
@@ -73,7 +99,8 @@ EXCLUSIVAMENTE un objeto JSON válido (sin markdown ni texto extra) que cumpla e
 
 - "condicion_1_vida_proyecto": el usuario pide entender toda la vida del proyecto,
   su historia en BIP/Mercado Público/SEIA, relicitaciones, desiertas o un diagnóstico
-  integral del proyecto.
+  integral; o pide riesgo, margen, matriz, Monte Carlo, presupuesto actualizado o si
+  conviene ofertar o publicar.
 - "condicion_2_dato_especifico": el usuario pide un dato puntual (solo una licitación,
   fechas, monto, estado, garantías, criterios o documentos específicos).
 
@@ -85,7 +112,10 @@ Reglas:
 4. En fuentes elige solo entre ["MP", "BIP", "SEIA"].
    - Condición 1 suele usar ["MP", "BIP", "SEIA"].
    - Condición 2 suele usar ["MP"] (o ["BIP"] si solo dio código BIP).
-5. Nunca inventes códigos MP ni BIP que no estén en el texto del usuario."""
+5. Nunca inventes códigos MP ni BIP que no estén en el texto del usuario.
+6. Si quien habla es el mandante y todavía no publica (no hay código MP), usa
+   condicion_1_vida_proyecto, modo "mandante" y pon en monto_clp el monto en pesos que dio
+   (null si no lo dio). institucion: "MOP", "SERVIU", "MINVU Subsecretaría", "Otra" o null."""
 
 
 def _norm(texto: str) -> str:
@@ -95,10 +125,50 @@ def _norm(texto: str) -> str:
 
 
 def _detectar_modo(texto_norm: str) -> Modo | None:
-    if any(k in texto_norm for k in _SEÑALES_OFERTANTE):
+    """Identidad explícita primero («como constructora», «soy del MOP»); luego la intención.
+
+    Nombrar al organismo no basta («licitación de la Municipalidad de Lota» la pide una
+    constructora): hace falta hablar en primera persona desde él.
+    """
+    if any(k in texto_norm for k in _IDENTIDAD_OFERTANTE):
         return "ofertante"
-    if any(k in texto_norm for k in ("como mandante", "soy mandante", "voy a publicar", "antes de publicar")):
+    if any(k in texto_norm for k in _IDENTIDAD_MANDANTE) or _RE_SOY_DE_MANDANTE.search(texto_norm):
         return "mandante"
+    if any(k in texto_norm for k in _INTENCION_MANDANTE):
+        return "mandante"
+    if any(k in texto_norm for k in _INTENCION_OFERTANTE):
+        return "ofertante"
+    return None
+
+
+def _detectar_institucion(texto_norm: str) -> str | None:
+    """Institución para el semáforo M7 (solo se usa en la simulación sin licitación)."""
+    if re.search(r"\b(mop|vialidad|obras publicas|direccion de arquitectura|obras hidraulicas)\b", texto_norm):
+        return "MOP"
+    if re.search(r"\bserviu\b", texto_norm):
+        return "SERVIU"
+    if re.search(r"\bminvu\b", texto_norm):
+        return "MINVU Subsecretaría"
+    if re.search(r"\b(municipalidad|municipio|gore|gobierno regional|junji|secplan)\b", texto_norm):
+        return "Otra"
+    return None
+
+
+def _detectar_monto_clp(texto_norm: str) -> int | None:
+    """Monto en pesos escrito por el usuario: «800 millones», «1,2 mil millones», «$450.000.000»."""
+    m = _RE_MONTO_MILLONES.search(texto_norm)
+    if m:
+        cifra, unidad = m.group(1), m.group(2)
+        # «1.200 millones» usa punto de miles; «1,5 millones» y «1.5 millones», decimal
+        if re.fullmatch(r"\d{1,3}(?:\.\d{3})+", cifra):
+            valor = float(cifra.replace(".", ""))
+        else:
+            valor = float(cifra.replace(",", "."))
+        factor = 1_000_000_000 if unidad.startswith("mil ") else 1_000_000
+        return int(round(valor * factor))
+    m = _RE_MONTO_PESOS.search(texto_norm)
+    if m:
+        return int(m.group(1).replace(".", ""))
     return None
 
 
@@ -138,7 +208,32 @@ def clasificar_rapido(prompt: str, aclaraciones: list[str] | None = None) -> Dec
     modo = _detectar_modo(norm)
     dato_esp = _detectar_dato_especifico(norm)
     pide_vida = any(k in norm for k in _SEÑALES_VIDA_PROYECTO)
+    pide_riesgo = any(k in norm for k in _SEÑALES_RIESGO)
     consulta = _extraer_consulta_limpia(combinado, codigo_mp, codigo_bip)
+    monto_clp = _detectar_monto_clp(norm)
+    institucion = _detectar_institucion(norm)
+
+    # Mandante que todavía no publica: no hay licitación que descargar; se simula con su monto.
+    if modo == "mandante" and not codigo_mp and any(k in norm for k in _PRE_PUBLICACION):
+        necesita = monto_clp is None and n_aclaraciones < MAX_ACLARACIONES
+        return DecisionRuta(
+            condicion="condicion_1_vida_proyecto",
+            necesita_aclaracion=necesita,
+            pregunta_usuario=(
+                "¿De cuánto es el presupuesto que vas a publicar (en pesos) y de qué mes son "
+                "sus precios?" if necesita else None
+            ),
+            modo="mandante",
+            codigo_mp=None,
+            codigo_bip=codigo_bip,
+            consulta_proyecto=consulta,
+            dato_solicitado=None,
+            fuentes=["BIP"] if codigo_bip else [],
+            motivo=(f"{MOTIVO_PRE_PUBLICACION}: se simula el presupuesto y el riesgo con el "
+                    "monto entregado, sin licitación en Mercado Público."),
+            monto_clp=monto_clp,
+            institucion=institucion,
+        )
 
     # Caso ambiguo: no hay código MP, ni código BIP, ni nombre de obra reconocible
     if not codigo_mp and not codigo_bip and not consulta:
@@ -161,11 +256,15 @@ def clasificar_rapido(prompt: str, aclaraciones: list[str] | None = None) -> Dec
         )
 
     # Decisión de condición
-    if pide_vida and not (dato_esp and "solo " in norm):
+    if (pide_vida or pide_riesgo) and not (dato_esp and "solo " in norm):
         condicion = "condicion_1_vida_proyecto"
         fuentes: list[FuenteSugerida] = ["MP", "BIP", "SEIA"]
-        motivo = "El pedido solicita historia completa, trazabilidad o diagnóstico integral del proyecto."
-    elif dato_esp or (codigo_mp and not codigo_bip and not pide_vida):
+        motivo = (
+            "El pedido solicita riesgo, presupuesto o la decisión de ofertar/publicar."
+            if pide_riesgo and not pide_vida else
+            "El pedido solicita historia completa, trazabilidad o diagnóstico integral del proyecto."
+        )
+    elif dato_esp or (codigo_mp and not codigo_bip):
         condicion = "condicion_2_dato_especifico"
         fuentes = ["BIP"] if (codigo_bip and not codigo_mp) else ["MP"]
         if codigo_mp and codigo_bip:
@@ -195,6 +294,8 @@ def clasificar_rapido(prompt: str, aclaraciones: list[str] | None = None) -> Dec
         dato_solicitado=dato_esp if condicion == "condicion_2_dato_especifico" else None,
         fuentes=fuentes,
         motivo=motivo,
+        monto_clp=monto_clp,
+        institucion=institucion,
     )
 
 
@@ -240,6 +341,8 @@ def enrutar_pedido(
             "codigo_mp": base.codigo_mp,
             "codigo_bip": base.codigo_bip,
             "modo": base.modo,
+            "monto_clp": base.monto_clp,
+            "institucion": base.institucion,
         },
         "esquema_json": DecisionRuta.model_json_schema(),
     }
@@ -279,13 +382,21 @@ def enrutar_pedido(
     except ValidationError:
         return base
 
+    # El monto y la institución que leyó el código no se pierden si el modelo no los copia
+    completar = {k: getattr(base, k) for k in ("monto_clp", "institucion")
+                 if getattr(decision, k) is None and getattr(base, k) is not None}
+    if completar:
+        decision = decision.model_copy(update=completar)
+
     # Resguardo duro: respetar el tope máximo de aclaraciones
     if n_aclaraciones >= MAX_ACLARACIONES and decision.necesita_aclaracion:
         decision = decision.model_copy(update={"necesita_aclaracion": False, "pregunta_usuario": None})
     return decision
 
 
-# --- Puertos desconectados para desarrollo paralelo (presupuesto y modelo predictivo) ---
+# --- Puertos de la salida 1 (presupuesto, modelo predictivo y matriz de riesgo) ---------
+# Por defecto quedan «pendiente_integracion»; `riesgo_hibrido.puertos_hibridos_para_caso`
+# los conecta con el motor híbrido.
 
 @dataclass
 class PuertosCondicion1:
@@ -359,56 +470,152 @@ def armar_salida_condicion_1(
     )
 
 
+MODULOS_CONDICION_1 = ["presupuesto", "modelo_predictivo", "matriz_riesgo"]
+
+NOTA_CIFRAS_CONDICION_1 = (
+    "Las cifras de presupuesto al presente, desierta, Monte Carlo, valor esperado y matriz de "
+    "riesgo solo pueden salir de presupuesto_actualizar y riesgo_hibrido_evaluar: cítalas con su "
+    "calculo_id y no las recalcules. Di siempre qué supuestos usó el cálculo (fecha base supuesta, "
+    "costo estimado, competidores) y repite sus advertencias. El semáforo de desierta es una "
+    "señal, no una probabilidad exacta."
+)
+
+
+def _paso(herramienta: str, motivo: str, argumentos: dict | None = None, si: str | None = None) -> dict:
+    paso = {"herramienta": herramienta, "argumentos": argumentos or {}, "motivo": motivo}
+    if si:
+        paso["si"] = si
+    return paso
+
+
+def _pasos_caso(ruta: DecisionRuta, codigo: str) -> list[dict]:
+    """Revisión de una licitación ya identificada: F0/F2, calidad de datos, presupuesto y riesgo."""
+    modo = ruta.modo or "<mandante u ofertante>"
+    riesgo_motivo = (
+        "Riesgo de desierta y atraso, Monte Carlo de costos y matriz de riesgo antes de publicar."
+        if ruta.modo == "mandante" else
+        "Semáforo de desierta, Monte Carlo de margen, valor esperado según precio y matriz de "
+        "riesgo. Si el usuario dio su costo o su precio, pásalos en costo_estimado_clp u oferta_clp."
+    )
+    return [
+        _paso("licitacion_descargar", "Congelar la ficha pública y OCDS de la licitación.",
+              {"codigo": codigo}),
+        _paso("caso_abrir", "Indexar documentos (F0), correr reglas (F2) y abrir la revisión.",
+              {"codigo": codigo, "modo": modo}),
+        _paso("dato_validar", "Auditar montos, IVA, fechas y discrepancias antes de calcular.",
+              {"campo": "todo"}),
+        _paso("proyecto_historial",
+              "Reconstruir la historia del proyecto (BIP, otros llamados en MP y SEIA).",
+              {"consulta": ruta.codigo_bip or "<codigo_bip de la ficha o nombre de la licitación>"}),
+        _paso("seia_expediente", "Hitos de la evaluación ambiental.",
+              {"expediente": "<número del expediente>"},
+              si="proyecto_historial trae un expediente SEIA guardado"),
+        _paso("presupuesto_actualizar",
+              "Traer el presupuesto al presente con INE IPMIC (por partida si hay itemizado).", {}),
+        _paso("riesgo_hibrido_evaluar", riesgo_motivo, {}),
+        _paso("hallazgos_ver", "Consolidar hallazgos pendientes de aprobación humana."),
+    ]
+
+
 def plan_ejecucion(ruta: DecisionRuta) -> dict:
-    """Traduce la `DecisionRuta` en pasos concretos para el conector MCP o el orquestador."""
+    """Traduce la `DecisionRuta` en pasos concretos (con argumentos) para el conector MCP."""
+    base = {"ruta": ruta.model_dump(mode="json")}
     if ruta.necesita_aclaracion:
         return {
-            "ruta": ruta.model_dump(mode="json"),
+            **base,
             "accion": "preguntar_usuario",
             "pregunta": ruta.pregunta_usuario,
             "pasos": [],
-            "modulos_desconectados": ["presupuesto", "modelo_predictivo", "matriz_riesgo"],
+            "modulos_conectados": [],
+            "modulos_desconectados": [],
         }
 
     if ruta.condicion == "condicion_2_dato_especifico":
         pasos = []
         if ruta.codigo_mp:
-            pasos.append({"herramienta": "licitacion_descargar", "motivo": "Traer ficha pública y OCDS actualizada."})
-            pasos.append({"herramienta": "caso_abrir", "motivo": "Indexar foto local y exponer secciones."})
-            pasos.append({"herramienta": "licitacion_ver", "motivo": f"Leer dato puntual ({ruta.dato_solicitado or 'todo'})."})
-            pasos.append({"herramienta": "dato_validar", "motivo": "Verificar calidad de montos, moneda y fechas."})
+            pasos = [
+                _paso("licitacion_descargar", "Traer ficha pública y OCDS actualizada.",
+                      {"codigo": ruta.codigo_mp}),
+                _paso("caso_abrir", "Indexar foto local y exponer secciones.",
+                      {"codigo": ruta.codigo_mp, "modo": ruta.modo or "<mandante u ofertante>"}),
+                _paso("licitacion_ver", f"Leer dato puntual ({ruta.dato_solicitado or 'todo'})."),
+                _paso("dato_validar", "Verificar calidad de montos, moneda y fechas.",
+                      {"campo": "todo"}),
+            ]
         elif ruta.codigo_bip or ruta.consulta_proyecto:
-            pasos.append({"herramienta": "proyecto_historial", "motivo": "Consultar dato puntual del proyecto en BIP/MP."})
+            pasos = [_paso("proyecto_historial", "Consultar dato puntual del proyecto en BIP/MP.",
+                           {"consulta": ruta.codigo_bip or ruta.consulta_proyecto})]
         return {
-            "ruta": ruta.model_dump(mode="json"),
+            **base,
             "accion": "output_2_fast_path",
             "pasos": pasos,
+            "modulos_conectados": [],
             "modulos_desconectados": [],
             "nota": "Fast-path (Condición 2): responde el dato específico sin ejecutar análisis pesado.",
         }
 
-    # Condición 1: toda la vida del proyecto (presupuesto y ML explícitamente desconectados)
-    pasos = [
-        {"herramienta": "proyecto_historial", "motivo": "Reconstruir línea de tiempo BIP + licitaciones MP + SEIA."},
-    ]
+    preguntar = []
+    if ruta.modo is None:
+        preguntar.append("¿Revisas como mandante (quien publica) o como ofertante (quien postula)? "
+                         "caso_abrir lo exige.")
+
+    # Mandante antes de publicar: simulación con el monto, sin licitación
+    if ruta.modo == "mandante" and not ruta.codigo_mp and (
+            ruta.monto_clp is not None or ruta.motivo.startswith(MOTIVO_PRE_PUBLICACION)):
+        monto = ruta.monto_clp if ruta.monto_clp is not None else "<monto en pesos>"
+        pasos = []
+        if ruta.codigo_bip:
+            pasos.append(_paso("proyecto_historial", "Antecedentes del proyecto en el BIP.",
+                               {"consulta": ruta.codigo_bip}))
+        pasos += [
+            _paso("presupuesto_actualizar",
+                  "Traer el presupuesto al presente con INE IPMIC, sensibilidad por rezago y estrés.",
+                  {"monto_clp": monto, "fecha_base": "<mes de los precios del presupuesto>",
+                   "division": None},
+                  si="el usuario dio el mes de los precios (si no, pregúntalo: es obligatorio)"),
+            _paso("riesgo_hibrido_evaluar",
+                  "Riesgo de desierta, Monte Carlo de costos y matriz de riesgo antes de publicar.",
+                  {"monto_clp": monto, "fecha_base": "<mes de los precios, o null>",
+                   "institucion": ruta.institucion, "division": None}),
+            _paso("mercado_consultar", "Comparar con obras parecidas adjudicadas hace poco (usa red).",
+                  {"comprador": None, "region": None},
+                  si="el usuario quiere comparar con el mercado"),
+        ]
+        if ruta.monto_clp is None:
+            preguntar.append("¿De cuánto es el presupuesto (en pesos) y de qué mes son sus precios?")
+        return {
+            **base,
+            "accion": "output_1_simulacion_mandante",
+            "preguntar_antes": preguntar,
+            "pasos": pasos,
+            "modulos_conectados": MODULOS_CONDICION_1,
+            "modulos_desconectados": [],
+            "nota": ("Mandante antes de publicar: no hay licitación que descargar. Los cálculos "
+                     "con monto directo no dejan calculo_id porque no hay caso abierto. "
+                     + NOTA_CIFRAS_CONDICION_1),
+        }
+
+    # Condición 1 con licitación: primero la licitación, después la historia y el riesgo
     if ruta.codigo_mp:
-        pasos.append({"herramienta": "licitacion_descargar", "motivo": "Congelar foto local de la licitación."})
-        pasos.append({"herramienta": "caso_abrir", "motivo": "Correr F0/F2 y abrir revisión con verificación F4."})
-        pasos.append({"herramienta": "dato_validar", "motivo": "Auditar calidad de datos, monedas y discrepancias."})
-        pasos.append({"herramienta": "hallazgos_ver", "motivo": "Consolidar hallazgos pendientes de aprobación humana."})
+        pasos = _pasos_caso(ruta, ruta.codigo_mp)
     else:
-        pasos.append({"herramienta": "licitaciones_buscar", "motivo": "Complementar licitaciones activas o previas en MP si faltan."})
-        pasos.append({"herramienta": "licitacion_descargar", "motivo": "Descargar la licitación principal detectada para revisión."})
+        pasos = [
+            _paso("proyecto_historial", "Reconstruir línea de tiempo BIP + licitaciones MP + SEIA.",
+                  {"consulta": ruta.codigo_bip or ruta.consulta_proyecto}),
+            _paso("licitaciones_buscar", "Encontrar la licitación vigente o la última del proyecto.",
+                  {"palabras": ["<nombre de la obra y sinónimos>"], "estado": "todas"},
+                  si="proyecto_historial no trae el código de la licitación que interesa"),
+        ]
+        pasos += [p for p in _pasos_caso(ruta, "<código de la licitación elegida>")
+                  if p["herramienta"] != "proyecto_historial"]
 
     return {
-        "ruta": ruta.model_dump(mode="json"),
+        **base,
         "accion": "output_1_vida_proyecto",
+        "preguntar_antes": preguntar,
         "pasos": pasos,
-        "puertos_pendientes": {k: v.model_dump(mode="json") for k, v in puertos_condicion_1_pendientes().items()},
-        "modulos_desconectados": ["presupuesto", "modelo_predictivo", "matriz_riesgo"],
-        "nota": (
-            "Condición 1 (vida del proyecto): conecta MP + BIP + SEIA y revisión documental F4. "
-            "Análisis de presupuesto, modelo predictivo y matriz de riesgo están desconectados "
-            "(desarrollo paralelo): no inventes proyecciones ni puntajes."
-        ),
+        "modulos_conectados": MODULOS_CONDICION_1,
+        "modulos_desconectados": [],
+        "nota": ("Condición 1: historia del proyecto (MP + BIP + SEIA), revisión documental con F4, "
+                 "presupuesto al presente y riesgo. " + NOTA_CIFRAS_CONDICION_1),
     }

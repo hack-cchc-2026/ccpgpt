@@ -1,4 +1,4 @@
-"""Pruebas del router único (Condición 1 vs Condición 2) y puertos desconectados."""
+"""Pruebas del router único (Condición 1 vs Condición 2), el plan y los puertos de la salida 1."""
 import json
 
 import pytest
@@ -45,8 +45,13 @@ def test_condicion_1_vida_completa_del_proyecto_por_bip_o_historia():
 
     plan = plan_ejecucion(r2)
     assert plan["accion"] == "output_1_vida_proyecto"
-    assert plan["modulos_desconectados"] == ["presupuesto", "modelo_predictivo", "matriz_riesgo"]
-    assert all(v["estado"] == "pendiente_integracion" for v in plan["puertos_pendientes"].values())
+    assert plan["modulos_conectados"] == ["presupuesto", "modelo_predictivo", "matriz_riesgo"]
+    assert plan["modulos_desconectados"] == []
+    herramientas = [p["herramienta"] for p in plan["pasos"]]
+    assert herramientas[0] == "proyecto_historial"
+    assert plan["pasos"][0]["argumentos"] == {"consulta": "40077951-0"}
+    assert {"caso_abrir", "presupuesto_actualizar", "riesgo_hibrido_evaluar"} <= set(herramientas)
+    assert "desconectad" not in plan["nota"] + json.dumps(plan["pasos"], ensure_ascii=False)
 
 
 def test_pedido_ambiguo_pide_una_aclaracion_y_respeta_tope():
@@ -157,3 +162,108 @@ def test_router_respeta_tope_de_aclaraciones_con_llm():
     r = enrutar_pedido("ayuda", cliente=cliente, aclaraciones=["a1", "a2"][:MAX_ACLARACIONES])
     assert r.necesita_aclaracion is False
     assert r.pregunta_usuario is None
+
+
+def _ruta_y_pasos(pedido: str):
+    r = clasificar_rapido(pedido)
+    plan = plan_ejecucion(r)
+    return r, plan, [p["herramienta"] for p in plan["pasos"]]
+
+
+@pytest.mark.parametrize("pedido", [
+    "Como constructora, ¿vale la pena ofertar en 6-36-LP26?",
+    "Dame la matriz de riesgo y Monte Carlo de la licitación 1019-86-LE24",
+    "¿Qué riesgo hay de que 6-36-LP26 quede desierta?",
+    "Haz un diagnóstico completo de 6-36-LP26",
+    "¿Cuánto debería ofertar en 6-36-LP26 para no perder plata?",
+    "Actualiza el presupuesto de 6-36-LP26 a precios de hoy",
+])
+def test_riesgo_y_decision_de_ofertar_van_a_condicion_1_con_motor(pedido):
+    r, plan, herramientas = _ruta_y_pasos(pedido)
+    assert r.condicion == "condicion_1_vida_proyecto", r.motivo
+    assert plan["accion"] == "output_1_vida_proyecto"
+    # La licitación va primero; la historia sale de la ficha; el riesgo, después de abrirla
+    assert herramientas[:3] == ["licitacion_descargar", "caso_abrir", "dato_validar"]
+    assert herramientas.index("caso_abrir") < herramientas.index("presupuesto_actualizar") \
+        < herramientas.index("riesgo_hibrido_evaluar")
+    assert plan["pasos"][0]["argumentos"] == {"codigo": r.codigo_mp}
+
+
+@pytest.mark.parametrize("pedido", [
+    "¿Cuál es el monto de 6-36-LP26?",
+    "¿Cuándo cierra la licitación 6-36-LP26?",
+    "Solo el presupuesto oficial de 6-36-LP26",
+    "Garantías de 6-36-LP26",
+])
+def test_datos_puntuales_siguen_en_fast_path(pedido):
+    r, plan, herramientas = _ruta_y_pasos(pedido)
+    assert r.condicion == "condicion_2_dato_especifico", r.motivo
+    assert "riesgo_hibrido_evaluar" not in herramientas
+
+
+def test_mandante_antes_de_publicar_simula_con_monto_sin_licitacion():
+    r, plan, herramientas = _ruta_y_pasos(
+        "Soy del MOP y voy a publicar una licitación de 800 millones, ¿qué riesgo tiene?")
+    assert r.condicion == "condicion_1_vida_proyecto"
+    assert r.modo == "mandante" and r.institucion == "MOP"
+    assert r.monto_clp == 800_000_000 and r.codigo_mp is None
+    assert plan["accion"] == "output_1_simulacion_mandante"
+    assert herramientas[:2] == ["presupuesto_actualizar", "riesgo_hibrido_evaluar"]
+    assert "licitacion_descargar" not in herramientas and "proyecto_historial" not in herramientas
+    riesgo = plan["pasos"][1]["argumentos"]
+    assert riesgo["monto_clp"] == 800_000_000 and riesgo["institucion"] == "MOP"
+
+
+def test_mandante_antes_de_publicar_sin_monto_lo_pregunta():
+    r = clasificar_rapido("Vamos a licitar la reposición del CESFAM de Lota antes de fin de año, "
+                          "¿qué riesgo hay?")
+    assert r.modo == "mandante" and r.necesita_aclaracion is True
+    assert "presupuesto" in r.pregunta_usuario
+    # Tras el tope de aclaraciones no pregunta más, pero el plan sigue pidiendo el monto
+    r2 = clasificar_rapido("Vamos a licitar el CESFAM de Lota", aclaraciones=["no sé", "aún no"])
+    plan = plan_ejecucion(r2)
+    assert r2.necesita_aclaracion is False
+    assert plan["accion"] == "output_1_simulacion_mandante"
+    assert any("presupuesto" in q for q in plan["preguntar_antes"])
+
+
+@pytest.mark.parametrize("texto,monto", [
+    ("voy a publicar una obra de 800 millones", 800_000_000),
+    ("voy a publicar una obra de 1,5 mil millones", 1_500_000_000),
+    ("voy a publicar una obra de 1.200 millones", 1_200_000_000),
+    ("voy a publicar una obra de $450.000.000", 450_000_000),
+    ("voy a publicar una obra grande", None),
+])
+def test_monto_escrito_por_el_usuario(texto, monto):
+    assert clasificar_rapido("Soy de la municipalidad y " + texto).monto_clp == monto
+
+
+@pytest.mark.parametrize("pedido,modo", [
+    ("Soy del MOP y quiero revisar la 6-36-LP26 antes de publicar", "mandante"),
+    ("Trabajo en el SERVIU y vamos a licitar una obra de 300 millones", "mandante"),
+    ("Como constructora, ¿qué riesgo tiene la licitación de la Municipalidad de Lota 6-36-LP26?", "ofertante"),
+    ("¿Qué riesgo tiene la licitación del MOP 6-36-LP26?", None),     # nombrar al MOP no basta
+    ("Quiero postular a la 6-36-LP26", "ofertante"),
+])
+def test_modo_por_identidad_en_primera_persona(pedido, modo):
+    assert clasificar_rapido(pedido).modo == modo
+
+
+def test_plan_condicion_1_sin_modo_pide_preguntarlo():
+    r, plan, _ = _ruta_y_pasos("¿Qué riesgo hay de que 6-36-LP26 quede desierta?")
+    assert r.modo is None
+    assert any("mandante" in q for q in plan["preguntar_antes"])
+    assert plan["pasos"][1]["argumentos"]["modo"] == "<mandante u ofertante>"
+
+
+def test_router_llm_conserva_monto_e_institucion_detectados():
+    salida_llm = {
+        "condicion": "condicion_1_vida_proyecto", "necesita_aclaracion": False,
+        "pregunta_usuario": None, "modo": "mandante", "codigo_mp": None, "codigo_bip": None,
+        "consulta_proyecto": None, "dato_solicitado": None, "fuentes": [],
+        "motivo": "Simulación previa a publicar.",
+    }
+    cliente = ClienteFalso([paso([bloque_texto(json.dumps(salida_llm))], "end_turn")])
+    r = enrutar_pedido("Soy del SERVIU y voy a publicar una de 300 millones", cliente=cliente)
+    assert r.monto_clp == 300_000_000 and r.institucion == "SERVIU"
+    assert plan_ejecucion(r)["accion"] == "output_1_simulacion_mandante"

@@ -68,6 +68,9 @@ class DecisionRuta(BaseModel):
     dato_solicitado: str | None
     fuentes: list[FuenteSugerida]
     motivo: str
+    # Mandante antes de publicar: no hay licitación, se simula con el monto que da el usuario.
+    monto_clp: int | None = None
+    institucion: Literal["MOP", "SERVIU", "MINVU Subsecretaría", "Otra"] | None = None
 
 
 class ModuloDesconectado(BaseModel):

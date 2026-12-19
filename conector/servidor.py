@@ -23,12 +23,16 @@ log = logging.getLogger("ccpgpt.conector")
 
 INSTRUCCIONES = SYSTEM_COMUN + """
 Cómo trabajar con este conector:
-- pedido_enrutar clasifica el pedido del usuario en Condición 1 (toda la vida del proyecto:
-  MP + BIP + SEIA + revisión documental F4) o Condición 2 (fast-path para un dato puntual:
-  solo la licitación, fechas, monto, estado o garantías). Úsala al inicio cuando la intención
-  o la ruta no sean obvias; si pide aclaración, haz esa única pregunta al usuario antes de buscar.
-  Nota: análisis de presupuesto, modelo predictivo y matriz de riesgo están desconectados
-  (en desarrollo paralelo): nunca inventes proyecciones ni puntajes de riesgo.
+- pedido_enrutar clasifica el pedido del usuario en Condición 1 (toda la vida del proyecto o
+  la decisión de ofertar/publicar: MP + BIP + SEIA + revisión documental F4 + presupuesto al
+  presente + riesgo) o Condición 2 (fast-path para un dato puntual: solo la licitación, fechas,
+  monto, estado o garantías) y devuelve los pasos con sus argumentos. Úsala al inicio; si pide
+  aclaración o trae preguntar_antes, haz esas preguntas al usuario antes de seguir. Los
+  argumentos entre <> son para que los completes con lo que devolvió el paso anterior.
+- presupuesto_actualizar y riesgo_hibrido_evaluar son las únicas fuentes de cifras de
+  presupuesto al presente, desierta, Monte Carlo, valor esperado y matriz de riesgo: no las
+  recalcules ni las inventes, cítalas con su calculo_id, di qué supuestos usaron y repite sus
+  advertencias. Un mandante que aún no publica se simula con monto_clp (sin licitación).
 - licitaciones_buscar busca en Mercado Público (estado, región, comunas, tipo, texto, palabras).
   Cuando el usuario pregunte por un proyecto o un código BIP, busca primero por el código BIP y
   también por el nombre del recinto/obra usando sinónimos y quitando verbos de etapa (reposición,
@@ -185,8 +189,9 @@ PROPIAS = [
                     "BIP + Mercado Público + SEIA + revisión F4) o Condición 2 (fast-path para "
                     "un dato específico: licitación, fechas, monto, estado o garantías) y "
                     "devuelve el plan de herramientas a ejecutar o una sola pregunta si el "
-                    "pedido es ambiguo. Sin red. Mantiene presupuesto, modelo predictivo y "
-                    "matriz de riesgo marcados como desconectados (en desarrollo paralelo).",
+                    "pedido es ambiguo. En Condición 1 incluye presupuesto_actualizar y "
+                    "riesgo_hibrido_evaluar; si el mandante aún no publica, simula con monto_clp. "
+                    "Sin red.",
      "inputSchema": {**_OBJ, "properties": {
          "consulta": {"type": "string", "description": "Pedido original del usuario."},
          "aclaraciones": {"type": ["array", "null"], "items": {"type": "string"},

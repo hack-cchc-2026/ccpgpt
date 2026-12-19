@@ -158,7 +158,7 @@ def test_la_carpeta_explicita_gana_y_coincide_con_la_del_extractor(tmp_path, mon
     assert importlib.reload(cli).DIR_FOTOS == propia
 
 
-def test_pedido_enrutar_por_mcp_clasifica_condiciones_y_deja_modulos_desconectados():
+def test_pedido_enrutar_por_mcp_clasifica_condiciones_y_conecta_presupuesto_y_riesgo():
     _, s = conversar([
         ("pedido_enrutar", {"consulta": "¿Cuál es la fecha de cierre de 6-36-LP26?"}),
         ("pedido_enrutar", {"consulta": "Toda la vida del proyecto BIP 40077951-0"}),
@@ -171,5 +171,16 @@ def test_pedido_enrutar_por_mcp_clasifica_condiciones_y_deja_modulos_desconectad
     assert c2["accion"] == "output_2_fast_path"
     assert c2["ruta"]["codigo_mp"] == "6-36-LP26"
     assert c1["accion"] == "output_1_vida_proyecto"
-    assert c1["modulos_desconectados"] == ["presupuesto", "modelo_predictivo", "matriz_riesgo"]
+    assert c1["modulos_conectados"] == ["presupuesto", "modelo_predictivo", "matriz_riesgo"]
+    assert c1["modulos_desconectados"] == []
+    pasos = [p["herramienta"] for p in c1["pasos"]]
+    assert {"presupuesto_actualizar", "riesgo_hibrido_evaluar"} <= set(pasos)
     assert amb["accion"] == "preguntar_usuario" and amb["pregunta"]
+
+
+def test_instrucciones_del_conector_no_declaran_modulos_desconectados():
+    from conector.servidor import INSTRUCCIONES, catalogo
+    assert "desconectad" not in INSTRUCCIONES
+    enrutar = next(h for h in catalogo() if h.name == "pedido_enrutar")
+    assert "desconectad" not in enrutar.description
+    assert "riesgo_hibrido_evaluar" in INSTRUCCIONES
