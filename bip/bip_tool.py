@@ -276,9 +276,30 @@ def corte_publicado(obtener=None):
 
 
 def _fin_de_mes(corte):
+    if not re.fullmatch(r"\d{4}(0[1-9]|1[0-2])", str(corte or "")):
+        raise ValueError(f"Corte BIP inválido: {corte!r} (se espera AAAAMM)")
     anio, mes = int(corte[:4]), int(corte[4:6])
     siguiente = datetime.date(anio + (mes == 12), mes % 12 + 1, 1)
     return siguiente - datetime.timedelta(days=1)
+
+
+def _leer_json(ruta) -> dict:
+    try:
+        datos = json.loads(ruta.read_text()) if ruta.exists() else {}
+    except (ValueError, OSError):
+        return {}
+    return datos if isinstance(datos, dict) else {}
+
+
+def _fecha_naive(texto):
+    """ISO con o sin zona («Z», «+00:00») a hora local sin zona; inválida → None."""
+    if not isinstance(texto, str) or not texto:
+        return None
+    try:
+        f = datetime.datetime.fromisoformat(texto.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return f.astimezone().replace(tzinfo=None) if f.tzinfo else f
 
 
 def revisar_corte(forzar=False, obtener=None, ahora=None):
@@ -287,16 +308,24 @@ def revisar_corte(forzar=False, obtener=None, ahora=None):
     ahora = ahora or datetime.datetime.now()
     carpeta = DATOS / "bip"
     meta_f, rev_f = carpeta / "corte.json", carpeta / "revision.json"
-    local = json.loads(meta_f.read_text())["corte"] if meta_f.exists() else None
-    rev = json.loads(rev_f.read_text()) if rev_f.exists() else {}
-    revisado = datetime.datetime.fromisoformat(rev["revisado"]) if rev.get("revisado") else None
+    # corte.json y revision.json son cachés: dañados, con fecha inválida o con zona horaria no
+    # tumban proyecto_historial; se tratan como "sin dato" (A09-03).
+    local = _leer_json(meta_f).get("corte")
+    if local is not None and not re.fullmatch(r"\d{4}(0[1-9]|1[0-2])", str(local)):
+        local = None
+    rev = _leer_json(rev_f)
+    revisado = _fecha_naive(rev.get("revisado"))
+    if revisado is not None and revisado > ahora:     # marca del futuro: no frena las revisiones
+        revisado = None
     error = None
     if forzar or revisado is None or ahora - revisado >= datetime.timedelta(hours=REVISION_HORAS):
         try:
             publicado, _ = corte_publicado(obtener)
             rev = {"revisado": ahora.isoformat(timespec="seconds"), "corte_publicado": publicado}
             carpeta.mkdir(parents=True, exist_ok=True)
-            rev_f.write_text(json.dumps(rev))
+            tmp = rev_f.with_name(rev_f.name + ".tmp")
+            tmp.write_text(json.dumps(rev))
+            os.replace(tmp, rev_f)
         except Exception as e:                     # sin red o portal caído: no bloquea la consulta
             error = "%s: %s" % (type(e).__name__, e)
     publicado = rev.get("corte_publicado")
@@ -747,7 +776,8 @@ def _cambios(f):
 
 
 # ------------------------------------------------------------------ punto de entrada del tool
-def rastrear(nombre, listar=False, mercado_publico=True):
+def rastrear(nombre, listar=False, mercado_publico=True, buscar_mp=None):
+    """buscar_mp: buscador de Mercado Público a usar (el del conector inyecta su transporte)."""
     """Prompt libre, nombre o código BIP -> dict serializable a JSON con todo lo que hay en el BIP."""
     if not (DATOS / "bip" / "bip.parquet").exists():
         actualizar(aviso=_log)
@@ -808,7 +838,8 @@ def rastrear(nombre, listar=False, mercado_publico=True):
     from bip.licitaciones import buscar_licitaciones, calce, linea_de_tiempo  # usa el extractor del equipo
     from sea.vinculos import buscar_expedientes
     if mercado_publico:
-        r["mercado_publico"] = buscar_licitaciones(**r["consulta_mercado_publico"])
+        r["mercado_publico"] = buscar_licitaciones(**r["consulta_mercado_publico"],
+                                                   **({"buscar": buscar_mp} if buscar_mp else {}))
     # SEIA: solo lee los expedientes guardados en local (docs/sea.md); no usa la red.
     r["seia"] = {"declarado_en_bip": p["seia"], **buscar_expedientes(
         calce=lambda nombres, texto: calce(nombres, texto, bip.pesos), **r["consulta_mercado_publico"])}

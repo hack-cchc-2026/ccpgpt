@@ -42,6 +42,11 @@ def _norm_col(valor) -> str:
     return s
 
 
+# Los sinónimos pasan por la misma normalización que los encabezados ("N°" queda "n").
+_SINONIMOS = {campo: tuple(dict.fromkeys(_norm_col(x) for x in sinonimos))
+              for campo, sinonimos in _SINONIMOS.items()}
+
+
 def _decimal(valor) -> Decimal | None:
     if valor is None or isinstance(valor, bool):
         return None
@@ -110,14 +115,10 @@ def _mapear_columnas(celdas: list[str]) -> dict[str, int]:
 
 
 def _es_fila_resumen(codigo: str, descripcion: str) -> bool:
+    """Subtotales, totales, GG, utilidades e IVA: suman partidas y no son partidas, aunque
+    lleven número correlativo en la columna del ítem (1.9 SUBTOTAL CAPÍTULO 1)."""
     c, d = (codigo or "").strip(), (descripcion or "").strip()
-    if c and _FILAS_RESUMEN.match(c):
-        return True
-    if not c and d and _FILAS_RESUMEN.match(d):
-        return True
-    if not re.search(r"\d", c) and d and _FILAS_RESUMEN.match(d):
-        return True
-    return False
+    return bool((c and _FILAS_RESUMEN.match(c)) or (d and _FILAS_RESUMEN.match(d)))
 
 
 def _detectar_encabezado(filas: list[tuple]) -> tuple[int, dict[str, int]] | None:
@@ -156,11 +157,23 @@ def _leer_xlsx(ruta: Path) -> list[dict]:
     try:
         for nombre_hoja in wb.sheetnames:
             ws = wb[nombre_hoja]
-            filas = list(ws.iter_rows(values_only=True))
+            celdas = [list(f) for f in ws.iter_rows()]
+            filas = [tuple(getattr(c, "value", None) for c in f) for f in celdas]
             enc = _detectar_encabezado(filas)
             if not enc:
                 continue
             fila_enc, mapa = enc
+            # Un código "1.10" guardado como número llega como 1.1: el formato de la celda
+            # (0.00) dice cuántos decimales mostraba la planilla.
+            i_cod = mapa.get("codigo")
+            if i_cod is not None:
+                for f_celdas, n in zip(celdas[fila_enc + 1:], range(fila_enc + 1, len(filas))):
+                    c = f_celdas[i_cod] if i_cod < len(f_celdas) else None
+                    formato = re.fullmatch(r"0\.(0+)", str(getattr(c, "number_format", "") or ""))
+                    if formato and isinstance(getattr(c, "value", None), float):
+                        fila = list(filas[n])
+                        fila[i_cod] = f"{c.value:.{len(formato.group(1))}f}"
+                        filas[n] = tuple(fila)
             partidas: list[dict] = []
             for fila in filas[fila_enc + 1:]:
                 def val(campo):

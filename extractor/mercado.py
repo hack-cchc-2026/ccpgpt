@@ -158,6 +158,23 @@ def obtener_indicadores_macro(obtener=get, usar_cache: bool = True) -> dict:
 
 # --- 2. Actualización del índice INE IPMIC desde ine.gob.cl -----------------------------
 
+def _fila_ipmic_valida(a_txt: str, m_txt: str, val) -> bool:
+    return (a_txt.isdigit() and m_txt.isdigit() and 2000 <= int(a_txt) <= 2100
+            and 1 <= int(m_txt) <= 12 and val is not None and math.isfinite(val) and val > 0)
+
+
+def _decodificar_csv(cuerpo: bytes) -> str:
+    """El INE publica en latin-1, pero a veces en UTF-8 (con o sin BOM)."""
+    try:
+        return cuerpo.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return cuerpo.decode("latin-1", errors="replace")
+
+
+def _orden_grupo(kv):
+    return (0, int(kv[0]), "") if kv[0].isdigit() else (1, 0, kv[0])
+
+
 def _parsear_csv_ipmic(texto: str, saltar_lineas: int = 0) -> tuple[dict, dict, dict]:
     lineas = texto.splitlines()
     general: dict[str, float] = {}
@@ -167,10 +184,8 @@ def _parsear_csv_ipmic(texto: str, saltar_lineas: int = 0) -> tuple[dict, dict, 
     for r in csv.DictReader(lineas[saltar_lineas:], delimiter=";"):
         a_txt = (r.get("Año") or "").strip()
         m_txt = (r.get("Mes") or "").strip()
-        if not (a_txt.isdigit() and m_txt.isdigit()):
-            continue
         val = _num(r.get("Índice"))
-        if val is None:
+        if not _fila_ipmic_valida(a_txt, m_txt, val):     # mes 13 o índice ≤ 0 no entran (A03-13)
             continue
         ym = _ym(int(a_txt), int(m_txt))
         div = (r.get("División") or "").strip()
@@ -199,8 +214,12 @@ def actualizar_ipmic_ine(
     (sep-2023 al último mes publicado) y lo fusiona sobre la base local existente para ahorrar
     ancho de banda y mantener la serie histórica 2017-2023 intacta.
     """
-    base_actual = json.loads(ruta_salida.read_text(encoding="utf-8")) if ruta_salida.exists() else None
-    ultimo_antes = base_actual["metadata"]["ultimo_mes"] if base_actual else None
+    try:
+        base_actual = json.loads(ruta_salida.read_text(encoding="utf-8")) if ruta_salida.exists() else None
+        ultimo_antes = base_actual["metadata"]["ultimo_mes"] if base_actual else None
+    except (ValueError, KeyError, TypeError) as e:
+        return {"estado": "error", "ultimo_mes_actual": None,
+                "error": f"La base local {ruta_salida.name} está corrupta ({e}); no se modificó."}
 
     a_descargar = ["base2019"] if (solo_serie_oficial and base_actual) else [
         "referencial2019", "base2019", "empalmada2019"
@@ -236,12 +255,12 @@ def actualizar_ipmic_ine(
                 "ultimo_mes_actual": ultimo_antes,
             }
 
-        texto = r.cuerpo.decode("latin-1", errors="replace")
+        texto = _decodificar_csv(r.cuerpo)
         if clave == "empalmada2019":
             for row in csv.DictReader(texto.splitlines(), delimiter=";"):
                 a_txt, m_txt = (row.get("Año") or "").strip(), (row.get("Mes") or "").strip()
                 val = _num(row.get("Índice"))
-                if a_txt.isdigit() and m_txt.isdigit() and val is not None:
+                if _fila_ipmic_valida(a_txt, m_txt, val):
                     empalmada_raw[_ym(int(a_txt), int(m_txt))] = val
         else:
             skip = 3 if clave == "referencial2019" else 0
@@ -299,7 +318,7 @@ def actualizar_ipmic_ine(
             "peor_12m": _peor_ventana_12m(general),
         },
         "divisiones": dict(sorted(divisiones.items())),
-        "grupos": dict(sorted(grupos.items(), key=lambda kv: int(kv[0]))),
+        "grupos": dict(sorted(grupos.items(), key=_orden_grupo)),
     }
 
     ruta_salida.parent.mkdir(parents=True, exist_ok=True)
@@ -423,6 +442,7 @@ def extraer_comparables_mercado(
             busq = buscar(**filtros_amp, obtener=obtener_post, obtener_get=obtener)
             candidatas = busq.get("resultados") or []
             ampliado = True
+            filtros = filtros_amp           # lo que se reporta es lo que de verdad se usó
         except ErrorBusqueda as e:
             return {
                 "estado": "error",

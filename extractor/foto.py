@@ -10,6 +10,7 @@ ambos valores, sin elegir en silencio.
 """
 import hashlib
 import json
+import os
 import re
 import shutil
 import time
@@ -20,8 +21,9 @@ from typing import Callable
 from extractor import ficha as ficha_mp
 from extractor import ocds
 from extractor.moneda import obtener_uf
-from extractor.normalizar import (CODIGO, EMAIL, codigo_moneda, comparable,
+from extractor.normalizar import (CODIGO, codigo_moneda, comparable,
                                   tipo_licitacion, tipo_mandante)
+from agente.ingesta.pii import tapar_contactos
 from extractor.red import ErrorRed, Respuesta, get
 
 FUENTE = "Mercado Público: ficha pública + API OCDS de ChileCompra"
@@ -29,9 +31,9 @@ TIPOS_DOC = {"bases_administrativas": "BA", "eett": "ET", "itemizado": "IT",
              "laminas": "LA", "otro": "OT"}
 # Lo que hoy lee agente/ingesta: PDF (con OCR si es escaneado), Word .docx e itemizado en CSV/Excel (.xlsx).
 # .xls antiguo, .doc antiguo, planos .dwg e imágenes todavía no: quedan omitidos con aviso.
-EXTENSIONES = {"itemizado": {".csv", ".xlsx"}}
+# El itemizado llega como planilla o como PDF/DOCX (la ingesta indexa estos como páginas).
+EXTENSIONES = {"itemizado": {".csv", ".xlsx", ".pdf", ".docx"}}
 EXTENSION_POR_DEFECTO = {".pdf", ".docx"}
-TELEFONO = re.compile(r"\+56[\s-]?9?[\s-]?\d{4}[\s-]?\d{4}\b")
 ADJUNTOS_MOTIVO = ("Los adjuntos (bases, EETT, itemizado) no están en la foto. Para traerlos, pide "
                    "al usuario que corra «python -m extractor adjuntos CODIGO»: se le abre el "
                    "listado en su navegador, él resuelve el CAPTCHA y pulsa «Descargar "
@@ -45,7 +47,9 @@ class ErrorExtraccion(Exception):
 def _sin_contactos(obj):
     """Quita correos y teléfonos que vengan dentro de textos libres (cláusulas, glosas)."""
     if isinstance(obj, str):
-        return TELEFONO.sub("[teléfono]", EMAIL.sub("[correo]", obj))
+        # Teléfonos fijos (+56 2 …, +56 65 …) y móviles, correos y RUT; los códigos BIP y de
+        # Mercado Público se respetan (misma regla que la ingesta).
+        return tapar_contactos(obj)
     if isinstance(obj, list):
         return [_sin_contactos(x) for x in obj]
     if isinstance(obj, dict):
@@ -53,7 +57,7 @@ def _sin_contactos(obj):
     return obj
 
 
-def _consultar(nombre: str, url: str, obtener, crudo: Path, archivo: str,
+def _consultar(nombre: str, url: str, obtener, crudo: dict[str, bytes], archivo: str,
                leer: Callable[[bytes], dict | None]) -> tuple[dict | None, dict]:
     registro = {"fuente": nombre, "url": url, "estado": "error", "http": None, "ms": None,
                 "bytes": None, "sha256": None, "archivo_crudo": None, "error": None}
@@ -62,7 +66,7 @@ def _consultar(nombre: str, url: str, obtener, crudo: Path, archivo: str,
     except ErrorRed as e:
         registro["error"] = str(e)
         return None, registro
-    (crudo / archivo).write_bytes(r.cuerpo)
+    crudo[archivo] = r.cuerpo          # se escribe a disco solo si la extracción resulta (A08-10)
     registro.update(http=r.estado, ms=r.ms, bytes=len(r.cuerpo), sha256=r.sha256,
                     archivo_crudo=f"crudo/{archivo}")
     datos = leer(r.cuerpo) if r.estado == 200 else None
@@ -103,8 +107,7 @@ def extraer(codigo: str, dir_fotos: Path, obtener=get, hoy: date | None = None) 
     if not CODIGO.match(codigo):
         raise ValueError(f"Código con formato inesperado: {codigo} (ej. 6-36-LP26)")
     dir_foto = Path(dir_fotos) / codigo
-    crudo = dir_foto / "crudo"
-    crudo.mkdir(parents=True, exist_ok=True)
+    crudo: dict[str, bytes] = {}
 
     t0 = time.monotonic()
     url_ficha = ficha_mp.URL.format(codigo)
@@ -202,15 +205,31 @@ def extraer(codigo: str, dir_fotos: Path, obtener=get, hoy: date | None = None) 
         "documentos": documentos,
     }
     foto = _sin_contactos(foto)
-    previa.write_text(json.dumps(foto, ensure_ascii=False, indent=1), encoding="utf-8")
+    # Recién aquí se toca el disco, y cada archivo se reemplaza entero (os.replace): una
+    # extracción fallida no deja carpetas sueltas ni pisa los crudos de una foto válida.
+    dir_crudo = dir_foto / "crudo"
+    dir_crudo.mkdir(parents=True, exist_ok=True)
+    for archivo, cuerpo in crudo.items():
+        _escribir_atomico(dir_crudo / archivo, cuerpo)
+    _escribir_atomico(previa, json.dumps(foto, ensure_ascii=False, indent=1).encode("utf-8"))
     return foto
+
+
+def _escribir_atomico(destino: Path, datos: bytes) -> None:
+    tmp = destino.with_name(destino.name + ".tmp")
+    tmp.write_bytes(datos)
+    os.replace(tmp, destino)
 
 
 def adjuntar(codigo: str, ruta: Path, tipo: str, dir_fotos: Path,
              nombre_original: str | None = None, origen: str = "descarga_humana") -> dict:
     """Registra un adjunto bajado por una persona: lo copia a la foto con su sha256."""
     codigo, ruta = codigo.strip().upper(), Path(ruta)
+    if not CODIGO.match(codigo):          # sin esto, «../otra» escapaba de dir_fotos (A08-11)
+        raise ValueError(f"Código con formato inesperado: {codigo} (ej. 6-36-LP26)")
     dir_foto = Path(dir_fotos) / codigo
+    if not dir_foto.resolve().is_relative_to(Path(dir_fotos).resolve()):
+        raise ValueError(f"Código con formato inesperado: {codigo}")
     archivo_foto = dir_foto / "licitacion.json"
     if not archivo_foto.exists():
         raise FileNotFoundError(f"No hay foto de {codigo}: corre primero «extraer».")

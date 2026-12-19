@@ -28,7 +28,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS paginas_fts USING fts5(
 CREATE TABLE IF NOT EXISTS partidas (
     caso_id TEXT, doc_id TEXT, orden INTEGER, codigo TEXT, capitulo TEXT, descripcion TEXT,
     unidad TEXT, cantidad TEXT, precio_unitario TEXT, es_titulo INTEGER,
-    PRIMARY KEY (caso_id, doc_id, codigo));
+    PRIMARY KEY (caso_id, doc_id, orden));
 CREATE TABLE IF NOT EXISTS licitaciones (caso_id TEXT PRIMARY KEY, datos_json TEXT);
 CREATE TABLE IF NOT EXISTS pii_mapa (caso_id TEXT, marcador TEXT, original TEXT);
 """
@@ -42,6 +42,16 @@ class Indice:
         columnas = {f[1] for f in self.db.execute("PRAGMA table_info(paginas)")}
         if "lectura" not in columnas:                  # bases creadas antes del OCR
             self.db.execute("ALTER TABLE paginas ADD COLUMN lectura TEXT DEFAULT 'texto'")
+        # Bases con la clave antigua (caso, doc, codigo): un itemizado real puede repetir
+        # códigos, así que la clave pasa a ser el orden de la fila.
+        pk = [f[1] for f in sorted(self.db.execute("PRAGMA table_info(partidas)"), key=lambda f: f[5])
+              if f[5]]
+        if pk == ["caso_id", "doc_id", "codigo"]:
+            self.db.executescript(
+                "ALTER TABLE partidas RENAME TO partidas_vieja;"
+                + ESQUEMA.split("CREATE TABLE IF NOT EXISTS partidas")[1].split(";")[0].join(
+                    ["CREATE TABLE partidas", ";"])
+                + "INSERT INTO partidas SELECT * FROM partidas_vieja; DROP TABLE partidas_vieja;")
         self.ocr = ocr if ocr is not None else motor()
         self.cache_ocr = CacheOCR(cache_ocr)
 
@@ -49,11 +59,16 @@ class Indice:
     def ingerir_foto(self, caso_id: str, dir_foto: Path) -> dict:
         dir_foto = Path(dir_foto)
         licitacion = json.loads((dir_foto / "licitacion.json").read_text(encoding="utf-8"))
-        tabla = TablaPII()
+        # El mapa PII del caso continúa desde lo ya guardado: los documentos que salen de caché
+        # conservan sus marcadores y los nuevos siguen la numeración ([RUT_2], no otro [RUT_1]).
+        tabla = TablaPII.desde(self.db.execute(
+            "SELECT marcador, original FROM pii_mapa WHERE caso_id=?", (caso_id,)).fetchall())
         resumen = {}
         reprocesados = False
         tiene_ocr = bool(self.ocr and self.ocr[0])
-        for d in licitacion["documentos"]:
+        documentos = licitacion.get("documentos") or []
+        self._quitar_documentos_ausentes(caso_id, {d["doc_id"] for d in documentos})
+        for d in documentos:
             ruta = dir_foto / d["archivo"]
             with ruta.open("rb") as f:
                 sha = hashlib.file_digest(f, "sha256").hexdigest()
@@ -77,14 +92,22 @@ class Indice:
                                             "cache": True}
                     continue
             reprocesados = True
-            if d["tipo"] == "itemizado":
-                partidas = leer_itemizado(ruta)
-                self._guardar_partidas(caso_id, d["doc_id"], partidas, tabla)
-                paginas = paginas_itemizado(partidas, d["doc_id"])
-            elif ruta.suffix.lower() == ".docx":
-                paginas = paginas_docx(ruta)
-            else:
-                paginas = paginas_pdf(ruta, self.ocr, self.cache_ocr)
+            sufijo = ruta.suffix.lower()
+            try:
+                if d["tipo"] == "itemizado" and sufijo not in (".pdf", ".docx"):
+                    partidas = leer_itemizado(ruta)
+                    self._guardar_partidas(caso_id, d["doc_id"], partidas, tabla)
+                    paginas = paginas_itemizado(partidas, d["doc_id"])
+                elif sufijo == ".docx":
+                    # Un itemizado en PDF o Word se indexa por páginas (sin partidas tabuladas).
+                    paginas = paginas_docx(ruta)
+                else:
+                    paginas = paginas_pdf(ruta, self.ocr, self.cache_ocr)
+            except Exception as e:                 # un adjunto roto no tumba el resto del caso
+                self._quitar_documentos_ausentes(caso_id, {x["doc_id"] for x in documentos}
+                                                 - {d["doc_id"]})
+                resumen[d["doc_id"]] = {"paginas": 0, "error": f"{type(e).__name__}: {e}"}
+                continue
             for p in paginas:
                 p["texto"] = borrar_pii(p["texto"], tabla)
             self._guardar_paginas(caso_id, d, sha, paginas)
@@ -105,6 +128,14 @@ class Indice:
             resumen["datos_personales_borrados"] = max(previos_pii, len(tabla.mapa))
         self.db.commit()
         return resumen
+
+    def _quitar_documentos_ausentes(self, caso_id: str, vigentes: set[str]):
+        """Borra del índice los documentos del caso que ya no están en licitacion.json."""
+        previos = {f[0] for f in self.db.execute("SELECT doc_id FROM documentos WHERE caso_id=?",
+                                                 (caso_id,))}
+        for doc_id in previos - vigentes:
+            for tabla in ("documentos", "paginas", "paginas_fts", "partidas"):
+                self.db.execute(f"DELETE FROM {tabla} WHERE caso_id=? AND doc_id=?", (caso_id, doc_id))
 
     def _guardar_paginas(self, caso_id, d, sha, paginas):
         self.db.execute("DELETE FROM paginas WHERE caso_id=? AND doc_id=?", (caso_id, d["doc_id"]))

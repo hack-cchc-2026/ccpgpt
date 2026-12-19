@@ -122,14 +122,18 @@ class Herramientas:
                     t = Decimal(p["cantidad"]) * Decimal(p["precio_unitario"])
                     subtotales[cap] = subtotales.get(cap, Decimal(0)) + t
                     total_general += t
+            # Capítulos: los títulos explícitos y también los que solo se deducen del prefijo de
+            # las partidas (un Excel sin filas título no debe dejar la lista vacía).
+            titulos = {p["codigo"]: p["descripcion"] for p in todas if p["es_titulo"]}
+            orden = list(dict.fromkeys([*titulos, *conteos]))
             caps = [
                 {
-                    "codigo": p["codigo"],
-                    "descripcion": p["descripcion"],
-                    "n_partidas": conteos.get(p["codigo"], 0),
-                    "subtotal": format(subtotales.get(p["codigo"], Decimal(0)).quantize(Decimal(1)), "f"),
+                    "codigo": cap,
+                    "descripcion": titulos.get(cap),
+                    "n_partidas": conteos.get(cap, 0),
+                    "subtotal": format(subtotales.get(cap, Decimal(0)).quantize(Decimal(1)), "f"),
                 }
-                for p in todas if p["es_titulo"]
+                for cap in orden
             ]
             resultado = {
                 "capitulos": caps,
@@ -163,8 +167,8 @@ class Herramientas:
         lic = self.indice.licitacion(self.caso_id)
         if lic is None:
             raise ErrorHerramienta("No hay foto de la licitación para este caso.")
-        base = {"codigo": lic["codigo"], "fecha_descarga": lic["fecha_descarga"],
-                "fuente": lic["fuente"]}
+        base = {"codigo": lic.get("codigo", self.caso_id), "fecha_descarga": lic.get("fecha_descarga"),
+                "fuente": lic.get("fuente")}
         condiciones = lic.get("condiciones") or {}
         secciones = {
             "resumen": {k: lic.get(k) for k in (
@@ -189,7 +193,7 @@ class Herramientas:
                             "reclamos_pago_12m": lic.get("reclamos_pago_12m"),
                             "demandas_tdcp": lic.get("demandas_tdcp")},
             "documentos": {"documentos": [{"doc_id": d["doc_id"], "tipo": d["tipo"]}
-                                          for d in lic["documentos"]],
+                                          for d in lic.get("documentos") or []],
                            "adjuntos": lic.get("adjuntos")},
             "fuentes": {"fuentes": [{k: f.get(k) for k in ("fuente", "url", "estado", "http",
                                                            "ms", "sha256")}
@@ -212,7 +216,15 @@ class Herramientas:
         if campo not in CAMPOS_VALIDOS:
             raise ErrorHerramienta(f"Campo {campo} no válido. Usa uno de: "
                                    f"{', '.join(CAMPOS_VALIDOS)}.")
-        resultado = validar_datos(lic, campo)
+        # La suma del itemizado contra el presupuesto también delata una mezcla neto/IVA.
+        razones = []
+        total = sum((Decimal(p["cantidad"]) * Decimal(p["precio_unitario"])
+                     for p in self.indice.partidas(self.caso_id, None, None)
+                     if not p["es_titulo"] and p.get("cantidad") and p.get("precio_unitario")),
+                    Decimal(0))
+        if total > 0 and isinstance(lic.get("monto_estimado_clp"), (int, float)) and lic["monto_estimado_clp"] > 0:
+            razones.append(float(total) / lic["monto_estimado_clp"])
+        resultado = validar_datos(lic, campo, razones)
         cid = self.registro.guardar_calculo(self.caso_id, "dato_validar", e, resultado, "val")
         return _json({"calculo_id": cid, **resultado,
                       "nota": "Validación determinista. Cita el calculo_id si mencionas una "
@@ -289,12 +301,10 @@ class Herramientas:
                 self._rechazar(e, "duplicado", f"Ya registraste este hallazgo como "
                                f"{previo['hallazgo_id']}.")
 
-        hid = self.registro.nuevo_hallazgo(self.caso_id, {**h, "pagina": pagina,
-                                                          "pagina_indicada": h["pagina"],
-                                                          "citas_adicionales": verificadas[1:]})
-        if h["candidato_id"]:
-            self.registro.cerrar_candidato(self.caso_id, h["candidato_id"], "hallazgo", hid)
-        self.registro.intento(self.caso_id, "hallazgo_registrar", "aceptado", None, e)
+        hid = self.registro.registrar_hallazgo(self.caso_id, {**h, "pagina": pagina,
+                                                              "pagina_indicada": h["pagina"],
+                                                              "citas_adicionales": verificadas[1:]},
+                                               entrada=e)
         salida = {"hallazgo_id": hid, "estado": "pendiente"}
         notas = [f"{c['doc_id']}: la cita está en la página {c['pagina']}, no en la "
                  f"{c['pagina_indicada']}; se corrigió."

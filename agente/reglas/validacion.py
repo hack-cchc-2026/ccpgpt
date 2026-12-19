@@ -7,6 +7,8 @@ Detecta:
 - Mandante o tipo de licitación fuera del rango de entrenamiento (MOP / O1).
 - Fechas del cronograma fuera de orden y discrepancias ficha vs OCDS.
 """
+import math
+import re
 from datetime import datetime
 
 CAMPOS_VALIDOS = ("monto_estimado", "iva", "tipo_mandante", "fechas", "todo")
@@ -30,6 +32,22 @@ def _fecha_dt(valor: str | None) -> datetime | None:
             except ValueError:
                 continue
     return None
+
+
+def _razones_adjudicacion(licitacion: dict) -> list[float]:
+    """Montos adjudicados en CLP divididos por el presupuesto publicado (para detectar IVA)."""
+    presupuesto = licitacion.get("monto_estimado_clp")
+    if not isinstance(presupuesto, (int, float)) or isinstance(presupuesto, bool) or presupuesto <= 0:
+        return []
+    adj = licitacion.get("adjudicacion") or {}
+    montos = [adj.get("monto_adjudicado_clp")]
+    montos += [a.get("monto_clp") for a in adj.get("adjudicaciones") or [] if isinstance(a, dict)]
+    return [m / presupuesto for m in montos
+            if isinstance(m, (int, float)) and not isinstance(m, bool) and m > 0]
+
+
+ORDEN_CRONOGRAMA = ("publicacion", "inicio_preguntas", "cierre_foro", "respuestas", "cierre_ofertas",
+                    "apertura_tecnica", "adjudicacion")
 
 
 def validar_datos(licitacion: dict, campo: str = "todo",
@@ -62,7 +80,31 @@ def validar_datos(licitacion: dict, campo: str = "todo",
                 "severidad": "media",
                 "mensaje": "No hay monto estimado publicado en la foto; no usar brecha hasta apertura económica.",
             })
-        elif isinstance(monto, (int, float)) and monto > 0:
+        else:
+            if isinstance(monto, str):
+                try:
+                    monto = float(monto.replace("$", "").replace(".", "").replace(",", ".").strip())
+                except ValueError:
+                    monto = None
+            if isinstance(monto, bool) or not isinstance(monto, (int, float)) \
+                    or not math.isfinite(monto) or monto <= 0:
+                banderas.append({
+                    "codigo": "monto_invalido",
+                    "campo": "monto_estimado",
+                    "severidad": "alta",
+                    "mensaje": (f"El monto estimado ({licitacion.get('monto_estimado_clp')!r}) no es un "
+                                "número positivo; no usarlo como presupuesto oficial."),
+                })
+                monto = None
+            elif licitacion.get("monto_publicado") is False:
+                banderas.append({
+                    "codigo": "monto_no_publicado",
+                    "campo": "monto_estimado",
+                    "severidad": "media",
+                    "mensaje": ("La ficha marca el monto como no publicado: la cifra disponible es "
+                                "referencial; no usar brecha hasta la apertura económica."),
+                })
+        if isinstance(monto, (int, float)) and not isinstance(monto, bool) and monto > 0:
             sig = _cifras_significativas(int(monto))
             if sig <= 2:
                 banderas.append({
@@ -73,7 +115,7 @@ def validar_datos(licitacion: dict, campo: str = "todo",
                 })
 
     if revisar("iva"):
-        razones = razones_oferta_presupuesto or []
+        razones = list(razones_oferta_presupuesto or []) + _razones_adjudicacion(licitacion)
         cerca_neto = [r for r in razones if 0.82 <= r <= 0.86]
         if cerca_neto:
             banderas.append({
@@ -103,24 +145,58 @@ def validar_datos(licitacion: dict, campo: str = "todo",
 
     if revisar("fechas"):
         fechas = licitacion.get("fechas") or {}
-        orden = [
-            ("publicacion", "cierre_foro"),
-            ("cierre_foro", "cierre_ofertas"),
-            ("cierre_ofertas", "adjudicacion"),
-        ]
-        for a, b in orden:
-            da, db = _fecha_dt(fechas.get(a)), _fecha_dt(fechas.get(b))
-            if da and db and da > db:
+        # Cadena completa: cada hito presente se compara con el último presente antes que él,
+        # así un hito ausente (p. ej. cierre_foro) no rompe la transitividad (A05-10).
+        previo: tuple[str, object] | None = None
+        for nombre in ORDEN_CRONOGRAMA:
+            d = _fecha_dt(fechas.get(nombre))
+            if not d:
+                continue
+            if previo and previo[1] > d:
                 banderas.append({
                     "codigo": "fechas_fuera_de_orden",
                     "campo": "fechas",
                     "severidad": "alta",
-                    "mensaje": f"La fecha '{a}' ({fechas.get(a)}) es posterior a '{b}' ({fechas.get(b)}).",
+                    "mensaje": (f"La fecha '{previo[0]}' ({fechas.get(previo[0])}) es posterior a "
+                                f"'{nombre}' ({fechas.get(nombre)})."),
                 })
-        for disc in licitacion.get("discrepancias") or []:
+            if not previo or d >= previo[1]:
+                previo = (nombre, d)
+        d_pub, d_cierre = _fecha_dt(fechas.get("publicacion")), _fecha_dt(fechas.get("cierre_ofertas"))
+        d_ape_eco = _fecha_dt(fechas.get("apertura_economica"))
+        if d_ape_eco and d_cierre and d_ape_eco < d_cierre:
+            banderas.append({
+                "codigo": "fechas_fuera_de_orden", "campo": "fechas", "severidad": "alta",
+                "mensaje": f"La apertura económica ({fechas.get('apertura_economica')}) es anterior al cierre de ofertas.",
+            })
+        for otra in licitacion.get("fechas_otras") or []:
+            if not isinstance(otra, dict):
+                continue
+            d = _fecha_dt(otra.get("fecha"))
+            nombre = str(otra.get("nombre") or "hito")
+            antes_del_cierre = re.search(r"visita|terreno|garant|consulta|pregunta", nombre, re.I)
+            if d and d_pub and d < d_pub:
+                banderas.append({
+                    "codigo": "fechas_fuera_de_orden", "campo": "fechas", "severidad": "alta",
+                    "mensaje": f"'{nombre}' ({otra.get('fecha')}) es anterior a la publicación.",
+                })
+            elif d and d_cierre and antes_del_cierre and d > d_cierre:
+                banderas.append({
+                    "codigo": "fechas_fuera_de_orden", "campo": "fechas", "severidad": "alta",
+                    "mensaje": f"'{nombre}' ({otra.get('fecha')}) es posterior al cierre de ofertas.",
+                })
+
+    # Discrepancias ficha vs OCDS: cada una en su campo (antes solo salían al pedir "fechas").
+    for disc in licitacion.get("discrepancias") or []:
+        nombre = str(disc.get("campo") or "").lower()
+        campo_disc = ("fechas" if "fecha" in nombre or "adjudic" in nombre
+                      else "monto_estimado" if "monto" in nombre or "moneda" in nombre
+                      else "tipo_mandante" if "mandante" in nombre or "tipo" in nombre
+                      else "general")
+        if campo in ("todo", campo_disc):
             banderas.append({
                 "codigo": "discrepancia_fuentes",
-                "campo": "fechas" if "fecha" in disc.get("campo", "").lower() or "adjudic" in disc.get("campo", "").lower() else disc.get("campo", "general"),
+                "campo": campo_disc,
                 "severidad": "media",
                 "mensaje": f"Discrepancia en '{disc.get('campo')}': ficha={disc.get('ficha')} vs OCDS={disc.get('ocds')}.",
             })

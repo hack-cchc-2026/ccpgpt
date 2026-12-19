@@ -111,9 +111,14 @@ def leer(html: str, codigo: str) -> dict | None:
         campos.append({"seccion": seccion, "etiqueta": (etiqueta or "").rstrip(":"),
                        "valor": valor})
         if seccion == 3 and sufijo in FECHAS:
-            fechas[FECHAS[sufijo]] = fecha_iso(valor)
-        elif seccion != 3 and sufijo in CAMPOS and CAMPOS[sufijo] not in ficha:
-            ficha[CAMPOS[sufijo]] = valor
+            fecha = fecha_iso(valor)
+            destino_fecha = FECHAS[sufijo]
+            if destino_fecha not in fechas or (fechas[destino_fecha] is None and fecha is not None):
+                fechas[destino_fecha] = fecha
+        elif seccion != 3 and sufijo in CAMPOS:
+            destino = CAMPOS[sufijo]
+            if destino not in ficha or (ficha[destino] is None and valor is not None):
+                ficha[destino] = valor
 
     otras = _filas(t, "grvFechasUsuario", {"lblFicha3TituloFechaUsuario": "nombre",
                                            "lblFicha3FechaUsuario": "fecha"})

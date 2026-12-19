@@ -294,3 +294,79 @@ def test_plan_simulacion_sin_placeholders_en_fecha():
     for p in plan["pasos"]:
         if p["herramienta"] in ("presupuesto_actualizar", "riesgo_hibrido_evaluar"):
             assert p["argumentos"]["fecha_base"] is None
+
+
+def test_admisibilidad_y_boleta_de_seriedad_incluyen_revision():
+    """Regresión A02-01."""
+    from agente.router import clasificar_rapido, plan_ejecucion
+    for p in ("Revisar admisibilidad de la 6-36-LP26", "¿Cuál es la boleta de seriedad de 6-36-LP26?"):
+        pasos = [x["herramienta"] for x in plan_ejecucion(clasificar_rapido(p))["pasos"]]
+        assert "oferta_revisar_admisibilidad" in pasos, p
+
+
+def test_preguntas_de_precio_van_a_condicion_1():
+    """Regresión A02-02."""
+    from agente.router import clasificar_rapido
+    for p in ("¿A qué precio debo ofertar en la 6-36-LP26?", "Revisar bases y precio de la 6-36-LP26",
+              "Evaluar si ofertamos a 6-36-LP26 con costo propio de 900 millones"):
+        assert clasificar_rapido(p).condicion == "condicion_1_vida_proyecto", p
+
+
+@pytest.mark.parametrize("pedido", ["Mi RUT es 15234567-8 quiero evaluar obra de 800 millones",
+                                    "Obra de 35000000 pesos en Biobío, ¿qué riesgo tiene?",
+                                    "Fecha de cierre 20261219 de la obra hospital"])
+def test_rut_monto_y_fecha_no_son_codigo_bip(pedido):
+    """Regresión A02-03: además, el RUT no llega a ningún argumento de herramienta."""
+    import json as _json
+
+    from agente.router import clasificar_rapido, plan_ejecucion
+    r = clasificar_rapido(pedido)
+    assert r.codigo_bip is None
+    assert "15234567" not in _json.dumps(plan_ejecucion(r), ensure_ascii=False)
+
+
+def test_bip_real_se_sigue_detectando():
+    from agente.router import clasificar_rapido
+    assert clasificar_rapido("Historia del proyecto 30123456-0").codigo_bip == "30123456-0"
+
+
+@pytest.mark.parametrize("pedido,clp,uf", [
+    ("Obra de MM$ 800 en Maule, ¿qué riesgo tiene?", 800_000_000, None),
+    ("Obra de 450.000.000 pesos en Maule, ¿qué riesgo tiene?", 450_000_000, None),
+    ("Obra de $450000000 en Maule, ¿qué riesgo tiene?", 450_000_000, None),
+    ("Obra de 20.000 UF en Biobío, ¿qué riesgo tiene?", None, 20_000.0),
+])
+def test_montos_mm_pesos_y_uf(pedido, clp, uf):
+    """Regresión A02-07."""
+    from agente.router import clasificar_rapido, plan_ejecucion
+    r = clasificar_rapido(pedido)
+    assert (r.monto_clp, r.monto_uf) == (clp, uf)
+    plan = plan_ejecucion(r)
+    assert plan["accion"] == "output_1_simulacion_ofertante"
+    merc = next(p for p in plan["pasos"] if p["herramienta"] == "mercado_consultar")
+    assert merc["argumentos"]["region"] in ("maule", "biobio")
+
+
+def test_busqueda_chiloe_ohiggins_y_plurales():
+    """Regresión A02-08."""
+    from agente.router import clasificar_rapido, plan_ejecucion
+
+    def args(p):
+        return plan_ejecucion(clasificar_rapido(p))["pasos"][0]["argumentos"]
+
+    chiloe = args("Busca licitaciones abiertas en Chiloé para constructoras")
+    assert chiloe.get("zona") == "chiloe" and "chiloe" not in (chiloe.get("palabras") or [])
+    assert "constructoras" not in (chiloe.get("palabras") or [])
+    ohiggins = args("Busca obras del MOP en la región de O'Higgins abiertas")
+    assert ohiggins["region"] == "o'higgins" and "higgins" not in (ohiggins.get("palabras") or [])
+
+
+def test_solo_no_degrada_pedidos_mixtos_y_historia_con_monto():
+    """Regresión A02-09."""
+    from agente.router import clasificar_rapido, plan_ejecucion
+    for p in ("No solo quiero la fecha de cierre, también el riesgo de desierta de 6-36-LP26",
+              "Solo tengo una duda: ¿vale la pena ofertar y qué garantía pide la 6-36-LP26?"):
+        assert clasificar_rapido(p).condicion == "condicion_1_vida_proyecto", p
+    assert clasificar_rapido("Solo el presupuesto oficial de la 6-36-LP26, sin riesgo").condicion == "condicion_2_dato_especifico"
+    plan = plan_ejecucion(clasificar_rapido("Historia del proyecto Hospital de Concepción de 800 millones"))
+    assert plan["accion"] == "output_1_vida_proyecto" and plan["pasos"][0]["herramienta"] == "proyecto_historial"

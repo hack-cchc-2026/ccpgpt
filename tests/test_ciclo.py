@@ -212,3 +212,52 @@ def test_error_de_api_en_la_primera_llamada():
 def test_error_que_no_es_de_api_se_propaga():
     with pytest.raises(RuntimeError):
         correr([RuntimeError("bug del harness")])
+
+
+# --- Regresiones de la auditoría 10×10 (A10-01, A06-07) --------------------------------------
+@pytest.mark.parametrize("stop", ["max_tokens", "model_context_window_exceeded"])
+def test_fase_cortada_no_queda_como_completa_al_retomar(stop):
+    """Regresión A10-01: al retomar, una fase cortada se daba por terminada sin llamar a la API."""
+    t = Trazas()
+    r1, _, _ = correr([paso([tx("parcial")], stop)], trazas=t)
+    assert r1.estado != "completa"
+    r2, c2, _ = correr([paso([tx("fin")], "end_turn")], trazas=t)
+    assert r2.estado == "completa" and len(c2.pedidos) == 1
+
+
+def test_resultado_con_pii_no_se_guarda_en_trazas():
+    """Regresión A06-07: el estado con RUT y correo quedaba en trazas antes de bloquear."""
+    t = Trazas()
+
+    def con_pii(nombre, entrada):
+        return '{"texto": "RUT 12.345.678-5 maria@empresa.cl"}'
+
+    with pytest.raises(ErrorPII):
+        correr([paso([h("t1", "docs_leer_pagina", {})], "tool_use"),
+                paso([tx("x")], "end_turn")], ejecutar=con_pii, trazas=t)
+    guardado = " ".join(f[0] or "" for f in t.db.execute("SELECT mensajes_json FROM estado"))
+    assert "12.345.678-5" not in guardado and "maria@empresa.cl" not in guardado
+
+
+def test_error_msg_de_herramienta_se_guarda_sin_pii():
+    t = Trazas()
+    t.registrar_herramienta(CTX, 0, "docs_leer_pagina", {}, is_error=True,
+                            error_msg="falló con RUT 12.345.678-5", duracion_ms=1.0)
+    (msg,) = t.db.execute("SELECT error_msg FROM pasos").fetchone()
+    assert "12.345.678-5" not in msg
+
+
+def test_registro_no_guarda_pii_en_claro():
+    import sqlite3
+
+    from agente.herramientas.registro import Registro
+    r = Registro(sqlite3.connect(":memory:"))
+    r.guardar_calculo("C01", "oferta_revisar_admisibilidad",
+                      {"oferta": {"garantia_seriedad": {"glosa": "RUT 12.345.678-5 maria@empresa.cl"}}},
+                      {"ok": True}, "adm")
+    r.guardar_candidatos("C01", [{"id": "K1", "modulo": "F2", "tipo": "t"}])
+    r.cerrar_candidato("C01", "K1", "descartado", "lo dijo maria@empresa.cl")
+    r.intento("C01", "candidato_descartar", "aceptado", None, {"motivo": "fono +56 9 8765 4321"})
+    volcado = " ".join(" ".join(map(str, f)) for tabla in ("calculos", "candidatos", "intentos")
+                       for f in r.db.execute(f"SELECT * FROM {tabla}"))
+    assert "12.345.678-5" not in volcado and "maria@empresa.cl" not in volcado and "8765 4321" not in volcado

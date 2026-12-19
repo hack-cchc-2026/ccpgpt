@@ -9,6 +9,7 @@ import time
 from dataclasses import dataclass
 
 from agente import config
+from agente.ingesta.pii import TablaPII, borrar_pii
 
 COLUMNAS_PASOS = """
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -59,14 +60,31 @@ def hash_prefijo(kwargs: dict) -> str:
     return hashlib.sha256(texto.encode()).hexdigest()
 
 
+def _sanitizar_pii(obj, tabla: TablaPII | None = None):
+    """Redacta PII en cualquier estructura serializable antes de persistirla en SQLite."""
+    t = tabla if tabla is not None else TablaPII()
+    if isinstance(obj, str):
+        return borrar_pii(obj, t)
+    if isinstance(obj, list):
+        return [_sanitizar_pii(x, t) for x in obj]
+    if isinstance(obj, tuple):
+        return [_sanitizar_pii(x, t) for x in obj]
+    if isinstance(obj, dict):
+        return {k: _sanitizar_pii(v, t) for k, v in obj.items()}
+    return obj
+
+
 class Trazas:
     def __init__(self, ruta: str = ":memory:", db: sqlite3.Connection | None = None):
         self.db = db or sqlite3.connect(ruta)
         self.db.execute(f"CREATE TABLE IF NOT EXISTS pasos ({COLUMNAS_PASOS})")
         self.db.execute("""CREATE TABLE IF NOT EXISTS estado (
             caso_id TEXT, fase TEXT, modulo TEXT, iteracion INTEGER, ts REAL,
-            mensajes_json TEXT,
+            mensajes_json TEXT, estado TEXT,
             PRIMARY KEY (caso_id, fase, modulo))""")
+        cols_estado = {f[1] for f in self.db.execute("PRAGMA table_info(estado)")}
+        if "estado" not in cols_estado:
+            self.db.execute("ALTER TABLE estado ADD COLUMN estado TEXT")
         self.db.commit()
 
     def _insertar(self, fila: dict):
@@ -95,11 +113,12 @@ class Trazas:
                               *, is_error: bool, error_msg: str | None, duracion_ms: float):
         from agente.cliente import normalizar
         h = hashlib.sha256(json.dumps(normalizar(entrada), sort_keys=True).encode()).hexdigest()
+        error_limpio = borrar_pii(error_msg, TablaPII()) if isinstance(error_msg, str) else error_msg
         self._insertar({
             "tipo": "herramienta", "caso_id": ctx.caso_id, "fase": ctx.fase,
             "modulo": ctx.modulo, "iteracion": iteracion, "ts_inicio": time.time(),
             "herramienta": nombre, "input_hash": h[:16], "is_error": int(is_error),
-            "error_msg": error_msg, "duracion_herramienta_ms": duracion_ms,
+            "error_msg": error_limpio, "duracion_herramienta_ms": duracion_ms,
         })
 
     def costo_caso(self, caso_id: str) -> float:
@@ -122,11 +141,15 @@ class Trazas:
                 "prefijos_distintos": prefijos}
 
     # --- Estado para retomar ---------------------------------------------------
-    def guardar_estado(self, ctx: Ctx, iteracion: int, mensajes: list):
+    def guardar_estado(self, ctx: Ctx, iteracion: int, mensajes: list, *, estado: str | None = None):
         from agente.cliente import normalizar
-        self.db.execute("INSERT OR REPLACE INTO estado VALUES (?,?,?,?,?,?)",
-                        (ctx.caso_id, ctx.fase, ctx.modulo or "", iteracion, time.time(),
-                         json.dumps(normalizar(mensajes), ensure_ascii=False)))
+        limpios = _sanitizar_pii(normalizar(mensajes))
+        self.db.execute(
+            "INSERT OR REPLACE INTO estado "
+            "(caso_id, fase, modulo, iteracion, ts, mensajes_json, estado) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (ctx.caso_id, ctx.fase, ctx.modulo or "", iteracion, time.time(),
+             json.dumps(limpios, ensure_ascii=False), estado))
         self.db.commit()
 
     def cargar_estado(self, ctx: Ctx) -> list | None:
@@ -134,3 +157,9 @@ class Trazas:
             "SELECT mensajes_json FROM estado WHERE caso_id=? AND fase=? AND modulo=?",
             (ctx.caso_id, ctx.fase, ctx.modulo or "")).fetchone()
         return json.loads(fila[0]) if fila else None
+
+    def estado_guardado(self, ctx: Ctx) -> str | None:
+        fila = self.db.execute(
+            "SELECT estado FROM estado WHERE caso_id=? AND fase=? AND modulo=?",
+            (ctx.caso_id, ctx.fase, ctx.modulo or "")).fetchone()
+        return fila[0] if fila else None

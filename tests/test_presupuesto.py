@@ -322,3 +322,45 @@ def test_moneda_m7_reconoce_unidad_de_fomento():
     from agente.reglas.riesgo_hibrido import _normalizar_moneda_m7
     assert _normalizar_moneda_m7("Unidad de Fomento") == "CLF"
     assert _normalizar_moneda_m7("Peso Chileno") == "CLP"
+
+
+def _caso_partidas(caso, partidas, monto=100_000_000):
+    db = sqlite3.connect(":memory:")
+    indice = Indice(db, ocr=(None, None))
+    db.execute("INSERT INTO licitaciones (caso_id, datos_json) VALUES (?, ?)", (caso, json.dumps({
+        "codigo": caso, "nombre": "Reposición puente", "mandante": "MOP", "tipo_mandante": "MOP",
+        "tipo_licitacion": "O1", "fechas": {"publicacion": "2026-06-01"}, "monto_estimado_clp": monto,
+        "monto_publicado": True, "documentos": [{"doc_id": "IT-01", "tipo": "itemizado"}]})))
+    for i, (cant, pu) in enumerate(partidas):
+        db.execute("INSERT INTO partidas VALUES (?,?,?,?,?,?,?,?,?,?)",
+                   (caso, "IT-01", i, f"1.{i + 1}", "1", "Hormigón G25 losa", "m3", cant, pu, 0))
+    db.commit()
+    return indice
+
+
+@pytest.mark.parametrize("razon", [0.75, 0.79, 1.23, 1.25])
+def test_freno_de_cuadratura_y_nota_brecha_usan_el_mismo_umbral(razon):
+    """Regresión A03-02: entre 0,75–0,80 y 1,22–1,25 había freno sin nota de brecha."""
+    indice = _caso_partidas("CU1", [("1", str(int(100_000_000 * razon)))])
+    res = actualizar_presupuesto_caso(indice, "CU1", fecha_base="2025-06", fecha_destino="2026-10")
+    cuad = res["cuadratura_ficha_itemizado"]
+    assert cuad["freno_aplicado"] and cuad["nota_brecha"]
+
+
+@pytest.mark.parametrize("cant,pu", [("0", "100000"), ("-10", "100000"), ("10", "NaN"), ("10", "Infinity"), ("10", "abc")])
+def test_itemizado_invalido_no_tumba_la_ficha(cant, pu):
+    """Regresión A03-07: una partida en $0, negativa o NaN botaba todo el caso."""
+    indice = _caso_partidas("CU2", [(cant, pu)], monto=450_000_000)
+    res = actualizar_presupuesto_caso(indice, "CU2", fecha_base="2025-06", fecha_destino="2026-10")
+    assert res["resumen"]["monto_original_clp"] == 450_000_000
+    assert any("CALIDAD DE DATOS" in a for a in res["avisos"])
+
+
+def test_caso_base_coincide_con_su_fila_de_sensibilidad():
+    """Regresión A03-09: con rezago supuesto de 12 meses, el caso base y la fila 12 diferían."""
+    indice = _caso_partidas("CU3", [], monto=500_000_000)
+    res = actualizar_presupuesto_caso(indice, "CU3", rezago_meses_defecto=12, fecha_destino="2026-10")
+    fila = next(f for f in res["sensibilidad_rezago"] if f["rezago_meses"] == 12)
+    assert res["origen_fecha_base"]["tipo"] == "supuesto_rezago"
+    assert fila["fecha_base_supuesta"] == res["resumen"]["fecha_base_usada"]
+    assert fila["monto_actualizado_clp"] == res["resumen"]["monto_actualizado_clp"]

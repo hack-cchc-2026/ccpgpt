@@ -22,6 +22,7 @@ import unicodedata
 from datetime import date
 from itertools import zip_longest
 
+from agente.ingesta.pii import tapar_contactos
 from extractor.normalizar import CODIGO
 from extractor.red import Respuesta, con_consulta, get, post_buscador
 
@@ -230,8 +231,8 @@ def leer_resultados(pagina_html: str) -> tuple[int | None, list[dict]]:
         codigo = cod[1].strip()
         salida.append({
             "codigo": codigo,
-            "nombre": _texto(nombre[1]) if nombre else None,
-            "descripcion": (_texto(desc[1])[:400] if desc else None),
+            "nombre": tapar_contactos(_texto(nombre[1])) if nombre else None,
+            "descripcion": (tapar_contactos(_texto(desc[1]))[:400] if desc else None),
             "tipo": _texto(tipo[1]) if tipo else None,
             "estado": _texto(estado[1]) if estado else None,
             "monto": _texto(monto[1]) if monto else None,

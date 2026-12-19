@@ -95,3 +95,27 @@ def test_huerfanos_negativos():
     assert huerfanos("pérdida de -$100.000.000", ["Presupuesto $100.000.000"]) == ["-100000000"]
     # Un negativo chico no es libre como "2 documentos".
     assert huerfanos("cae -8%", []) == ["-8"]
+
+
+def test_decimales_de_json_no_son_miles():
+    """Regresión A06-03: 0.705 y 1.411 de un cálculo se leían como 705 y 1411."""
+    assert valores("0.705") == {"0.705"}
+    assert huerfanos("Factor 1,411", ['{"factor": 1.411}']) == []
+    assert huerfanos("Factor 1.411", ['{"factor": 1.411}']) == []
+    assert huerfanos("Multa $705", ['{"prob": 0.705}']) == ["705"]
+    assert huerfanos("Son 1.411 m3", ["La partida tiene 1411 m3"]) == []     # miles chilenos
+    assert huerfanos("Monto $450.000.000", ['{"monto": 450000000}']) == []
+
+
+@pytest.mark.parametrize("pagina,alterada", [
+    ("Hormigón estructural grado G25 con árido máximo nominal.", "Hormigón estructural grado G30 con árido máximo nominal."),
+    ("Excavación en roca por un volumen estimado de 500 m3 totales.", "Excavación en roca por un volumen estimado de 500 m2 totales."),
+    ("Las barras de acero serán calidad A630-420H según norma.", "Las barras de acero serán calidad A440-280H según norma."),
+    ("El hormigón se ensayará según la norma NCh170 vigente.", "El hormigón se ensayará según la norma NCh430 vigente."),
+    ("El plazo de ejecución de la obra es de 120 días corridos.", "El plazo de ejecución de la obra es de 120 meses corridos."),
+    ("El presupuesto oficial asciende a $450.000.000 netos.", "El presupuesto oficial asciende a USD 450.000.000 netos."),
+])
+def test_cita_con_especificacion_tecnica_alterada_no_pasa(pagina, alterada):
+    """Regresión A06-04: el parecido difuso aceptaba G25→G30, NCh170→NCh430, m3→m2."""
+    assert cita_en_texto(pagina, pagina[:-1])
+    assert not cita_en_texto(pagina, alterada)

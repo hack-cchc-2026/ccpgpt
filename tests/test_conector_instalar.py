@@ -207,3 +207,27 @@ def test_cli_subproceso_detectar_instalar_todos_y_desinstalar_todos(tmp_path):
     p = run("instalar", "invalido", "--json")
     assert p.returncode == 1
     assert "no soportado" in json.loads(p.stderr)["error"]
+
+
+# --- Regresiones de la auditoría 10×10 (A10-05, A10-06) ------------------------------------------
+@pytest.mark.parametrize("contenido", [b"[]", b"null", b"\xff\xfe\x00basura"])
+def test_detectar_tolera_configs_no_objeto_o_binarias(tmp_path, contenido):
+    from conector.instalar import detectar
+    (tmp_path / ".cursor").mkdir()
+    (tmp_path / ".cursor" / "mcp.json").write_bytes(contenido)
+    detectar(home=tmp_path, plataforma="darwin", comprobar_binarios=False)
+
+
+def test_codex_no_duplica_bloque_con_comentario_y_rechaza_toml_invalido(tmp_path):
+    import tomllib
+
+    from conector.instalar import instalar
+    p = tmp_path / ".codex" / "config.toml"
+    p.parent.mkdir()
+    p.write_text('[mcp_servers.ccpgpt] # mio\ncommand = "python"\n')
+    instalar("codex", home=tmp_path, plataforma="darwin", raiz=Path("/tmp/r"), python_bin=Path("/tmp/p"))
+    assert tomllib.loads(p.read_text())["mcp_servers"]["ccpgpt"]["command"] == "/tmp/p"
+    p.write_text("[roto\n")
+    with pytest.raises(ValueError):
+        instalar("codex", home=tmp_path, plataforma="darwin", raiz=Path("/tmp/r"), python_bin=Path("/tmp/p"))
+    assert p.read_text() == "[roto\n"

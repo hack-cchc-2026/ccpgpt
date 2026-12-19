@@ -52,8 +52,25 @@ class Respuesta:
 
 
 def _permitida(url: str) -> bool:
+    if not isinstance(url, str) or not url:
+        return False
+    if "\\" in url or any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in url):
+        return False
     partes = urlsplit(url)
-    return partes.scheme == "https" and partes.hostname in DOMINIOS
+    if partes.scheme != "https":
+        return False
+    if partes.username is not None or partes.password is not None or "@" in partes.netloc:
+        return False
+    try:
+        puerto = partes.port
+    except ValueError:
+        return False
+    if puerto not in (None, 443):
+        return False
+    host = partes.hostname
+    if host not in DOMINIOS:
+        return False
+    return partes.netloc.lower() in (host, f"{host}:443")
 
 
 class _RedireccionSoloDominiosFijos(urllib.request.HTTPRedirectHandler):

@@ -24,7 +24,7 @@ from typing import Callable
 from pydantic import ValidationError
 
 from agente import config
-from agente.ingesta.pii import ErrorPII, encontrar_pii_en
+from agente.ingesta.pii import ErrorPII, encontrar_pii_en, tapar_contactos
 from agente.tipos import (
     DecisionRuta,
     EstadoRevision,
@@ -39,7 +39,11 @@ MAX_ACLARACIONES = 2
 
 _RE_CODIGO_MP = re.compile(r"\b(\d{1,7}-\d{1,5}-[A-Z][A-Z0-9]\d{2})\b", re.IGNORECASE)
 _RE_CODIGO_BIP_EXPLICITO = re.compile(r"\bbip\s*(?:n[°ºo.]?\s*)?(\d{6,8}(?:-[0-9kK])?)\b", re.IGNORECASE)
-_RE_CODIGO_BIP_SUELTO = re.compile(r"\b([1-5]\d{7}(?:-[0-9kK])?)\b")
+# BIP sin prefijo: 8 dígitos (con DV opcional) que no sean un monto ("35000000 pesos") ni una
+# fecha AAAAMMDD. Los RUT se tapan antes (tapar_contactos) y no llegan aquí (A02-03).
+_RE_CODIGO_BIP_SUELTO = re.compile(
+    r"(?<![$\d.])\b(?!20[0-3]\d(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\b(?!-))"
+    r"([1-5]\d{7}(?:-[0-9kK])?)\b(?!\s*(?:pesos|clp|\$|millones|uf\b))", re.IGNORECASE)
 
 _SEÑALES_VIDA_PROYECTO = (
     "toda la vida", "vida del proyecto", "ciclo de vida", "historia", "historial",
@@ -51,12 +55,13 @@ _SEÑALES_VIDA_PROYECTO = (
 )
 
 _SEÑALES_DATO_ESPECIFICO: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("admisibilidad", ("admisible", "inadmisible", "antes de enviar", "revisa mi oferta",
+    ("admisibilidad", ("admisibilidad", "admisible", "inadmisible", "anexos obligatorios", "antes de enviar", "revisa mi oferta",
                        "revisar mi oferta", "mi oferta queda", "queda fuera de bases", "fuera de bases")),
     ("fechas", ("cuando cierra", "fecha de cierre", "fechas", "cronograma", "plazo de cierre", "foro")),
     ("monto", ("cual es el monto", "cuanto es el monto", "presupuesto oficial", "solo el presupuesto", "monto estimado")),
     ("estado", ("estado de la", "esta abierta", "fue adjudicada", "quien gano", "adjudicacion")),
-    ("garantias", ("garantia", "garantias", "boleta de garantia")),
+    ("garantias", ("garantia", "garantias", "boleta de garantia", "boleta de seriedad",
+                   "seriedad de la oferta", "fiel cumplimiento", "vale vista", "poliza de garantia")),
     ("evaluacion", ("criterios de evaluacion", "ponderacion", "puntaje")),
     ("documentos", ("adjuntos", "bases tecnicas", "bases administrativas", "eett", "itemizado", "laminas")),
     ("licitacion", ("solo la licitacion", "ficha de la licitacion", "resumen de la licitacion", "dato especifico")),
@@ -80,7 +85,8 @@ _NO_TERMINO = {"busca", "buscar", "encuentra", "obras", "obra", "licitaciones", 
                "publicada", "publicadas", "abierta", "abiertas", "vigente", "vigentes", "dime", "conviene",
                "ofertar", "postular", "quiero", "alguna", "alguno", "riesgo", "tiene", "que", "cualquier",
                "region", "dame", "matriz", "monte", "carlo", "constructora", "soy", "como", "vale",
-               "pena", "una", "uno", "mas", "y", "si", "hay", "cual", "cuales"}
+               "pena", "una", "uno", "mas", "y", "si", "hay", "cual", "cuales", "constructoras",
+               "empresa", "empresas", "chiloe"}
 
 # Riesgo, presupuesto y decisión de ofertar: lo que responde el motor híbrido (Condición 1).
 _SEÑALES_RIESGO = (
@@ -89,14 +95,19 @@ _SEÑALES_RIESGO = (
     "precio optimo", "valor esperado", "probabilidad de ganar", "perdida", "incertidumbre",
     "presupuesto actualizado", "actualizar el presupuesto", "actualiza el presupuesto",
     "traer al presente", "desfase", "desfasado", "ipmic", "alza de materiales", "sobrecosto",
+    "a que precio", "que precio", "bases y precio", "decidir si ofert", "evaluar si ofert",
+    "si ofertamos", "costo propio", "estudiar oferta", "estudiar la licitacion",
 )
 # El producto atiende exclusivamente al sector privado (constructora ofertante).
 MODO_DEFECTO: Modo = "ofertante"
 MOTIVO_SIMULACION_DIRECTA = "Simulación directa para constructora"
 
 _RE_MONTO_MILLONES = re.compile(
-    r"(\d+(?:[.,]\d+)?)\s*(mil\s+millones|millones|millon|mm\$?|mmclp)\b")
-_RE_MONTO_PESOS = re.compile(r"\$\s*(\d{1,3}(?:\.\d{3}){2,})")
+    r"(\d+(?:[.,]\d+)?)\s*(mil\s+millones|millones|millon|mm\$?|mmclp)(?![\w$])")
+_RE_MONTO_MM_PREFIJO = re.compile(r"\bmm\$\s*(\d+(?:[.,]\d+)?)")
+_RE_MONTO_PESOS = re.compile(r"\$\s*(\d{1,3}(?:\.\d{3}){2,}|\d{7,})(?![\d.])")
+_RE_MONTO_PESOS_SUFIJO = re.compile(r"(?<![\d.])(\d{1,3}(?:\.\d{3}){2,}|\d{7,})\s*(?:pesos|clp)\b")
+_RE_MONTO_UF = re.compile(r"(?<![\d.])(\d{1,3}(?:\.\d{3})+|\d+(?:,\d+)?)\s*(?:uf|unidades de fomento)\b")
 
 _PALABRAS_VACIAS_CONSULTA = {
     "hola", "ayuda", "ayudame", "revisa", "revisar", "revisame", "analiza", "analizar",
@@ -166,10 +177,22 @@ def _detectar_monto_clp(texto_norm: str) -> int | None:
             valor = float(cifra.replace(",", "."))
         factor = 1_000_000_000 if unidad.startswith("mil ") else 1_000_000
         return int(round(valor * factor))
-    m = _RE_MONTO_PESOS.search(texto_norm)
+    m = _RE_MONTO_MM_PREFIJO.search(texto_norm)
+    if m:
+        return int(round(float(m.group(1).replace(",", ".")) * 1_000_000))
+    m = _RE_MONTO_PESOS.search(texto_norm) or _RE_MONTO_PESOS_SUFIJO.search(texto_norm)
     if m:
         return int(m.group(1).replace(".", ""))
     return None
+
+
+def _detectar_monto_uf(texto_norm: str) -> float | None:
+    """«20.000 UF»: se simula después de convertir con la UF del día (no se inventa el valor)."""
+    m = _RE_MONTO_UF.search(texto_norm)
+    if not m:
+        return None
+    cifra = m.group(1)
+    return float(cifra.replace(".", "")) if "." in cifra else float(cifra.replace(",", "."))
 
 
 def _detectar_dato_especifico(texto_norm: str) -> str | None:
@@ -190,10 +213,16 @@ def _extraer_consulta_limpia(texto: str, codigo_mp: str | None, codigo_bip: str 
     return " ".join(palabras) if palabras else None
 
 
+def _detectar_region(texto_norm: str) -> str | None:
+    return next((r for r in _REGIONES if r in texto_norm), None)
+
+
 def _detectar_busqueda(texto_norm: str, institucion_txt: str) -> tuple[str | None, str | None, list[str]]:
-    region = next((r for r in _REGIONES if r in texto_norm), None)
+    region = _detectar_region(texto_norm)
     comprador = next((c for c in _COMPRADORES if re.search(rf"\b{re.escape(c)}\b", texto_norm)), None)
-    quitar = set(_NO_TERMINO) | set((region or "").split()) | set((comprador or "").split()) \
+    # Mismo tokenizador que los términos: «o'higgins» no debe dejar «higgins» como palabra (A02-08).
+    quitar = set(_NO_TERMINO) | set(re.findall(r"[a-zñ0-9]+", region or "")) \
+        | set(re.findall(r"[a-zñ0-9]+", comprador or "")) \
         | set(_PALABRAS_VACIAS_CONSULTA) | {"o1", "o2", "lp", "le", "lq", "lr", "l1"}
     terminos = [w for w in re.findall(r"[a-zñ0-9]+", institucion_txt)
                 if w not in quitar and len(w) >= 4]
@@ -203,7 +232,9 @@ def _detectar_busqueda(texto_norm: str, institucion_txt: str) -> tuple[str | Non
 def clasificar_rapido(prompt: str, aclaraciones: list[str] | None = None) -> DecisionRuta:
     """Clasificador determinista sin LLM (0 ms): extrae códigos, modo, condición y fuentes."""
     partes = [prompt.strip(), *(a.strip() for a in (aclaraciones or []) if a and a.strip())]
-    combinado = " | ".join(p for p in partes if p)
+    # RUT, correos y teléfonos se tapan antes de extraer nada: no llegan a argumentos de
+    # herramientas (antes un RUT salía como código BIP y consulta de proyecto_historial).
+    combinado = tapar_contactos(" | ".join(p for p in partes if p))
     norm = _norm(combinado)
     n_aclaraciones = len([a for a in (aclaraciones or []) if a and a.strip()])
 
@@ -221,11 +252,12 @@ def clasificar_rapido(prompt: str, aclaraciones: list[str] | None = None) -> Dec
     pide_riesgo = any(k in norm for k in _SEÑALES_RIESGO)
     consulta = _extraer_consulta_limpia(combinado, codigo_mp, codigo_bip)
     monto_clp = _detectar_monto_clp(norm)
+    monto_uf = _detectar_monto_uf(norm) if monto_clp is None else None
     institucion = _detectar_institucion(norm)
     buscar = not codigo_mp and not codigo_bip and any(k in norm for k in _SEÑALES_BUSQUEDA)
 
     # Simulación directa con monto para constructora (sin código MP ni búsqueda de licitación)
-    if monto_clp is not None and not codigo_mp and not buscar and pide_riesgo:
+    if (monto_clp is not None or monto_uf is not None) and not codigo_mp and not buscar and pide_riesgo:
         return DecisionRuta(
             condicion="condicion_1_vida_proyecto",
             necesita_aclaracion=False,
@@ -239,7 +271,9 @@ def clasificar_rapido(prompt: str, aclaraciones: list[str] | None = None) -> Dec
             motivo=(f"{MOTIVO_SIMULACION_DIRECTA}: se simula presupuesto al presente, margen y "
                     "riesgo con el monto entregado sin abrir licitación."),
             monto_clp=monto_clp,
+            monto_uf=monto_uf,
             institucion=institucion,
+            region=_detectar_region(norm),
         )
 
     # Caso ambiguo: no hay código MP, ni código BIP, ni nombre de obra reconocible
@@ -263,7 +297,12 @@ def clasificar_rapido(prompt: str, aclaraciones: list[str] | None = None) -> Dec
         )
 
     # Decisión de condición
-    if (pide_vida or pide_riesgo) and not (dato_esp and "solo " in norm):
+    # «solo el monto…» restringe a un dato; «no solo…» o «solo tengo una duda…» no (A02-09).
+    solo_dato = bool(dato_esp and re.search(
+        r"(?<!no )\bsolo (?:quiero |necesito )?(?:el |la |los |las |un |una )?"
+        r"(?:dato|fecha|monto|presupuesto|estado|garantia|plazo|cronograma|criterio|adjunto|ficha|admisibilidad)",
+        norm))
+    if (pide_vida or pide_riesgo) and not solo_dato:
         condicion = "condicion_1_vida_proyecto"
         fuentes: list[FuenteSugerida] = ["MP", "BIP", "SEIA"]
         motivo = (
@@ -292,8 +331,11 @@ def clasificar_rapido(prompt: str, aclaraciones: list[str] | None = None) -> Dec
 
     region = comprador = None
     terminos: list[str] = []
+    zona = None
     if buscar:
-        region, comprador, terminos = _detectar_busqueda(norm, _norm(prompt))
+        region, comprador, terminos = _detectar_busqueda(norm, _norm(tapar_contactos(prompt)))
+        if re.search(r"\bchiloe\b", norm):
+            zona = "chiloe"
     return DecisionRuta(
         condicion=condicion,
         necesita_aclaracion=False,
@@ -302,6 +344,7 @@ def clasificar_rapido(prompt: str, aclaraciones: list[str] | None = None) -> Dec
         region=region,
         comprador=comprador,
         terminos_busqueda=terminos or None,
+        zona=zona,
         modo=modo,
         codigo_mp=codigo_mp,
         codigo_bip=codigo_bip,
@@ -584,9 +627,17 @@ def plan_ejecucion(ruta: DecisionRuta) -> dict:
         }
 
     # Simulación directa con monto (constructora sin código MP todavía)
+    # Solo si el clasificador eligió la simulación: «historia del proyecto X de 800 millones»
+    # sigue por la historia (A02-09).
     if not ruta.codigo_mp and not ruta.buscar_licitacion and (
-            ruta.monto_clp is not None or ruta.motivo.startswith(MOTIVO_SIMULACION_DIRECTA)):
-        monto = ruta.monto_clp if ruta.monto_clp is not None else "<monto en pesos>"
+            ruta.motivo.startswith(MOTIVO_SIMULACION_DIRECTA)
+            or (ruta.monto_clp is not None and not ruta.consulta_proyecto and not ruta.codigo_bip)):
+        if ruta.monto_clp is not None:
+            monto = ruta.monto_clp
+        elif ruta.monto_uf is not None:
+            monto = f"<{ruta.monto_uf:g} UF × valor UF del día (mercado_consultar), en pesos>"
+        else:
+            monto = "<monto en pesos>"
         pasos = []
         if ruta.codigo_bip:
             pasos.append(_paso("proyecto_historial", "Antecedentes del proyecto en el BIP.",
@@ -602,8 +653,9 @@ def plan_ejecucion(ruta: DecisionRuta) -> dict:
                   {"monto_clp": monto, "fecha_base": None,
                    "institucion": ruta.institucion, "division": None}),
             _paso("mercado_consultar", "Comparar con obras parecidas adjudicadas hace poco (usa red).",
-                  {"comprador": None, "region": None},
-                  si="la constructora quiere comparar con el mercado"),
+                  {"comprador": ruta.comprador, "region": ruta.region},
+                  si=("el monto viene en UF (trae la UF del día para convertirlo) o "
+                      if ruta.monto_uf is not None else "") + "la constructora quiere comparar con el mercado"),
         ]
         return {
             **base,
@@ -621,7 +673,7 @@ def plan_ejecucion(ruta: DecisionRuta) -> dict:
         pasos = _pasos_caso(ruta, ruta.codigo_mp)
     elif ruta.buscar_licitacion:
         busqueda = {"estado": "publicada", "categoria": "obras", "region": ruta.region,
-                    "comprador": ruta.comprador,
+                    "zona": ruta.zona, "comprador": ruta.comprador,
                     "palabras": ruta.terminos_busqueda, "max_resultados": 10}
         pasos = [_paso("licitaciones_buscar",
                        "Encontrar obras publicadas que calcen con el pedido. Descarta las que el aviso "

@@ -131,3 +131,50 @@ def test_linea_de_tiempo_con_las_tres_fuentes(tmp_path):
     t = linea_de_tiempo(p, [lic], [e])
     assert [h["fuente"] for h in t] == ["SEIA"] * 5 + ["BIP", "Mercado Público"]
     assert len(linea_de_tiempo(p, [lic], [{**e, "confianza": "posible"}])) == 2
+
+
+# --- Regresiones de la auditoría 10×10 (A09-02, A09-04) ------------------------------------------
+@pytest.mark.parametrize("ruta", ["@127.0.0.1/secret", ".evil.com/phish", "//evil.com/x", "/x\r\nY: 1"])
+def test_pedir_rechaza_rutas_que_cambian_el_host(ruta, tmp_path, monkeypatch):
+    from sea import red
+    monkeypatch.setenv("SEIA_EN_LINEA", "1")
+    monkeypatch.setattr(red, "en_linea", lambda: True)
+    monkeypatch.setattr(red._abridor, "open", lambda *a, **k: (_ for _ in ()).throw(AssertionError("salió a la red")))
+    with pytest.raises(red.ErrorSeia):
+        red.pedir(ruta, None, tmp_path)
+
+
+def test_bloqueo_corrupto_no_rompe(tmp_path, monkeypatch):
+    from sea import red
+    (tmp_path / "bloqueo.json").write_text("{corrupto")
+    monkeypatch.setattr(red, "en_linea", lambda: True)
+    monkeypatch.setattr(red.time, "sleep", lambda s: None)
+
+    class R:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self, n=-1):
+            return b"ok"
+
+        headers = {}
+
+    monkeypatch.setattr(red._abridor, "open", lambda *a, **k: R())
+    try:
+        red.pedir("/x", None, tmp_path)
+    except red.ErrorSeia:
+        pass                                  # cualquier ErrorSeia vale; JSONDecodeError no
+
+
+def test_expediente_corrupto_no_tumba_listados(tmp_path):
+    from sea import almacen, vinculos
+    from sea.red import ErrorSeia
+    (tmp_path / "8888.json").write_text("{corrupto")
+    (tmp_path / "vinculos.json").write_text("{corrupto")
+    assert almacen.guardados(tmp_path) == []
+    assert vinculos._leer(tmp_path) == {}
+    with pytest.raises(ErrorSeia):
+        almacen.leer("8888", tmp_path)

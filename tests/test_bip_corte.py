@@ -70,3 +70,36 @@ def test_sin_red_no_falla_y_usa_lo_ultimo_sabido(datos):
 def test_sin_base_local(datos):
     r = b.revisar_corte(obtener=_catalogo("202611"), ahora=AHORA)
     assert not r["al_dia"] and b.COMANDO_ACTUALIZAR in r["aviso"]
+
+
+# --- Regresión A09-03: cachés del corte dañados no tumban proyecto_historial ---------------------
+
+@pytest.mark.parametrize("revision", ["{corrupto", '{"revisado": "no-es-fecha"}',
+                                      '{"revisado": "2026-12-19T10:00:00+00:00"}',
+                                      '{"revisado": "2099-01-01T00:00:00"}'])
+def test_revisar_corte_tolera_revision_danada(tmp_path, monkeypatch, revision):
+    (tmp_path / "bip").mkdir()
+    (tmp_path / "bip" / "corte.json").write_text(json.dumps({"corte": "202611"}))
+    (tmp_path / "bip" / "revision.json").write_text(revision)
+    monkeypatch.setattr(b, "DATOS", tmp_path)
+    llamadas = []
+    monkeypatch.setattr(b, "corte_publicado", lambda o=None: llamadas.append(1) or ("202611", "u"))
+    r = b.revisar_corte(ahora=datetime.datetime(2026, 12, 19, 12))
+    assert r["corte_local"] == "202611" and r["al_dia"]
+    if "2099" in revision or "corrupto" in revision or "no-es" in revision:
+        assert llamadas            # la marca dañada o del futuro no frena la revisión
+
+
+@pytest.mark.parametrize("corte", ["{corrupto", '{"otro": 1}', '{"corte": "202613"}'])
+def test_corte_local_danado_se_trata_como_ausente(tmp_path, monkeypatch, corte):
+    (tmp_path / "bip").mkdir()
+    (tmp_path / "bip" / "corte.json").write_text(corte)
+    monkeypatch.setattr(b, "DATOS", tmp_path)
+    monkeypatch.setattr(b, "corte_publicado", lambda o=None: ("202611", "u"))
+    assert b.revisar_corte()["corte_local"] is None
+
+
+def test_fin_de_mes_valida_el_mes():
+    with pytest.raises(ValueError):
+        b._fin_de_mes("202613")
+    assert b._fin_de_mes("202612") == datetime.date(2026, 12, 31)

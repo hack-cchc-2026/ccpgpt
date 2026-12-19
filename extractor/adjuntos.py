@@ -114,6 +114,9 @@ def _desde_zip(zip_ruta: Path, destino: Path) -> tuple[list[Path], list[dict]]:
 
 def importar(codigo: str, archivos: list[Path], dir_fotos: Path) -> dict:
     """Clasifica y registra archivos (o el contenido de zips) en la foto de la licitación."""
+    from extractor.normalizar import CODIGO
+    if not CODIGO.match(codigo.strip().upper()):
+        raise ValueError(f"Código con formato inesperado: {codigo} (ej. 6-36-LP26)")
     registrados, omitidos = [], []
     with tempfile.TemporaryDirectory() as tmp:
         pendientes = []
@@ -126,6 +129,8 @@ def importar(codigo: str, archivos: list[Path], dir_fotos: Path) -> dict:
                 pendientes.append((a, a.name))
         for ruta, nombre in pendientes:
             tipo, ext = clasificar(nombre), Path(nombre).suffix.lower()
+            if ext in (".xlsx", ".csv") and tipo != "itemizado":
+                tipo = "itemizado"          # una planilla de la licitación es el itemizado (A08-12)
             if not _admite(tipo, ext):
                 motivo = (
                     ".xls antiguo no se puede leer directamente; guárdalo como .xlsx o .csv y "

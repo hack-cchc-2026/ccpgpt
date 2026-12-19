@@ -15,7 +15,7 @@ export function CasoLayout() {
   const licitacion = ilustrativo?.licitacion ?? real?.licitacion
   const modo = ilustrativo?.modo ?? real?.modo
   // un caso de otro modo no se muestra con la identidad equivocada
-  if (modo && modo !== perfil) return <Navigate to="/" replace />
+  if (modo && modo !== perfil && real?.origen !== 'evals') return <Navigate to="/" replace />
 
   if (!licitacion) {
     return <p className="tenue">{reales ? 'No encontramos esta licitación.' : 'Cargando…'}</p>

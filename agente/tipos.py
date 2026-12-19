@@ -63,17 +63,20 @@ class DecisionRuta(BaseModel):
     pregunta_usuario: str | None
     modo: Modo | None
     codigo_mp: str | None
+    codigos_mp: list[str] | None = None
     codigo_bip: str | None
     consulta_proyecto: str | None
     dato_solicitado: str | None
     fuentes: list[FuenteSugerida]
     motivo: str
-    # Mandante antes de publicar: no hay licitación, se simula con el monto que da el usuario.
+    # Constructora sin código MP: simula con el monto que entrega (en CLP o UF).
     monto_clp: int | None = None
+    monto_uf: float | None = None
     institucion: Literal["MOP", "SERVIU", "MINVU Subsecretaría", "Otra"] | None = None
     # Pedido de búsqueda sin código ni BIP: el plan parte por licitaciones_buscar.
     buscar_licitacion: bool = False
     region: str | None = None
+    zona: Literal["chiloe"] | None = None
     comprador: str | None = None
     terminos_busqueda: list[str] | None = None
 

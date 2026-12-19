@@ -74,6 +74,7 @@ def test_sin_foto_caso_abrir_no_usa_la_red_y_dice_que_descargar():
 
 
 def _sesion_con_red_falsa(tmp_path):
+    from extractor.red import ErrorRed
     from tests.test_busqueda import FalsoBuscador
     from tests.test_extractor import falso_get
     return Sesion(":memory:", ocr=(None, None), get=falso_get, post=FalsoBuscador(),
@@ -265,3 +266,111 @@ def test_diagnostico_armar_acepta_oferta_y_reutiliza_la_ultima_admisibilidad():
         assert diag["motivos_semaforo"][0].startswith("oferta inadmisible")
         assert any(a.startswith("ADMISIBILIDAD:") for a in diag["salida_condicion_1"]["avisos"])
         assert "Admisibilidad:" in diag["salida_condicion_1"]["resumen"]
+
+
+def test_todo_argumento_que_lee_la_sesion_esta_en_el_esquema_mcp():
+    """Regresión A02-05 / A04-10: additionalProperties=False y la sesión leía claves no declaradas."""
+    import ast
+    import inspect
+
+    from conector import sesion as mod
+
+    metodos = {"presupuesto_actualizar": "actualizar_presupuesto",
+               "riesgo_hibrido_evaluar": "evaluar_riesgo_hibrido", "mercado_consultar": "mercado",
+               "oferta_revisar_admisibilidad": "revisar_admisibilidad",
+               "diagnostico_armar": "diagnostico_armar"}
+    esquemas = {h["name"]: h["inputSchema"]["properties"] for h in servidor.PROPIAS}
+    for herramienta, metodo in metodos.items():
+        import textwrap
+        arbol = ast.parse(textwrap.dedent(inspect.getsource(getattr(mod.Sesion, metodo))))
+        leidas = {n.args[0].value for n in ast.walk(arbol)
+                  if isinstance(n, ast.Call) and getattr(n.func, "attr", None) == "get"
+                  and getattr(n.func.value, "id", None) == "args" and n.args
+                  and isinstance(n.args[0], ast.Constant)}
+        leidas |= {n.slice.value for n in ast.walk(arbol)
+                   if isinstance(n, ast.Subscript) and getattr(n.value, "id", None) == "args"
+                   and isinstance(n.slice, ast.Constant)}
+        assert leidas <= set(esquemas[herramienta]), (herramienta, leidas - set(esquemas[herramienta]))
+
+
+@pytest.mark.parametrize("destino", ["marzo 2026", "15-03-2026", "2026", "2028-06"])
+def test_presupuesto_directo_tolera_fecha_destino_en_otros_formatos(destino):
+    """Regresión A03-03: antes era error interno (int('marz')) o una base futura con delta 0%."""
+    texto, error = servidor.ejecutar(Sesion(":memory:", ocr=(None, None)), "presupuesto_actualizar",
+                                     {"monto_clp": 100_000_000, "fecha_destino": destino})
+    assert not error, texto
+    supuesto = json.loads(texto)["supuesto_fecha_base"]
+    from agente.reglas.presupuesto import cargar_ipmic
+    assert supuesto and supuesto.split("se asumió ")[1][:7] < cargar_ipmic()["metadata"]["ultimo_mes"]
+
+
+def test_presupuesto_directo_con_fecha_destino_invalida_es_error_legible():
+    texto, error = servidor.ejecutar(Sesion(":memory:", ocr=(None, None)), "presupuesto_actualizar",
+                                     {"monto_clp": 100_000_000, "fecha_destino": "invalid"})
+    assert error and "Formato de fecha no reconocido" in texto
+
+
+def test_diagnostico_armar_corre_el_hibrido_una_sola_vez(monkeypatch):
+    """Regresión A04-10 / A03-11: el Monte Carlo corría dos veces y el presupuesto tres."""
+    from agente.reglas import presupuesto as pres_mod
+    from agente.reglas import riesgo_hibrido as rh
+    from conector import sesion as ses
+
+    cuenta = {"pres": 0, "hib": 0}
+    orig_pres, orig_hib = rh.actualizar_presupuesto_caso, rh.evaluar_riesgo_hibrido
+
+    def pres(*a, **k):
+        cuenta["pres"] += 1
+        return orig_pres(*a, **k)
+
+    def hib(*a, **k):
+        cuenta["hib"] += 1
+        return orig_hib(*a, **k)
+
+    for mod in (rh, ses, pres_mod):
+        if hasattr(mod, "actualizar_presupuesto_caso"):
+            monkeypatch.setattr(mod, "actualizar_presupuesto_caso", pres)
+    monkeypatch.setattr(rh, "evaluar_riesgo_hibrido", hib)
+    s = Sesion(":memory:", ocr=(None, None))
+    s.abrir("C01")
+    diag = s.diagnostico_armar({"fecha_base": "2023-06", "n_iteraciones": 300})
+    assert cuenta == {"pres": 1, "hib": 1}
+    assert diag["salida_condicion_1"]["modelo_predictivo"]["resumen"].count("O1") >= 1
+    hibs = s.db.execute("SELECT COUNT(*) FROM calculos WHERE herramienta='riesgo_hibrido_evaluar'").fetchone()
+    assert hibs == (1,)
+
+
+def test_diagnostico_armar_incorpora_antecedentes_bip_y_seia():
+    """Regresión A09-01: fuentes_consultadas quedaba fijo en ['MP'] y se ignoraban BIP y SEIA."""
+    s = Sesion(":memory:", ocr=(None, None))
+    s.abrir("C01")
+    s.registro.guardar_calculo("C01", "proyecto_historial", {"consulta": "20064586"}, {
+        "estado": "ok", "proyecto": {"codigo_bip": "20064586-0"},
+        "mercado_publico": {"licitaciones": [
+            {"nombre": "Construcción puente", "estado": "Desierta"},
+            {"nombre": "Terminación obras puente", "estado": "Adjudicada"}]},
+        "base_bip": {"aviso": "La base local es del corte 202501; hay uno más nuevo."}}, "bip")
+    s.registro.guardar_calculo("C01", "seia_expediente", {"expediente": "99901"},
+                               {"id": "99901", "ficha": {"estado": "Rechazado"}}, "seia")
+    diag = s.diagnostico_armar({"fecha_base": "2023-06", "n_iteraciones": 200})
+    s1 = diag["salida_condicion_1"]
+    assert s1["fuentes_consultadas"] == ["MP", "BIP", "SEIA"]
+    avisos = " ".join(s1["avisos"])
+    assert "desierta" in avisos and "Rechazado" in avisos and "202501" in avisos
+    assert diag["antecedentes_bip_seia"]["bip"]["terminacion_de_obra"] == 1
+
+
+def test_proyecto_historial_usa_el_transporte_inyectado(monkeypatch):
+    """Regresión A09-05: rastrear() llamaba al buscador real de Mercado Público."""
+    from bip import bip_tool
+    if not (bip_tool.DATOS / "bip" / "bip.parquet").exists():
+        pytest.skip("falta la base del BIP")
+    from extractor.red import ErrorRed
+    from tests.test_busqueda import FalsoBuscador
+    buscador = FalsoBuscador()
+    monkeypatch.setattr(bip_tool, "revisar_corte", lambda **k: {
+        "corte_local": None, "corte_publicado": None, "al_dia": None, "edad_dias": None, "aviso": None})
+    s = Sesion(":memory:", ocr=(None, None), get=lambda u: (_ for _ in ()).throw(ErrorRed(u)),
+               post=buscador)
+    s.proyecto("20064586")
+    assert buscador.pedidos

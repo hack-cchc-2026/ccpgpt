@@ -22,19 +22,27 @@ def paginas_pdf(ruta: Path, ocr=None, cache: CacheOCR | None = None) -> list[dic
     previos = cache.leer(sha, nombre) if nombre else {}
     nuevos, salida = {}, []
     with pymupdf.open(ruta) as doc:
+        if doc.needs_pass:
+            raise ValueError(f"{Path(ruta).name} está protegido con contraseña")
+        if len(doc) == 0:
+            raise ValueError(f"{Path(ruta).name} no tiene páginas legibles (¿archivo truncado?)")
         for i, pag in enumerate(doc, start=1):
             texto = pag.get_text("text")
             lectura = "texto"
             if necesita_ocr(pag, texto) or not texto.strip():
                 if reconocer:
                     if i not in previos:
-                        nuevos[i] = reconocer(pag)
+                        try:
+                            nuevos[i] = reconocer(pag)
+                        except Exception:        # el motor falló en esta página: queda sin_texto
+                            nuevos[i] = ""
                     reconocido = previos.get(i, nuevos.get(i, ""))
                     texto, lectura = (reconocido, "ocr") if reconocido.strip() else (texto, "sin_texto")
                 else:
                     lectura = "sin_texto"
             salida.append({"pagina": i, "texto": texto, "lectura": lectura,
                            "requiere_ocr": lectura == "sin_texto"})
+    nuevos = {i: t for i, t in nuevos.items() if t.strip()}   # un fallo se reintenta otro día
     if nuevos:
         cache.guardar(sha, nombre, {**previos, **nuevos})
     return salida

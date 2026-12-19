@@ -94,8 +94,9 @@ def ciclo(cliente, *, system: list, herramientas: list, mensajes: list,
           tope_costo_usd: float = config.TOPE_COSTO_CASO_USD) -> ResultadoCiclo:
     """Corre una fase. Si hay estado guardado para ctx, retoma desde ahí."""
     guardado = trazas.cargar_estado(ctx)
+    estado_previo = trazas.estado_guardado(ctx)
     mensajes = list(guardado) if guardado is not None else list(mensajes)
-    if mensajes and mensajes[-1]["role"] == "assistant":
+    if estado_previo == "completa" or (estado_previo is None and mensajes and mensajes[-1]["role"] == "assistant"):
         return ResultadoCiclo("completa", mensajes, 0, motivo="ya terminada (estado guardado)")
 
     errores: dict[str, int] = {}
@@ -106,6 +107,9 @@ def ciclo(cliente, *, system: list, herramientas: list, mensajes: list,
     mensajes_revisados = 0
     resp = None
     for i in range(max_iter):
+        if trazas.costo_caso(ctx.caso_id) > tope_costo_usd:
+            return ResultadoCiclo("incompleta", mensajes, i, None,
+                                  f"tope de costo del caso ({tope_costo_usd} USD)", resp, anomalias)
         if len(mensajes) > mensajes_revisados:
             _verificar_sin_pii_obj(mensajes[mensajes_revisados:])
             mensajes_revisados = len(mensajes)
@@ -149,7 +153,6 @@ def ciclo(cliente, *, system: list, herramientas: list, mensajes: list,
         mensajes.append({"role": "assistant", "content": resp.content})
 
         if resp.stop_reason != "tool_use":
-            trazas.guardar_estado(ctx, i, mensajes)
             estado, motivo = {
                 "end_turn": ("completa", None),
                 "stop_sequence": ("completa", None),
@@ -159,14 +162,18 @@ def ciclo(cliente, *, system: list, herramientas: list, mensajes: list,
             }.get(resp.stop_reason, ("incompleta", f"stop_reason desconocido: {resp.stop_reason}"))
             if resp.stop_reason == "max_tokens" and _corta_tool_use(resp):
                 motivo = "max_tokens cortó un tool_use también en el reintento"
+            if estado == "completa":
+                trazas.guardar_estado(ctx, i, mensajes, estado=estado)
             return ResultadoCiclo(estado, mensajes, i + 1, resp.stop_reason, motivo, resp, anomalias)
 
         resultados = _ejecutar_herramientas(resp, ejecutar, errores, trazas, ctx, i)
         if not resultados:
             return ResultadoCiclo("incompleta", mensajes, i + 1, "tool_use",
                                   "stop_reason=tool_use sin bloques tool_use", resp, anomalias)
+        _verificar_sin_pii_obj(resultados)
         mensajes.append({"role": "user", "content": resultados})
-        trazas.guardar_estado(ctx, i, mensajes)
+        mensajes_revisados = len(mensajes)
+        trazas.guardar_estado(ctx, i, mensajes, estado="en_curso")
 
         if trazas.costo_caso(ctx.caso_id) > tope_costo_usd:
             return ResultadoCiclo("incompleta", mensajes, i + 1, "tool_use",

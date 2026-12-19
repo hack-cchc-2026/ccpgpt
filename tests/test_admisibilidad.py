@@ -3,6 +3,8 @@ import json
 import sqlite3
 from datetime import date
 
+import pytest
+
 from agente.ingesta.indice import Indice
 from agente.reglas.admisibilidad import revisar_admisibilidad
 from conector.sesion import RAIZ
@@ -68,9 +70,12 @@ def test_ficha_sin_bases_garantia_vencimiento_glosa_y_emision():
 
     buena = revisar_admisibilidad(idx, "9999-7-LP26", {"garantia_seriedad": {
         "monto_clp": 2_817_000, "vencimiento": gs["vencimiento"], "fecha_emision": "2026-12-20",
-        "glosa": gs["glosa"]}, "garantia_fiel_disponible": True, "anexos_incluidos": [1, 2, 6]},
-        hoy=HOY)
-    assert {c["estado"] for c in buena["chequeos_oferta"]} == {"ok"}
+        "glosa": gs["glosa"]}, "garantia_fiel_disponible": True,
+        "anexos_incluidos": [1, 2, 6, "Bases técnicas"]}, hoy=HOY)
+    # Regresión A05-04: la regla de emisión de las bases no se verifica en código: nunca "ok".
+    assert _chequeo(buena, "garantia_seriedad_emision")["estado"] == "no_verificable"
+    assert {c["estado"] for c in buena["chequeos_oferta"]
+            if c["chequeo"] != "garantia_seriedad_emision"} == {"ok"}
     # Regresión A05-01: todo cuadra contra la ficha, pero sin bases no hay "lista para enviar".
     assert buena["resumen"]["lista_para_enviar"] is False
     assert "sin bases administrativas" in buena["resumen"]["motivos_no_lista"]
@@ -110,3 +115,86 @@ def test_anexos_exigidos_desde_la_ficha():
     idx = _indice("9999-7-LP26", FOTO_REAL)
     res = revisar_admisibilidad(idx, "9999-7-LP26", {"anexos_incluidos": ["Anexo 1"]}, hoy=HOY)
     assert _chequeo(res, "anexos_completos")["faltantes"] == [2, 6]
+
+
+# --- Regresiones de la auditoría 10×10 (A05-03 a A05-06) ----------------------------------------
+class _FichaFalsa:
+    def __init__(self, garantia: dict, pagina: str = "", fechas: dict | None = None):
+        self.g, self.p = garantia, pagina
+        self.f = fechas or {"publicacion": "2026-12-03", "cierre_ofertas": "2027-01-05"}
+
+    def licitacion(self, c):
+        return {"codigo": c, "monto_estimado_clp": 450_000_000, "fechas": self.f,
+                "garantias": [{"tipo": "Garantía de Seriedad", **self.g}]}
+
+    def documentos(self, c):
+        return [{"doc_id": "BA-01", "tipo": "bases_administrativas", "paginas": 1}] if self.p else []
+
+    def n_paginas(self, c, d):
+        return 1
+
+    def pagina(self, c, d, n):
+        return self.p
+
+
+def test_instrumento_de_garantia_se_contrasta():
+    """Regresión A05-03: póliza frente a ficha que pide boleta pasaba sin chequeo."""
+    idx = _FichaFalsa({"monto": "2000000", "unidad": "Peso Chileno", "descripcion": "Entrega de la Boleta bancaria"},
+                      pagina="Garantía de seriedad: no se aceptarán pólizas de seguro.")
+    poliza = revisar_admisibilidad(idx, "T", {"garantia_seriedad": {"monto_clp": 2_000_000, "instrumento": "póliza de seguro"}}, hoy=HOY)
+    assert _chequeo(poliza, "garantia_seriedad_instrumento")["estado"] == "falla"
+    boleta = revisar_admisibilidad(idx, "T", {"garantia_seriedad": {"monto_clp": 2_000_000, "instrumento": "Boleta de garantía"}}, hoy=HOY)
+    assert _chequeo(boleta, "garantia_seriedad_instrumento")["estado"] == "ok"
+
+
+def test_emision_previa_a_la_publicacion_falla():
+    """Regresión A05-04: una garantía emitida en 2020 salía "ok"."""
+    idx = _FichaFalsa({"monto": "2000000", "unidad": "Peso Chileno", "descripcion": "Indicar fecha de emisión"})
+    r = revisar_admisibilidad(idx, "T", {"garantia_seriedad": {"monto_clp": 2_000_000, "fecha_emision": "2020-01-01"}}, hoy=HOY)
+    assert _chequeo(r, "garantia_seriedad_emision")["estado"] == "falla"
+
+
+@pytest.mark.parametrize("exigida,ofrecida,estado", [
+    ("CONSTRUCCION ALUMBRADO SECTOR HUENAO RUTA W-571", "CONSTRUCCION ALUMBRADO SECTOR HUENAO RUTA W-999", "falla"),
+    ("CONSTRUCCION ALUMBRADO SECTOR HUENAO RUTA W-571", "Construcción alumbrado sector Huenao ruta W-571", "ok"),
+    ("“LP 29-2026 BIP 40077951-0”", "cualquier texto completamente distinto", "falla"),
+    ("“123”", "", "no_verificable"),
+])
+def test_glosa_compara_codigos(exigida, ofrecida, estado):
+    """Regresión A05-05: cambiar W-571 por W-999 o una glosa solo con códigos pasaba como ok."""
+    idx = _FichaFalsa({"monto": "2000000", "unidad": "Peso Chileno", "glosa": exigida})
+    r = revisar_admisibilidad(idx, "T", {"garantia_seriedad": {"monto_clp": 2_000_000, "glosa": ofrecida}}, hoy=HOY)
+    assert _chequeo(r, "garantia_seriedad_glosa")["estado"] == estado
+
+
+def test_contradiccion_ficha_bases_usa_lo_mas_exigente():
+    """Regresión A05-06: ficha $2M/27 días vs bases 5%/120 días se validaba solo con la ficha."""
+    idx = _FichaFalsa({"monto": "2000000", "unidad": "Peso Chileno", "vencimiento": "2027-02-01"},
+                      pagina="Garantía de seriedad de la oferta: 5% del presupuesto oficial con vigencia mínima de 120 días desde el cierre.")
+    r = revisar_admisibilidad(idx, "T", {"garantia_seriedad": {"monto_clp": 2_000_000, "vencimiento": "2027-02-01"}}, hoy=HOY)
+    monto = _chequeo(r, "garantia_seriedad_monto")
+    assert monto["estado"] == "falla" and monto["exigido_clp"] == 22_500_000
+    assert _chequeo(r, "garantia_seriedad_vencimiento")["estado"] == "falla"
+    assert any("CONTRADICCIÓN FICHA vs BASES" in a for a in r["advertencias"])
+    assert r["resumen"]["lista_para_enviar"] is False
+
+
+def test_anexos_alfanumericos_y_documentos_sin_numero():
+    """Regresión A05-07: 1-A y 1-B colapsaban en 1; ANEXO A y CERTIFICADO se perdían."""
+    class FI:
+        def licitacion(self, c):
+            return {"codigo": c, "fechas": {"cierre_ofertas": "2027-01-10"}, "requisitos_oferta": {
+                "administrativos": ["ANEXO A: IDENTIFICACION", "ANEXO 1-A: BOLETA", "ANEXO 1-B: DECLARACION",
+                                    "CERTIFICADO DE VIGENCIA"], "tecnicos": [], "economicos": ["ANEXO B: PRESUPUESTO"]}}
+
+        def documentos(self, c):
+            return []
+
+    r = revisar_admisibilidad(FI(), "T", {"anexos_incluidos": ["Anexo 1-A"]}, hoy=HOY)
+    anexos = _chequeo(r, "anexos_completos")
+    assert anexos["estado"] == "falla" and set(anexos["faltantes"]) == {"1B", "A", "B"}
+    assert _chequeo(r, "documentos_sin_numero")["estado"] == "no_verificable"
+    completo = revisar_admisibilidad(FI(), "T", {"anexos_incluidos": [
+        "Anexo 1-A", "Anexo 1-B", "Anexo A", "Anexo B", "Certificado de vigencia"]}, hoy=HOY)
+    assert _chequeo(completo, "anexos_completos")["estado"] == "ok"
+    assert _chequeo(completo, "documentos_sin_numero")["estado"] == "ok"

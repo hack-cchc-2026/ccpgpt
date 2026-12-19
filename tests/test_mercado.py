@@ -221,3 +221,52 @@ def test_mindicador_rechaza_bool_nan_e_infinito_y_no_corrompe_monte_carlo():
     nan = {"macro": {"costo_financiero_referencia": {"tasa_anual_estimada_pct": float("nan")}}}
     con_nan = evaluar_riesgo_hibrido(100_000_000, n_iteraciones=200, datos_mercado=nan)
     assert con_nan["valor_esperado_oferta"] == base["valor_esperado_oferta"]
+
+
+# --- Regresión A03-13: actualización IPMIC robusta ---------------------------------------------
+def _copia_ipmic(tmp_path):
+    from agente.datos.construir_bases import SALIDA_IPMIC
+    destino = tmp_path / "ipmic_test.json"
+    destino.write_text(SALIDA_IPMIC.read_text(encoding="utf-8"), encoding="utf-8")
+    return destino
+
+
+def test_ipmic_descarta_mes_13_e_indices_no_positivos(tmp_path):
+    destino = _copia_ipmic(tmp_path)
+    malo = CSV_INE_NUEVO_MES.decode("latin-1") + (
+        "2026;13;;;IPMIC;1,0;181,00;;;;;;\n2026;12;;;IPMIC;1,0;-50,00;;;;;;\n")
+    res = actualizar_ipmic_ine(obtener=lambda u: _resp(u, malo.encode("latin-1")), ruta_salida=destino)
+    serie = json.loads(destino.read_text(encoding="utf-8"))["general"]["serie"]
+    assert res["estado"] == "ok" and res["ultimo_mes_nuevo"] == "2026-11"
+    assert "2026-13" not in serie and "2026-12" not in serie
+
+
+@pytest.mark.parametrize("codif", ["utf-8", "utf-8-sig"])
+def test_ipmic_acepta_csv_utf8(tmp_path, codif):
+    destino = _copia_ipmic(tmp_path)
+    cuerpo = CSV_INE_NUEVO_MES.decode("latin-1").encode(codif)
+    assert actualizar_ipmic_ine(obtener=lambda u: _resp(u, cuerpo), ruta_salida=destino)["estado"] == "ok"
+
+
+def test_ipmic_grupo_alfanumerico_y_base_corrupta(tmp_path):
+    destino = _copia_ipmic(tmp_path)
+    con_g = CSV_INE_NUEVO_MES.decode("latin-1") + "2026;11;42;G95;Otro;0,1;200,00;;;;;;\n"
+    assert actualizar_ipmic_ine(obtener=lambda u: _resp(u, con_g.encode("latin-1")), ruta_salida=destino)["estado"] == "ok"
+    destino.write_text("{corrupto", encoding="utf-8")
+    r = actualizar_ipmic_ine(obtener=_get_falso, ruta_salida=destino)
+    assert r["estado"] == "error" and destino.read_text(encoding="utf-8") == "{corrupto"
+
+
+def test_comparables_ampliados_reportan_los_filtros_usados(monkeypatch):
+    """Regresión A03-13(e): al ampliar sin comprador, filtros_usados seguía con el comprador."""
+    import extractor.mercado as m
+    llamadas = []
+
+    def buscar_falso(**f):
+        llamadas.append(f)
+        return {"resultados": []}
+
+    monkeypatch.setattr(m, "buscar", buscar_falso)
+    r = m.extraer_comparables_mercado(comprador="inexistente", obtener=_get_falso, obtener_post=_get_falso)
+    assert len(llamadas) == 2 and "comprador" not in llamadas[1]
+    assert "comprador" not in (r.get("filtros_usados") or r.get("filtros") or {})

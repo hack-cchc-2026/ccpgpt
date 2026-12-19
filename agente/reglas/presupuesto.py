@@ -18,7 +18,7 @@ import json
 import math
 import re
 import unicodedata
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from functools import lru_cache
 from pathlib import Path
 
@@ -489,13 +489,24 @@ def extraer_datos_presupuesto(indice, caso_id: str) -> dict:
     capitulos_nombres: dict[str, str] = {}
     total_itemizado = Decimal(0)
     n_sin_precio = 0
+    partidas_invalidas: list[str] = []
 
     for p in partidas_raw:
         if p["es_titulo"]:
             capitulos_nombres[p["codigo"]] = p["descripcion"]
             continue
-        cant = Decimal(p["cantidad"]) if p.get("cantidad") else None
-        pu = Decimal(p["precio_unitario"]) if p.get("precio_unitario") else None
+        try:
+            cant = Decimal(p["cantidad"]) if p.get("cantidad") else None
+            pu = Decimal(p["precio_unitario"]) if p.get("precio_unitario") else None
+        except (InvalidOperation, TypeError, ValueError):
+            partidas_invalidas.append(p["codigo"])
+            continue
+        # Cantidad o precio no finitos o negativos: la partida no se valoriza y queda contada
+        # como inválida (A03-07); no debe tumbar la actualización por la ficha.
+        if (cant is not None and (not cant.is_finite() or cant < 0)) or \
+                (pu is not None and (not pu.is_finite() or pu < 0)):
+            partidas_invalidas.append(p["codigo"])
+            continue
         if cant is not None and pu is not None:
             tot = cant * pu
             total_itemizado += tot
@@ -524,7 +535,7 @@ def extraer_datos_presupuesto(indice, caso_id: str) -> dict:
             nota_iva = "Itemizado equivale a ~1/1,19 del monto de ficha (posible itemizado neto vs ficha con IVA)."
         elif 1.17 <= razon_f <= 1.21:
             nota_iva = "Itemizado equivale a ~1,19 del monto de ficha (posible itemizado con IVA vs ficha neta)."
-        elif abs(razon_f - 1.0) > 0.25:
+        elif razon_f < 0.80 or razon_f > 1.22:   # mismo umbral que el freno de cuadratura
             nota_brecha = (
                 f"El total del itemizado equivale a {razon_f:.2f}x del monto estimado en ficha; "
                 "revisar si faltan partidas, gastos generales/utilidades o IVA."
@@ -555,7 +566,8 @@ def extraer_datos_presupuesto(indice, caso_id: str) -> dict:
         "monto_estimado_original": lic.get("monto_estimado_original"),
         "conversion_moneda": lic.get("conversion_moneda"),
         "division_ipmic": {"codigo": div_cod, "glosa": div_glosa},
-        "tiene_itemizado_valorizado": bool(partidas_valorizadas),
+        "tiene_itemizado_valorizado": bool(partidas_valorizadas) and total_itemizado > 0,
+        "partidas_invalidas": partidas_invalidas,
         "n_partidas_valorizadas": len(partidas_valorizadas),
         "n_partidas_sin_precio": n_sin_precio,
         "total_itemizado_clp": _q_clp(total_itemizado) if partidas_valorizadas else None,
@@ -886,23 +898,31 @@ def tabla_sensibilidad_rezago(
     partidas: list[dict] | None = None,
     capitulos_nombres: dict[str, str] | None = None,
     ipmic: dict | None = None,
+    fecha_ancla_rezago: str | None = None,
 ) -> list[dict]:
+    """Monto actualizado bajo distintos rezagos supuestos.
+
+    Sin ancla, el rezago se cuenta hacia atrás desde el destino. Con fecha_ancla_rezago (la
+    publicación, en un caso), se cuenta desde esa fecha y se actualiza hasta el destino: así la
+    fila del rezago por defecto coincide con el caso base (A03-09)."""
     datos = ipmic or cargar_ipmic()
     ym_dest = normalizar_anio_mes(fecha_destino)[0] if fecha_destino else datos["metadata"]["ultimo_mes"]
     ultimo = datos["metadata"]["ultimo_mes"]
     ym_ancla = min(ym_dest, ultimo)
+    desde = min(normalizar_anio_mes(fecha_ancla_rezago)[0], ultimo) if fecha_ancla_rezago else ym_ancla
+    hasta = ym_dest if fecha_ancla_rezago else ym_ancla
 
     filas = []
     for r in rezagos_meses:
-        ym_base = restar_meses(ym_ancla, r)
+        ym_base = restar_meses(desde, r)
         if partidas:
             res = actualizar_itemizado(
-                partidas, ym_base, ym_ancla, division=division,
+                partidas, ym_base, hasta, division=division,
                 capitulos_nombres=capitulos_nombres, ipmic=datos
             )
         else:
             res = actualizar_presupuesto_global(
-                monto_clp, ym_base, ym_ancla, division=division, ipmic=datos
+                monto_clp, ym_base, hasta, division=division, ipmic=datos
             )
         filas.append({
             "rezago_meses": r,
@@ -990,6 +1010,14 @@ def actualizar_presupuesto_caso(
 
     actualizacion_partidas = None
     actualizacion_global = None
+
+    if extraccion.get("partidas_invalidas"):
+        avisos.append(
+            f"CALIDAD DE DATOS: {len(extraccion['partidas_invalidas'])} partida(s) del itemizado con "
+            "cantidad o precio negativo o no numérico quedaron fuera de la suma: "
+            + ", ".join(extraccion["partidas_invalidas"][:10]) + ".")
+    if extraccion["partidas"] and not extraccion["tiene_itemizado_valorizado"]:
+        avisos.append("CALIDAD DE DATOS: el itemizado suma $0; se actualiza con el monto de la ficha.")
 
     if extraccion["tiene_itemizado_valorizado"]:
         actualizacion_partidas = actualizar_itemizado(
@@ -1079,6 +1107,7 @@ def actualizar_presupuesto_caso(
         ),
         capitulos_nombres=extraccion["capitulos"],
         ipmic=datos_ipmic,
+        fecha_ancla_rezago=ancla_pub if origen_fecha["tipo"] == "supuesto_rezago" else None,
     )
 
     return {

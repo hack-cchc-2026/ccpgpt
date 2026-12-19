@@ -247,7 +247,9 @@ function Visor({ caso, documentos, doc, pagina, cita, onCambiar }: {
   const citaN = useMemo(() => (cita ? normalizar(cita) : ''), [cita])
   const marcar = useCallback(({ str }: { str: string }) => {
     const n = normalizar(str)
-    return citaN && n.length > 3 && (citaN.includes(n) || n.includes(citaN)) ? `<mark class="cita-marca">${str}</mark>` : str
+    // react-pdf inyecta esto como HTML: el texto del PDF es dato y se escapa (A10-16)
+    const seguro = str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+    return citaN && n.length > 3 && (citaN.includes(n) || n.includes(citaN)) ? `<mark class="cita-marca">${seguro}</mark>` : seguro
   }, [citaN])
 
   if (!actual) {

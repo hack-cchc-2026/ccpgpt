@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import random
 import statistics
 from dataclasses import asdict
@@ -186,6 +187,7 @@ def evaluar_desierta_brecha_o1(
     brecha_sobre_oficial: float,
     tipo_mandante: str | None = None,
     modelo: dict | None = None,
+    tipo_licitacion: str | None = None,
 ) -> dict:
     """Estima P(desierta | brecha sobre presupuesto oficial) con el logit calibrado O1 MOP.
 
@@ -230,7 +232,25 @@ def evaluar_desierta_brecha_o1(
     veces = p / P0 if P0 > 0 else 1.0
     nivel = "alto" if (p >= 0.18 or veces >= 2.0) else "medio" if (p >= 0.10 or veces >= 1.2) else "bajo"
     tm = (tipo_mandante or "").strip().upper()
-    en_alcance = tm in ("", "MOP")
+    # Sufijo del código sin el año (6-36-LP26 -> LP), como extractor.normalizar.tipo_licitacion;
+    # agente no importa extractor.
+    m_tipo = re.search(r"-([A-Z][A-Z0-9])\d{2}$", codigo or "")
+    tl = (tipo_licitacion or (m_tipo.group(1) if m_tipo else "")).strip().upper()
+    # Alta confianza solo para MOP + O1, el universo de entrenamiento. Mandante desconocido o
+    # licitación LP/L1/LE: es una referencia, con advertencia.
+    en_alcance = tm == "MOP" and tl == "O1"
+    if en_alcance:
+        confianza, advertencia = "alta_o1_mop", None
+    elif tm == "MOP" and not tl:
+        confianza = "media_supone_o1"
+        advertencia = ("Modelo calibrado con obras MOP O1; no se indicó el tipo de licitación y se "
+                       "supuso O1. Confírmalo antes de usar la probabilidad.")
+    else:
+        confianza = "referencia_fuera_o1"
+        fuera = [f"mandante '{tm or 'no indicado'}'" if tm != "MOP" else None,
+                 f"licitación tipo {tl}" if tl and tl != "O1" else None]
+        advertencia = ("Modelo calibrado con obras MOP O1 (ROC-AUC 0,75); "
+                       + " y ".join(x for x in fuera if x) + " fuera del universo de entrenamiento.")
     return {
         "disponible": True,
         "version": m.get("version", "logit_desierta_brecha_o1_v1"),
@@ -241,13 +261,10 @@ def evaluar_desierta_brecha_o1(
         "brecha_sobre_oficial": round(brecha, 4),
         "unidad": un,
         "unidad_conocida_o1": un in hist,
-        "confianza": "alta_o1_mop" if en_alcance else "referencia_fuera_o1",
+        "confianza": confianza,
         "contribuciones": contrib,
         "metricas_prueba": m.get("metricas_prueba"),
-        "advertencia": (
-            None if en_alcance else
-            f"Modelo calibrado con obras MOP O1 (ROC-AUC 0,75); mandante '{tm}' está fuera del universo de entrenamiento."
-        ),
+        "advertencia": advertencia,
     }
 
 
@@ -259,6 +276,7 @@ def evaluar_desierta_mercado_o1(
     tipo_mandante: str | None = None,
     sigma_log: float = SIGMA_LOG_BRECHA_MERCADO,
     modelo: dict | None = None,
+    tipo_licitacion: str | None = None,
 ) -> dict:
     """P(desierta) para quien oferta, consistente con cómo se entrenó el logit O1.
 
@@ -274,7 +292,8 @@ def evaluar_desierta_mercado_o1(
     for z in _Z_CUADRATURA:
         mercado = base * math.exp(sigma_log * z)
         minima = min(mercado, float(razon_oferta_propia)) if razon_oferta_propia else mercado
-        ultimo = evaluar_desierta_brecha_o1(codigo, monto_oficial_clp, minima, tipo_mandante, modelo)
+        ultimo = evaluar_desierta_brecha_o1(codigo, monto_oficial_clp, minima, tipo_mandante, modelo,
+                                            tipo_licitacion=tipo_licitacion)
         if not ultimo.get("disponible"):
             return ultimo
         puntos.append(ultimo["probabilidad"])
@@ -487,6 +506,13 @@ def _generar_escenarios_base(
     alzas_vent = [sum(pesos_canasta[c] * v[c] for c in claves) for v in ventanas]
     mu_merc = sum(alzas_vent) / len(alzas_vent)
     sd_merc = math.sqrt(sum((a - mu_merc) ** 2 for a in alzas_vent) / len(alzas_vent)) or 0.05
+    # El bloque de resto (plazo % 24 meses) también aporta media y varianza: sin él, 47 meses
+    # se comparaba contra la media de 24 y la cola se activaba en la mitad de los escenarios.
+    mu_resto, var_resto = 0.0, 0.0
+    if ventanas_resto:
+        alzas_resto = [sum(pesos_canasta[c] * v[c] for c in claves) for v in ventanas_resto]
+        mu_resto = sum(alzas_resto) / len(alzas_resto)
+        var_resto = sum((a - mu_resto) ** 2 for a in alzas_resto) / len(alzas_resto)
 
     # Parámetros editables por defecto de desvío de ejecución y extensión de plazo
     # Suma alzada asume mayor riesgo de cantidades/productividad que precios unitarios.
@@ -504,7 +530,7 @@ def _generar_escenarios_base(
     )
 
     escenarios: list[dict] = []
-    escala_bloques = math.sqrt(n_bloques_24)
+    escala_bloques = math.sqrt(n_bloques_24 + var_resto / sd_merc ** 2)
 
     for _ in range(n_iteraciones):
         bloques = [ventanas[rng.randrange(n_ventanas)] for _ in range(n_bloques_24)]
@@ -529,7 +555,7 @@ def _generar_escenarios_base(
 
         # Acoplamiento de cola: solo en crisis severas de materiales (z > 1,0, ~top 15% shocks)
         # usando la media compuesta exacta para no sesgar plazos multi-bloque (>24m).
-        mu_comp = ((1.0 + mu_merc) ** n_bloques_24) - 1.0
+        mu_comp = ((1.0 + mu_merc) ** n_bloques_24) * (1.0 + mu_resto) - 1.0
         z_merc = (alza_merc_total - mu_comp) / (sd_merc * escala_bloques)
         empuje_cola = (
             acoplamiento_cola * min(1.0, (z_merc - 1.0) / 1.5)
@@ -687,8 +713,14 @@ def construir_matriz_riesgo(
     tipo_contrato: str,
     reajuste_polinomico: bool,
     contexto_presupuesto: dict | None = None,
+    desierta_o1: dict | None = None,
+    mc_objetivo: dict | None = None,
 ) -> dict:
-    """Construye una matriz de riesgo 3x3 cuantitativa (Probabilidad × Impacto en margen/CLP)."""
+    """Construye una matriz de riesgo 3x3 cuantitativa (Probabilidad × Impacto en margen/CLP).
+
+    Además de los riesgos de erosión, incluye P(desierta) del logit O1 cuando está disponible
+    (el M7 solo mira la unidad) y la insuficiencia de margen: con P(pérdida) del 100% la matriz
+    no puede quedar en riesgo bajo (A04-08)."""
     n = len(escenarios)
     escala_pp = (costo_base / oferta_clp) * 100.0
 
@@ -797,6 +829,55 @@ def construir_matriz_riesgo(
         },
     ]
 
+    # 4b. Licitación desierta según el logit O1 por brecha (el más informativo si está disponible)
+    if desierta_o1 and desierta_o1.get("disponible") and desierta_o1.get("probabilidad") is not None:
+        p_o1_pct = round(float(desierta_o1["probabilidad"]) * 100.0, 2)
+        pn_o1, ps_o1 = _nivel_prob(p_o1_pct)
+        if desierta_o1.get("nivel") == "alto":
+            pn_o1, ps_o1 = max((pn_o1, ps_o1), ("media", 2), key=lambda x: x[1])
+        riesgos.append({
+            "id": "licitacion_desierta_o1",
+            "nombre": "Riesgo de licitación desierta por brecha sobre el presupuesto oficial (logit O1)",
+            "categoria": "proceso_licitacion",
+            "probabilidad_pct": p_o1_pct,
+            "probabilidad_nivel": pn_o1,
+            "impacto_p90_margen_pp": imp_m7_pp,
+            "impacto_p90_clp": imp_m7_clp,
+            "impacto_nivel": in_m7,
+            "severidad": _severidad_celda(ps_o1, max(is_m7, 2 if ps_o1 == 3 else is_m7)),
+            "puntaje_0_100": _puntaje_riesgo(p_o1_pct / 40.0, max(imp_m7_pp, 2.0 if ps_o1 == 3 else imp_m7_pp)),
+            "factor_dominante": (
+                f"Brecha {desierta_o1.get('brecha_mercado_esperada') or desierta_o1.get('brecha_sobre_oficial')}x "
+                f"sobre el oficial ({desierta_o1.get('veces_tasa_base')}x tasa base O1; "
+                f"confianza {desierta_o1.get('confianza')})"),
+            "criterio_probabilidad": "Logit O1 calibrado con la oferta mínima sobre el presupuesto oficial.",
+            "mitigacion": "Consultar en el foro si el presupuesto oficial se actualizará antes de la apertura.",
+        })
+
+    # 4c. Insuficiencia estructural de margen (pérdida esperada aunque no haya shocks)
+    if mc_objetivo and mc_objetivo.get("prob_perdida_pct") is not None:
+        p_perd_pct = float(mc_objetivo["prob_perdida_pct"])
+        margen_esp = float(mc_objetivo.get("margen_esperado_pct") or 0.0)
+        margen_p10 = float(mc_objetivo.get("margen_p10_pct") or margen_esp)
+        imp_perd_pp = round(max(0.0, -margen_p10), 2)
+        pn_perd, ps_perd = _nivel_prob(p_perd_pct)
+        in_perd, is_perd = _nivel_impacto(imp_perd_pp)
+        riesgos.append({
+            "id": "insuficiencia_margen",
+            "nombre": "Insuficiencia de margen: la oferta no cubre el costo esperado",
+            "categoria": "margen",
+            "probabilidad_pct": round(p_perd_pct, 2),
+            "probabilidad_nivel": pn_perd,
+            "impacto_p90_margen_pp": imp_perd_pp,
+            "impacto_p90_clp": round(oferta_clp * imp_perd_pp / 100.0),
+            "impacto_nivel": in_perd,
+            "severidad": _severidad_celda(ps_perd, is_perd),
+            "puntaje_0_100": _puntaje_riesgo(p_perd_pct / 60.0, imp_perd_pp),
+            "factor_dominante": f"Margen esperado {margen_esp}% y P10 {margen_p10}%",
+            "criterio_probabilidad": "Escenarios Monte Carlo con margen negativo si se gana.",
+            "mitigacion": "Revisar el costo base y el precio a ofertar antes de seguir con el estudio.",
+        })
+
     # 5. Calidad y desfase de datos del presupuesto oficial
     ctx = contexto_presupuesto or {}
     banderas = ctx.get("banderas_calidad") or []
@@ -812,8 +893,8 @@ def construir_matriz_riesgo(
         causas_calidad.append("posible mezcla neto/IVA (~19%)")
         imp_cal_pp = max(imp_cal_pp, 15.97)
         p_cal_pct = max(p_cal_pct, 50.0)
-    if cuad.get("nota_brecha"):
-        causas_calidad.append("brecha >25% entre ficha e itemizado")
+    if cuad.get("nota_brecha") or cuad.get("freno_aplicado"):
+        causas_calidad.append("brecha fuera de cuadratura (<80% o >122%) entre ficha e itemizado")
         imp_cal_pp = max(imp_cal_pp, 8.0)
         p_cal_pct = max(p_cal_pct, 45.0)
     if origen_fb == "supuesto_rezago":
@@ -947,11 +1028,15 @@ def construir_reduccion_incertidumbre(
     datos_mercado: dict | None,
     ganar_obj: dict,
     contexto_presupuesto: dict | None = None,
+    acoplamiento_cola: float = 0.25,
 ) -> dict:
     """Cuantifica cuánto se achica el rango de incertidumbre (P90-P10) y P(pérdida) por palanca."""
-    base_amp = round(max(0.0, mc_objetivo["margen_p90_pct"] - mc_objetivo["margen_p10_pct"]), 2)
-    base_p10 = mc_objetivo["margen_p10_pct"]
-    base_perd = mc_objetivo["prob_perdida_pct"]
+    # La línea base se mide igual que cada contrafactual: restar percentiles ya redondeados
+    # dejaba ±0,01 pp de "efecto" en palancas sin efecto (A04-07).
+    res_base = _evaluar_amplitud_escenarios(escenarios, oferta_clp, costo_base)
+    base_amp = res_base["amplitud_p90_p10_pp"]
+    base_p10 = res_base["margen_p10_pct"]
+    base_perd = res_base["prob_perdida_pct"]
 
     def _delta_palanca(nuevo: dict, ya_aplicada: bool) -> dict:
         if ya_aplicada:
@@ -1006,6 +1091,7 @@ def construir_reduccion_incertidumbre(
         semilla=semilla,
         ipmic=ipmic,
         tasa_financiera_anual_pct=tasa_fin_anual,
+        acoplamiento_cola=acoplamiento_cola,
     )
     res_reaj_alt = _evaluar_amplitud_escenarios(esc_reaj_alt, oferta_clp, costo_base)
     if reajuste_polinomico and cob_ref <= 0:
@@ -1034,6 +1120,7 @@ def construir_reduccion_incertidumbre(
         semilla=semilla,
         ipmic=ipmic,
         tasa_financiera_anual_pct=tasa_fin_anual,
+        acoplamiento_cola=acoplamiento_cola,
     )
     res_mod_alt = _evaluar_amplitud_escenarios(esc_mod_alt, oferta_clp, costo_base)
     palancas.append({
@@ -1150,6 +1237,7 @@ def evaluar_riesgo_hibrido(
     margen_meta_pct: float = 8.0,
     tipo_mandante: str | None = None,
     mandante: str | None = None,
+    tipo_licitacion: str | None = None,
     moneda: str = "CLP",
     n_iteraciones: int = 3000,
     semilla: int = 20261219,
@@ -1275,6 +1363,7 @@ def evaluar_riesgo_hibrido(
         brecha_mercado_esperada=brecha_mercado,
         razon_oferta_propia=brecha_obj,
         tipo_mandante=tipo_mandante,
+        tipo_licitacion=tipo_licitacion,
     )
     desierta_brecha["origen_brecha_mercado"] = origen_brecha
     p_desierta_obj = (
@@ -1346,6 +1435,7 @@ def evaluar_riesgo_hibrido(
             brecha_mercado_esperada=brecha_mercado,
             razon_oferta_propia=brecha_r,
             tipo_mandante=tipo_mandante,
+            tipo_licitacion=tipo_licitacion,
         )
         p_des_r = (
             pd_r_obj["probabilidad"]
@@ -1386,6 +1476,8 @@ def evaluar_riesgo_hibrido(
         tipo_contrato=tipo_contrato,
         reajuste_polinomico=reajuste_polinomico,
         contexto_presupuesto=contexto_presupuesto,
+        desierta_o1=desierta_brecha,
+        mc_objetivo=mc_objetivo,
     )
     reduccion_incertidumbre = construir_reduccion_incertidumbre(
         escenarios=escenarios,
@@ -1407,6 +1499,7 @@ def evaluar_riesgo_hibrido(
         datos_mercado=datos_mercado,
         ganar_obj=ganar_obj,
         contexto_presupuesto=contexto_presupuesto,
+        acoplamiento_cola=acoplamiento_cola,
     )
 
     # 6. Semáforo integrado para la oferta evaluada
@@ -1422,6 +1515,8 @@ def evaluar_riesgo_hibrido(
     motivos_ambar = [m for m, c in (
         (f"probabilidad de pérdida si gana {p_perd}% (≥15%)", p_perd >= 15.0),
         ("desierta M7 en nivel alto", desierta_m7["nivel"] == "alto"),
+        (f"desierta O1 en nivel alto ({desierta_brecha.get('probabilidad')})",
+         desierta_brecha.get("disponible") and desierta_brecha.get("nivel") == "alto"),
         (f"{sev_datos['alto']} riesgos altos con base en datos", sev_datos["alto"] >= 2),
         (f"riesgos altos o críticos que dependen de supuestos editables: {', '.join(criticos_supuesto)}",
          bool(criticos_supuesto)),
@@ -1527,9 +1622,13 @@ def evaluar_riesgo_hibrido_caso(
     n_iteraciones: int = 3000,
     semilla: int = 20261219,
     datos_mercado: dict | None = None,
+    presupuesto: dict | None = None,
 ) -> dict:
-    """Pipeline completo sobre una licitación indexada: Presupuesto al Presente → M7 + Monte Carlo."""
-    pres = actualizar_presupuesto_caso(
+    """Pipeline completo sobre una licitación indexada: Presupuesto al Presente → M7 + Monte Carlo.
+
+    `presupuesto`: resultado ya calculado de actualizar_presupuesto_caso con los mismos
+    parámetros (diagnostico_armar lo reutiliza en vez de recalcularlo)."""
+    pres = presupuesto or actualizar_presupuesto_caso(
         indice,
         caso_id,
         fecha_base=fecha_base,
@@ -1547,7 +1646,11 @@ def evaluar_riesgo_hibrido_caso(
 
     hibrido = evaluar_riesgo_hibrido(
         presupuesto_actualizado_clp=pres["resumen"]["monto_actualizado_clp"],
-        presupuesto_oficial_clp=pres["resumen"]["monto_original_clp"],
+        # El oficial es el publicado en la ficha (los modelos O1/M7 se calibraron sobre él); el
+        # itemizado solo si la ficha no trae monto. Con itemizado con IVA y ficha neta (r≈1,19),
+        # usar el itemizado inflaba la brecha contra el oficial.
+        presupuesto_oficial_clp=(lic.get("monto_estimado_clp")
+                                 or pres["resumen"]["monto_original_clp"]),
         codigo=pres["codigo"],
         division=div,
         pesos_canasta=canasta,
@@ -1564,6 +1667,7 @@ def evaluar_riesgo_hibrido_caso(
         margen_meta_pct=margen_meta_pct,
         tipo_mandante=lic.get("tipo_mandante"),
         mandante=lic.get("mandante"),
+        tipo_licitacion=lic.get("tipo_licitacion"),
         moneda=lic.get("moneda") or "CLP",
         n_iteraciones=n_iteraciones,
         semilla=semilla,
@@ -1594,6 +1698,8 @@ def puertos_hibridos_para_caso(
     indice,
     caso_id: str,
     registro=None,
+    resultado: dict | None = None,
+    calculo_id: str | None = None,
     **kwargs,
 ):
     """Construye un `PuertosCondicion1` conectado para `agente.router.armar_salida_condicion_1`.
@@ -1605,7 +1711,9 @@ def puertos_hibridos_para_caso(
     from agente.router import PuertosCondicion1
     from agente.tipos import ModuloDesconectado
 
-    cache: dict[str, dict | str | None] = {}
+    # Con `resultado` (y su calculo_id) ya evaluado no se vuelve a correr el Monte Carlo.
+    cache: dict[str, dict | str | None] = (
+        {"res": resultado, "cid": calculo_id} if resultado is not None else {})
 
     def _correr() -> tuple[dict, str | None]:
         if "res" not in cache:
@@ -1637,12 +1745,16 @@ def puertos_hibridos_para_caso(
         res, cid = _correr()
         m7 = res["desierta_m7"]
         mc = res["monte_carlo_oferta"]
+        o1 = res.get("desierta_brecha_o1") or {}
+        texto_o1 = (f"P(desierta|brecha) O1 {o1['probabilidad']:.4f} ({o1.get('confianza')}). "
+                    if o1.get("probabilidad") is not None else "")
         return ModuloDesconectado(
             estado="conectado",
             calculo_id=cid,
             resumen=(
                 f"Semáforo M7 desierta: {m7['nivel']} (p={m7['probabilidad']:.4f}, "
-                f"{m7['veces_tasa_base']}x tasa base). Monte Carlo ({mc['n_iteraciones']} esc.): "
+                f"{m7['veces_tasa_base']}x tasa base). {texto_o1}"
+                f"Monte Carlo ({mc['n_iteraciones']} esc.): "
                 f"margen esperado {mc['margen_esperado_pct']}%, P10 {mc['margen_p10_pct']}%, "
                 f"P(pérdida) {mc['prob_perdida_pct']}%."
             ),
@@ -1684,7 +1796,7 @@ def puertos_hibridos_para_caso(
     )
 
 
-def _cli():
+def _cli(argv: list[str] | None = None):
     import argparse
     from conector.sesion import Sesion
 
@@ -1701,10 +1813,11 @@ def _cli():
     p.add_argument("--plazo", type=int, default=12, help="Plazo de ejecución en meses.")
     p.add_argument("--contrato", default="suma_alzada", choices=list(TIPOS_CONTRATO))
     p.add_argument("--reajuste", action="store_true", help="Activa cobertura por reajuste polinómico.")
-    p.add_argument("--competidores", type=int, default=5, help="Competidores esperados.")
+    p.add_argument("--competidores", type=int, default=None,
+                   help="Competidores esperados (por defecto, la competencia causal O1).")
     p.add_argument("--division", default="42", choices=["41", "42", "43"])
     p.add_argument("--iteraciones", type=int, default=3000)
-    args = p.parse_args()
+    args = p.parse_args(argv)
 
     if args.caso:
         sesion = Sesion(":memory:", ocr=(None, None))
@@ -1739,6 +1852,7 @@ def _cli():
             "presupuesto_al_presente": act,
             **evaluar_riesgo_hibrido(
                 presupuesto_actualizado_clp=pres_act,
+                presupuesto_oficial_clp=args.monto,
                 division=args.division,
                 oferta_clp=args.oferta,
                 costo_estimado_clp=args.costo,

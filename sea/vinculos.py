@@ -3,12 +3,22 @@
 confianza: "confirmada" (una persona los unió) | "probable" (calzan nombre y fechas) | "posible" (calza en parte).
 """
 import json
+import logging
+import re
 from pathlib import Path
 
 from sea import almacen
 from sea.red import ErrorSeia
 
 PROBABLE, POSIBLE = 0.85, 0.6
+_BIP_RE = re.compile(r"(\d{8})(?:-[\dkK])?")
+_log = logging.getLogger(__name__)
+
+
+def _normalizar_bip(codigo_bip) -> str | None:
+    limpio = re.sub(r"[.\s]", "", str(codigo_bip or ""))
+    m = _BIP_RE.fullmatch(limpio)
+    return m.group(1) if m else None
 
 
 def _ruta(dir_):
@@ -17,17 +27,33 @@ def _ruta(dir_):
 
 def _leer(dir_) -> dict:
     r = _ruta(dir_)
-    return json.loads(r.read_text(encoding="utf-8")) if r.exists() else {}
+    if not r.exists():
+        return {}
+    try:
+        data = json.loads(r.read_text(encoding="utf-8"))
+    except (ValueError, OSError) as e:
+        _log.warning("No se pudo leer %s (archivo dañado): %s", r.name, e)
+        return {}
+    if not isinstance(data, dict):
+        _log.warning("Formato inválido en %s: se esperaba un objeto JSON.", r.name)
+        return {}
+    return data
 
 
 def vincular(codigo_bip: str, ide: str, dir_: Path | None = None):
-    codigo = "".join(c for c in str(codigo_bip).split("-")[0] if c.isdigit())
-    if len(codigo) != 8:
+    codigo = _normalizar_bip(codigo_bip)
+    if not codigo:
         raise ErrorSeia(f"«{codigo_bip}» no es un código BIP (8 dígitos).")
     v = _leer(dir_)
-    v[codigo] = sorted({*v.get(codigo, []), almacen.validar_id(ide)})
-    _ruta(dir_).parent.mkdir(parents=True, exist_ok=True)
-    _ruta(dir_).write_text(json.dumps(v, indent=1), encoding="utf-8")
+    existentes = v.get(codigo, [])
+    if not isinstance(existentes, list):
+        existentes = []
+    v[codigo] = sorted({*existentes, almacen.validar_id(ide)})
+    ruta = _ruta(dir_)
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    tmp = ruta.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(v, indent=1), encoding="utf-8")
+    tmp.replace(ruta)
 
 
 def buscar_expedientes(codigo_bip, calce, nombres=(), desde=None, hasta=None, dir_: Path | None = None, **_) -> dict:
@@ -35,7 +61,12 @@ def buscar_expedientes(codigo_bip, calce, nombres=(), desde=None, hasta=None, di
 
     estado "sin_consultar" NO significa que el proyecto no tenga evaluación ambiental: nadie la ha buscado.
     """
-    unidos = _leer(dir_).get(codigo_bip, [])
+    codigo = _normalizar_bip(codigo_bip) or str(codigo_bip or "")
+    vinculos = _leer(dir_)
+    unidos = vinculos.get(codigo)
+    if not isinstance(unidos, list):
+        crudo = vinculos.get(str(codigo_bip or ""))
+        unidos = crudo if isinstance(crudo, list) else []
     salida = []
     for e in almacen.guardados(dir_):
         if e["id_expediente"] in unidos:
