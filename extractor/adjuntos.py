@@ -127,9 +127,14 @@ def importar(codigo: str, archivos: list[Path], dir_fotos: Path) -> dict:
         for ruta, nombre in pendientes:
             tipo, ext = clasificar(nombre), Path(nombre).suffix.lower()
             if not _admite(tipo, ext):
-                omitidos.append({"archivo": nombre, "tipo": tipo,
-                                 "motivo": f"{ext or 'sin extensión'} no se puede leer todavía; "
-                                           "conviértelo y regístralo con «adjuntar»"})
+                motivo = (
+                    ".xls antiguo no se puede leer directamente; guárdalo como .xlsx o .csv y "
+                    "regístralo con «adjuntar»"
+                    if ext == ".xls"
+                    else f"{ext or 'sin extensión'} no se puede leer todavía; "
+                         "conviértelo y regístralo con «adjuntar»"
+                )
+                omitidos.append({"archivo": nombre, "tipo": tipo, "motivo": motivo})
                 continue
             registrados.append(adjuntar(codigo, ruta, tipo, dir_fotos, nombre_original=nombre,
                                         origen="descarga_humana_captcha"))

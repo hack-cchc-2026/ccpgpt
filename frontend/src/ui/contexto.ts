@@ -10,6 +10,7 @@ export interface CasoCtx extends Ctx {
   caso: string
   licitacion: Licitacion
   esReal: boolean
+  origen?: 'evals' | 'conector'
   hallazgos: Hallazgo[]
   corrida: ReturnType<typeof useCorrida>
   decisiones: ReturnType<typeof useDecisiones>

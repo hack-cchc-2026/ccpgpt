@@ -75,19 +75,22 @@ def test_esperar_sin_descargas_termina_en_timeout(tmp_path):
 
 
 def test_zip_sin_rutas_y_extensiones_no_leibles_quedan_omitidas(foto, tmp_path):
-    """Entra lo que la ingesta sabe leer (.pdf, .docx, itemizado .csv); el resto se omite."""
+    """Entra lo que la ingesta sabe leer (.pdf, .docx, itemizado .csv/.xlsx); el resto se omite."""
     z = tmp_path / "descarga.zip"
     with zipfile.ZipFile(z, "w") as f:
         f.writestr("../../fuera/Bases Técnicas.pdf", b"%PDF-1.4 eett")
         f.writestr("carpeta/ANEXOS.docx", b"docx")
         f.writestr("Itemizado.csv", "partida;cantidad\n1;2\n")
         f.writestr("Presupuesto Itemizado.xlsx", b"xlsx")
+        f.writestr("Itemizado antiguo.xls", b"xls")
         f.writestr("Plano general.dwg", b"dwg")
     r = adj.importar("6-36-LP26", [z], foto)
     tipos = sorted(d["tipo"] for d in r["registrados"])
-    assert tipos == ["eett", "itemizado", "otro"]
-    assert sorted(o["archivo"] for o in r["omitidos"]) == ["Plano general.dwg",
-                                                          "Presupuesto Itemizado.xlsx"]
+    assert tipos == ["eett", "itemizado", "itemizado", "otro"]
+    assert sorted(o["archivo"] for o in r["omitidos"]) == ["Itemizado antiguo.xls",
+                                                          "Plano general.dwg"]
+    xls_om = next(o for o in r["omitidos"] if o["archivo"] == "Itemizado antiguo.xls")
+    assert ".xlsx" in xls_om["motivo"]
     assert not (tmp_path / "fuera").exists()
     doc = json.loads((foto / "6-36-LP26" / "licitacion.json").read_text())
     assert {d["origen"] for d in doc["documentos"]} == {"descarga_humana_captcha"}

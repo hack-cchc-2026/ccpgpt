@@ -191,3 +191,77 @@ def test_itemizado_tsv(tmp_path):
     assert len(partidas) == 1
     assert partidas[0]["cantidad"] == Decimal("380")
     assert partidas[0]["precio_unitario"] == Decimal("18500")
+
+
+def test_itemizado_xlsx_encabezados_sucios_y_flujo_f0_f2_itemizado_ver(tmp_path):
+    import hashlib
+    import openpyxl
+    from agente.herramientas.ejecutor import Herramientas
+    from agente.herramientas.registro import Registro
+    from agente.reglas.consistencia import candidatos_itemizado_eett
+
+    wb = openpyxl.Workbook()
+    # Hoja 1: carátula sin tabla (el lector debe saltar a la hoja 2)
+    ws0 = wb.active
+    ws0.title = "Carátula"
+    ws0.append(["MINISTERIO DE OBRAS PÚBLICAS"])
+    ws0.append(["PRESUPUESTO OFICIAL - VER HOJA ITEMIZADO"])
+
+    ws = wb.create_sheet("Itemizado")
+    ws.append(["", "LOGO MOP", "", "", "", ""])
+    ws.append(["PROYECTO:", "Mejoramiento Puente S-10", "", "", "", ""])
+    ws.append(["Nota: precios en CLP sin IVA", "", "", "", "", ""])
+    ws.append([])
+    ws.append(["ÍTEM", "DESCRIPCIÓN PARTIDA", "UNID.", "CANT.", "PRECIO UNITARIO", "TOTAL"])
+    ws.append([1, "OBRAS PREVIAS", None, None, None, None])
+    ws.append(["1.1", "Instalación de faenas", "gl", 1, 12000000, 12000000])
+    ws.append([4, "ESTRUCTURA", None, None, None, None])
+    ws.append(["4.2.1", "Hormigón G25 losa", "m3", 120, "$ 310.000", 37200000])
+    ws.append(["", "SUBTOTAL COSTO DIRECTO", "", "", "", 49200000])
+    ws.append(["", "IVA 19%", "", "", "", 9348000])
+    ws.append(["", "TOTAL GENERAL", "", "", "", 58548000])
+
+    xlsx_ruta = tmp_path / "IT-01.xlsx"
+    wb.save(xlsx_ruta)
+
+    # EETT con cantidad distinta (150 m3 vs 120 m3) para probar F2
+    et_ruta = tmp_path / "ET-01.pdf"
+    doc = pymupdf.open()
+    doc.new_page().insert_text(
+        (50, 72),
+        "1.1 Instalación de faenas. 1 gl.\n"
+        "4.2.1 Hormigón G25 losa. Volumen total 150 m3.\n",
+    )
+    doc.save(et_ruta)
+
+    (tmp_path / "licitacion.json").write_text(json.dumps({
+        "codigo": "9999-2-LP26", "fuente": "test", "fecha_descarga": "2026-12-19",
+        "documentos": [
+            {"doc_id": "IT-01", "archivo": "IT-01.xlsx", "tipo": "itemizado",
+             "sha256": hashlib.sha256(xlsx_ruta.read_bytes()).hexdigest()},
+            {"doc_id": "ET-01", "archivo": "ET-01.pdf", "tipo": "eett",
+             "sha256": hashlib.sha256(et_ruta.read_bytes()).hexdigest()},
+        ],
+    }))
+
+    db = sqlite3.connect(":memory:")
+    ix, reg = Indice(db), Registro(db)
+    ix.ingerir_foto("X1", tmp_path)
+
+    # itemizado_ver calcula subtotales ignorando filas de resumen
+    h = Herramientas("X1", "mandante", ix, reg)
+    resumen = json.loads(h("itemizado_ver", {"codigo": None, "capitulo": None}))
+    assert resumen["total_general"] == "49200000"
+    assert [c["codigo"] for c in resumen["capitulos"]] == ["1", "4"]
+
+    # F2 genera candidato contra EETT
+    cands = candidatos_itemizado_eett(ix, "X1")
+    assert any(c["codigo"] == "4.2.1" and c["regla"] == "cantidad_o_unidad" for c in cands)
+
+
+def test_itemizado_xls_antiguo_avisa_claro(tmp_path):
+    from agente.ingesta.planillas import leer_itemizado
+    xls = tmp_path / "viejo.xls"
+    xls.write_bytes(b"old-xls")
+    with pytest.raises(ValueError, match=r"\.xls.*\.xlsx"):
+        leer_itemizado(xls)

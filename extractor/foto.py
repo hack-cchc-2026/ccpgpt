@@ -26,9 +26,9 @@ from extractor.red import ErrorRed, Respuesta, get
 FUENTE = "Mercado Público: ficha pública + API OCDS de ChileCompra"
 TIPOS_DOC = {"bases_administrativas": "BA", "eett": "ET", "itemizado": "IT",
              "laminas": "LA", "otro": "OT"}
-# Lo que hoy lee agente/ingesta: PDF (con OCR si es escaneado), Word .docx e itemizado en CSV.
-# Excel (.xlsx/.xls), .doc antiguo, planos .dwg e imágenes todavía no: quedan omitidos.
-EXTENSIONES = {"itemizado": {".csv"}}
+# Lo que hoy lee agente/ingesta: PDF (con OCR si es escaneado), Word .docx e itemizado en CSV/Excel (.xlsx).
+# .xls antiguo, .doc antiguo, planos .dwg e imágenes todavía no: quedan omitidos con aviso.
+EXTENSIONES = {"itemizado": {".csv", ".xlsx"}}
 EXTENSION_POR_DEFECTO = {".pdf", ".docx"}
 TELEFONO = re.compile(r"\+56[\s-]?9?[\s-]?\d{4}[\s-]?\d{4}\b")
 ADJUNTOS_MOTIVO = ("Los adjuntos (bases, EETT, itemizado) no están en la foto. Para traerlos, pide "
@@ -178,6 +178,9 @@ def adjuntar(codigo: str, ruta: Path, tipo: str, dir_fotos: Path,
     ext = ruta.suffix.lower()
     permitidas = EXTENSIONES.get(tipo, EXTENSION_POR_DEFECTO)
     if ext not in permitidas:
+        if ext == ".xls":
+            raise ValueError("El formato Excel antiguo (.xls) no se puede leer directamente; "
+                             "guárdalo como .xlsx o .csv y vuelve a registrarlo.")
         raise ValueError(f"Un documento de tipo {tipo} debe ser {', '.join(sorted(permitidas))}; "
                          f"llegó {ext or 'sin extensión'}. Conviértelo antes de registrarlo.")
     foto = json.loads(archivo_foto.read_text(encoding="utf-8"))

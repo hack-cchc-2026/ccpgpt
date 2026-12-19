@@ -3,7 +3,9 @@
  *
  * Es un middleware del servidor de Vite: no hay backend aparte. Lanza el agente como un
  * comando, lee la base SQLite que el agente va escribiendo y se la transmite al navegador
- * por SSE. La clave de Anthropic nunca pasa por aquí: la lee el harness desde su .env.
+ * por SSE. También expone las fotos descargadas por el conector MCP (`fotos/`) junto con
+ * sus hallazgos y candidatos en `estado/conector.sqlite`. La clave de Anthropic nunca pasa
+ * por aquí: la lee el harness desde su .env.
  */
 import { spawn, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
@@ -13,9 +15,10 @@ import { DatabaseSync } from 'node:sqlite'
 import type { Connect, Plugin } from 'vite'
 
 export type ModoCliente = 'vivo' | 'repetir' | 'simulado'
+export type OrigenCaso = 'evals' | 'conector'
 
 interface Opciones {
-  raiz: string // raíz del repo (donde están agente/ y evals/)
+  raiz: string // raíz del repo (donde están agente/, evals/, fotos/ y estado/)
   python: string
   simulado: boolean // habilita el agente simulado (solo para desarrollar la interfaz)
 }
@@ -38,29 +41,144 @@ const SEGURO = /^[A-Za-z0-9_-]+$/
 const MODULOS = ['C']
 const INTERVALO_MS = 400
 
+const MIME: Record<string, string> = {
+  '.pdf': 'application/pdf',
+  '.csv': 'text/csv; charset=utf-8',
+  '.tsv': 'text/tab-separated-values; charset=utf-8',
+  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+}
+
 export function crearPuente(opciones: Opciones) {
   const corridas = new Map<string, Corrida>()
   const casosDir = path.join(opciones.raiz, 'evals', 'casos')
+  const fotosDir = path.join(opciones.raiz, 'fotos')
+  const grabacionesDir = path.join(opciones.raiz, 'evals', 'grabaciones')
+  const conectorDbRuta = () => process.env.CCPGPT_DB || path.join(opciones.raiz, 'estado', 'conector.sqlite')
 
   function leerJson(ruta: string) {
     return JSON.parse(fs.readFileSync(ruta, 'utf-8'))
   }
 
+  function hayGrabaciones(): boolean {
+    if (!fs.existsSync(grabacionesDir)) return false
+    return fs.readdirSync(grabacionesDir).some((f) => f.endsWith('.json'))
+  }
+
+  function modosDisponibles(): ModoCliente[] {
+    return [
+      'vivo',
+      ...(hayGrabaciones() ? (['repetir'] as const) : []),
+      ...(opciones.simulado ? (['simulado'] as const) : []),
+    ]
+  }
+
+  function dirFotoCaso(caso: string): { dir: string; origen: OrigenCaso } | null {
+    if (!SEGURO.test(caso)) return null
+    const enEvals = path.join(casosDir, caso, 'foto')
+    if (fs.existsSync(path.join(enEvals, 'licitacion.json'))) {
+      return { dir: enEvals, origen: 'evals' }
+    }
+    const enFotos = path.join(fotosDir, caso)
+    if (fs.existsSync(path.join(enFotos, 'licitacion.json'))) {
+      return { dir: enFotos, origen: 'conector' }
+    }
+    return null
+  }
+
   function licitacion(caso: string) {
-    return leerJson(path.join(casosDir, caso, 'foto', 'licitacion.json'))
+    const u = dirFotoCaso(caso)
+    if (!u) throw new Error(`No existe foto para ${caso}`)
+    return leerJson(path.join(u.dir, 'licitacion.json'))
+  }
+
+  /** Lee hallazgos, candidatos y modo guardados por el conector MCP en estado/conector.sqlite. */
+  function leerConector(caso: string) {
+    const vacio = { modo: null as string | null, hallazgos: [] as Record<string, unknown>[], candidatos: [] as Record<string, unknown>[] }
+    const rutaDb = conectorDbRuta()
+    if (!fs.existsSync(rutaDb)) return vacio
+    let db: DatabaseSync | null = null
+    try {
+      db = new DatabaseSync(rutaDb, { readOnly: true })
+      const tablas = new Set(
+        (db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as { name: string }[]).map((t) => t.name),
+      )
+      const hallazgos = tablas.has('hallazgos')
+        ? (db
+            .prepare(
+              `SELECT hallazgo_id, modulo, tipo, severidad, doc_id, pagina, cita_textual, explicacion, candidato_id, estado
+               FROM hallazgos WHERE caso_id = ? ORDER BY hallazgo_id`,
+            )
+            .all(caso) as Record<string, unknown>[])
+        : []
+      const candidatos = tablas.has('candidatos')
+        ? (db
+            .prepare('SELECT candidato_id, modulo, tipo, estado, motivo FROM candidatos WHERE caso_id = ? ORDER BY candidato_id')
+            .all(caso) as Record<string, unknown>[])
+        : []
+      let modo: string | null = null
+      if (tablas.has('conector')) {
+        const filaModo = db.prepare('SELECT valor FROM conector WHERE clave = ?').get(`modo:${caso}`) as { valor: string } | undefined
+        if (filaModo?.valor) {
+          modo = filaModo.valor
+        } else {
+          const abierto = db.prepare('SELECT valor FROM conector WHERE clave = ?').get('caso') as { valor: string } | undefined
+          if (abierto?.valor === caso) {
+            const m = db.prepare('SELECT valor FROM conector WHERE clave = ?').get('modo') as { valor: string } | undefined
+            modo = m?.valor ?? null
+          }
+        }
+      }
+      return { modo, hallazgos, candidatos }
+    } catch {
+      return vacio
+    } finally {
+      db?.close()
+    }
   }
 
   function listarCasos() {
-    if (!fs.existsSync(casosDir)) return []
-    return fs
-      .readdirSync(casosDir)
-      .filter((c) => SEGURO.test(c) && fs.existsSync(path.join(casosDir, c, 'foto', 'licitacion.json')))
-      .map((caso) => {
+    const vistos = new Set<string>()
+    const salida: Record<string, unknown>[] = []
+
+    const agregar = (caso: string, dir: string, origen: OrigenCaso) => {
+      if (vistos.has(caso)) return
+      vistos.add(caso)
+      const lic = leerJson(path.join(dir, 'licitacion.json'))
+      const conn = leerConector(caso)
+      let modo: string | null = conn.modo
+      if (origen === 'evals') {
         const verdad = path.join(opciones.raiz, 'evals', 'verdad', `${caso}.json`)
         // De verdad.json solo se usa el modo: los defectos sembrados nunca se exponen.
-        const modo = fs.existsSync(verdad) ? leerJson(verdad).modo : null
-        return { caso, modo, licitacion: licitacion(caso) }
+        if (fs.existsSync(verdad)) modo = leerJson(verdad).modo
+      }
+      salida.push({
+        caso,
+        modo,
+        origen,
+        licitacion: lic,
+        hallazgos: conn.hallazgos,
+        candidatos: conn.candidatos,
       })
+    }
+
+    if (fs.existsSync(casosDir)) {
+      for (const caso of fs.readdirSync(casosDir)) {
+        const dir = path.join(casosDir, caso, 'foto')
+        if (SEGURO.test(caso) && fs.existsSync(path.join(dir, 'licitacion.json'))) {
+          agregar(caso, dir, 'evals')
+        }
+      }
+    }
+    if (fs.existsSync(fotosDir)) {
+      for (const caso of fs.readdirSync(fotosDir)) {
+        const dir = path.join(fotosDir, caso)
+        if (SEGURO.test(caso) && fs.existsSync(path.join(dir, 'licitacion.json'))) {
+          agregar(caso, dir, 'conector')
+        }
+      }
+    }
+    return salida
   }
 
   function lanzar(caso: string, modulo: string, cliente: ModoCliente): Corrida {
@@ -217,8 +335,11 @@ export function crearPuente(opciones: Opciones) {
     try {
       // GET /api/config
       if (req.method === 'GET' && partes[1] === 'config') {
-        const modos: ModoCliente[] = ['vivo', 'repetir', ...(opciones.simulado ? (['simulado'] as const) : [])]
-        return json(res, 200, { modos, modulos: MODULOS })
+        return json(res, 200, {
+          modos: modosDisponibles(),
+          modulos: MODULOS,
+          tiene_grabaciones: hayGrabaciones(),
+        })
       }
 
       // GET /api/casos
@@ -229,21 +350,37 @@ export function crearPuente(opciones: Opciones) {
       // GET /api/casos/:caso/docs/:archivo
       if (req.method === 'GET' && partes[1] === 'casos' && partes[3] === 'docs' && partes.length === 5) {
         const [caso, archivo] = [partes[2], decodeURIComponent(partes[4])]
-        if (!SEGURO.test(caso)) return json(res, 400, { error: 'caso inválido' })
+        const ubic = dirFotoCaso(caso)
+        if (!ubic) return json(res, 400, { error: 'caso inválido' })
         const doc = licitacion(caso).documentos.find((d: { archivo: string }) => d.archivo === archivo)
         if (!doc) return json(res, 404, { error: 'documento no listado en licitacion.json' })
-        const ruta = path.join(casosDir, caso, 'foto', doc.archivo)
-        res.setHeader('Content-Type', archivo.endsWith('.pdf') ? 'application/pdf' : 'text/csv; charset=utf-8')
+        const ruta = path.join(ubic.dir, doc.archivo)
+        if (!fs.existsSync(ruta)) return json(res, 404, { error: 'archivo no encontrado en disco' })
+        const ext = path.extname(archivo).toLowerCase()
+        res.setHeader('Content-Type', MIME[ext] ?? 'application/octet-stream')
         return fs.createReadStream(ruta).pipe(res)
       }
 
       // POST /api/corridas {caso, modulo, cliente}
       if (req.method === 'POST' && partes[1] === 'corridas' && partes.length === 2) {
         const { caso, modulo = 'C', cliente = 'vivo' } = await leerCuerpo(req)
-        const modosValidos: ModoCliente[] = ['vivo', 'repetir', ...(opciones.simulado ? (['simulado'] as const) : [])]
-        if (!SEGURO.test(caso ?? '') || !fs.existsSync(path.join(casosDir, caso))) return json(res, 400, { error: 'caso inválido' })
+        const modosValidos = modosDisponibles()
+        if (!SEGURO.test(caso ?? '') || !fs.existsSync(path.join(casosDir, caso))) {
+          const enFotos = caso && SEGURO.test(caso) && fs.existsSync(path.join(fotosDir, caso, 'licitacion.json'))
+          return json(res, 400, {
+            error: enFotos
+              ? 'esta licitación proviene del conector MCP; revísala con tu IA y recarga para ver sus hallazgos'
+              : 'caso inválido',
+          })
+        }
         if (!MODULOS.includes(modulo)) return json(res, 400, { error: `módulo no disponible: ${modulo}` })
-        if (!modosValidos.includes(cliente)) return json(res, 400, { error: `modo no disponible: ${cliente}` })
+        if (!modosValidos.includes(cliente)) {
+          return json(res, 400, {
+            error: cliente === 'repetir'
+              ? 'no hay grabaciones en evals/grabaciones/; graba una corrida primero con --cliente grabar'
+              : `modo no disponible: ${cliente}`,
+          })
+        }
         if ([...corridas.values()].some((c) => c.estado === 'corriendo')) {
           return json(res, 409, { error: 'ya hay una corrida en curso' })
         }

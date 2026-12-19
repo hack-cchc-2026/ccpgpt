@@ -1,53 +1,41 @@
-# Avance del Harness: Extractor de Mercado Público y Mejoras de Contrato
+# Avance del Harness, Extractor, Conector MCP y Panel Web
 
-**Fecha:** 18 de diciembre de 2026  
-**Rama:** `feat/extractor-mercadopublico` (basada en `origin/main` `99848de`, PR #1)  
-**Detalle técnico del extractor:** ver [`docs/extractor.md`](extractor.md).
+**Fecha:** 19 de diciembre de 2026  
+**Referencias técnicas:** [`docs/extractor.md`](extractor.md) · [`docs/conector.md`](conector.md) · [`docs/contrato-puente.md`](contrato-puente.md).
 
 ---
 
-## 1. Resumen de lo implementado en esta rama
+## 1. Arquitectura integrada actual
 
-Este avance implementa la pieza que faltaba antes de **F0** según la decisión del 18-dic-2026 en `investigacion-harness.md`: **la red vive solo en el extractor**, se dispara por código (nunca por el LLM) y deja una **foto local** en `fotos/<código>/licitacion.json` que el resto del harness consume sin red.
+El repositorio opera con **un solo núcleo determinista y sin red (`agente/`)** alimentado por dos entradas:
 
-### Código nuevo y modificado
+- **Conector MCP local (`python -m conector`):** para que cualquier persona revise licitaciones desde la IA que ya usa (Claude, Codex, Copilot, Cursor, Gemini CLI) sin API key.
+- **Panel web (`frontend/`) + `evals.correr_caso`:** bandeja visual de aprobación humana y trazas en vivo por SSE; además lee directamente `fotos/` y `estado/conector.sqlite` para aprobar hallazgos creados vía MCP.
 
-| Archivo | Cambio |
+### Módulos principales en código
+
+| Módulo | Qué aporta |
 | --- | --- |
-| `extractor/` (`__init__.py`, `__main__.py`, `red.py`, `ficha.py`, `ocds.py`, `normalizar.py`, `foto.py`) | Nuevo módulo CLI (`extraer` y `adjuntar`). Consulta 3 fuentes públicas **sin ticket, login ni CAPTCHA** (ficha HTML `DetailsAcquisition.aspx`, OCDS `tender` y OCDS `award`), solo `GET` en 2 dominios fijos con TLS verificado vía `certifi` y pausa de 1 s por dominio. Registra trazabilidad (`url`, `http`, `ms`, `bytes`, `sha256`), descarta contactos/PII antes de guardar la foto normalizada y detecta `discrepancias` entre ficha y OCDS. |
-| `agente/herramientas/catalogo.py` | Amplía `licitacion_ver` con nuevas secciones: `evaluacion`, `condiciones`, `fuentes` y `todo` (permite traer toda la ficha en **1 sola llamada** en vez de varias, reduciendo latencia). Advierte explícitamente que los textos de la ficha son dato no confiable. |
-| `agente/herramientas/ejecutor.py` | Implementa las nuevas secciones de `licitacion_ver` y agrega `avisos` cuando existen `discrepancias` entre la ficha pública y OCDS (ej. `6-36-LP26`: adjudicación `31-03-2027` en ficha vs `01-02-2027` en OCDS). |
-| `tests/golden/prefijo_mandante.json` y `prefijo_ofertante.json` | Actualiza el golden de caché tras el cambio en `catalogo.py` (invalida caché una sola vez). |
-| `pyproject.toml` | Agrega dependencia `certifi>=2024.2` y `[tool.setuptools.packages.find] include = ["agente*", "evals*", "extractor*"]` para corregir el error de flat-layout en `pip/uv install -e .`. |
-| `.gitignore` | Ignora `fotos/` (las respuestas crudas traen nombres/correos de funcionarios) y `*.egg-info/`. |
-| `tests/fixtures/mercadopublico/` y `tests/test_extractor.py` | Fixtures saneadas (sin PII) de `6-36-LP26`, `5048-94-O126`, `5061-55-L125` y `9-9-XX26`, más pruebas unitarias del extractor. |
-| `docs/extractor.md` | Documentación de uso, fuentes, límites conocidos, TLS y tratamiento de adjuntos/CAPTCHA. |
+| `extractor/` (`ficha.py`, `ocds.py`, `busqueda.py`, `adjuntos.py`, `foto.py`, `red.py`, `normalizar.py`) + `extension-chrome/` | Buscador público de Mercado Público (por región, comunas, zona, estado, texto), extracción de Ficha HTML + OCDS (`tender`/`award`) sin ticket ni CAPTCHA (~2 s/licitación), detección de discrepancias ficha vs OCDS, y flujo humano asistido por extensión Chrome para bajar adjuntos (`.pdf`, `.docx`, `.csv`, `.xlsx`; `.xls` antiguo omitido con aviso claro). |
+| `agente/ingesta/` (`indice.py`, `pdf.py`, `ocr.py`, `docx.py`, `planillas.py`, `pii.py`) | F0 determinista: PyMuPDF + **OCR local** (macOS Vision / Tesseract con caché por `sha256`), lectura nativa de `.docx`, itemizados en **Excel `.xlsx`** (con detección de encabezados sucios/sinónimos y descarte de filas de resumen) + CSV/TSV chilenos, borrado de PII sin falsos positivos de código BIP, FTS5 con indicador `coincidencia: "todas" \| "parcial"` e ingesta incremental por `sha256` (`file_digest`). |
+| `agente/reglas/` (`consistencia.py`, `validacion.py`) | F2 módulo C (itemizado vs EETT con regex precompiladas) y motor determinista de calidad de datos (`monto_no_publicado`, `monto_redondeado`, `posible_mezcla_iva`, `mandante_fuera_entrenamiento`, `tipo_licitacion_fuera_entrenamiento`, `fechas_fuera_de_orden`, `discrepancia_fuentes`). |
+| `agente/herramientas/` (`catalogo.py`, `ejecutor.py`, `registro.py`) + `agente/verificacion/` (`citas.py`, `numeros.py`) | 7 herramientas activas (el modelo solo ve implementadas): `docs_buscar`, `docs_leer_pagina` (lote en 1 query SQLite, deduplicado, avisos OCR), `itemizado_ver` (subtotales y `total_general` en 1 llamada), `licitacion_ver` (incl. `todo` y `avisos`), **`dato_validar`**, `hallazgo_registrar` (F4 con hasta 3 `citas_adicionales`, verificación de cifras y lecturas memoizadas) y `candidato_descartar`. |
+| `agente/ciclo.py` | Ciclo manual resiliente (atrapa errores internos y de API, reintento con `32000` tokens), verificación PII incremental $O(N)$ y `hash_prefijo` calculado una sola vez por fase. |
+| `conector/` (`servidor.py`, `sesion.py`) | Servidor MCP local por stdio con 12 herramientas (5 propias + las 7 implementadas del harness). Persiste hallazgos, candidatos y `modo:<código>` en `estado/conector.sqlite`. |
+| `frontend/servidor/agente.ts` + `frontend/src/` | Puente Vite que lista tanto `evals/casos/` como `fotos/` del conector, carga hallazgos/candidatos desde `estado/conector.sqlite`, sirve `.pdf`/`.csv`/`.xlsx`/`.docx` y oculta el modo «Grabado» (`repetir`) cuando `evals/grabaciones/` está vacía. |
 
 ---
 
-## 2. Verificación y resultados de pruebas
+## 2. Estado de verificación
 
-### 2.1 Suite automatizada (`pytest`)
-- **Estado en esta rama:** **`115 passed, 1 skipped` (2.56 s)** — incluye las 100 pruebas previas del harness + las pruebas nuevas de `tests/test_extractor.py`.
-- **Sin PII en fixtures:** verificado que `tests/fixtures/mercadopublico/` no contiene correos ni RUTs personales.
-
-### 2.2 Prueba en vivo del extractor (18-dic-2026)
-- Medido sobre licitaciones reales (`6-36-LP26`, `5048-94-O126`, `5061-55-L125`): **~2 s por licitación** con las 3 fuentes respondiendo (la mayor parte es la pausa de 1 s entre llamadas al mismo dominio).
-- **Caso real `6-36-LP26` (Iquique, SERVIU Tarapacá):** detectó discrepancia real de fecha de adjudicación (`31-03-2027` en ficha oficial vs `01-02-2027` en OCDS), `61` reclamos por plazo de pago (12 meses), monto estimado `90.000.000` CLP y `4` adjuntos pendientes de descarga manual (`adjuntos.estado = "pendiente_humano"`).
-
-### 2.3 Prueba ciega del harness en `C01` (F0 → F2 → F3 → F4)
-Antes de integrar el extractor se ejecutó una corrida ciega de `C01` (módulo C, modo `mandante`, sin leer `evals/verdad/C01.json` previamente) actuando con las herramientas reales y el verificador F4:
-- **Precisión:** `1.0` (`3/3`) · **Cobertura:** `1.0` (`3/3`: `media 2/2`, `dificil 1/1`).
-- **Falsos positivos:** `0` · **Casi-defectos marcados:** `0` (`K1`, `K2`, `K4` descartados).
-- **Citas válidas:** `1.0` (`4/4` propuestas).
-- **Números huérfanos detectados por F4:** `1` (rechazo esperado en `H-003` al mencionar `20` de `ET-01` p.5 citando solo `LA-01` p.2; corregido en el reintento).
+- **Suite Python (`pytest`):** cubre ingesta (`.pdf`, `.docx`, `.csv`, `.tsv`, `.xlsx`, `.xls`, OCR, PII/BIP, caché `sha256`), F2 consistencia y validación, F4 citas múltiples y números, extractor, buscador, adjuntos y conector MCP.
+- **Prueba en vivo por MCP stdio:** verificada de punta a punta (handshake `~390 ms`, herramientas locales `~1 ms`, búsqueda en Biobío `~1.4 s`, descarga `6-36-LP26` `~2.6 s`, `dato_validar` detectando las 4 banderas reales).
+- **Puente del panel web:** verificado leyendo `fotos/` + `estado/conector.sqlite` y ocultando «Grabado» sin grabaciones.
 
 ---
 
-## 3. Hallazgos y próximos pasos abiertos
+## 3. Pendientes abiertos
 
-1. **Soporte de múltiples citas en `hallazgo_registrar` (F4):** actualmente solo admite una cita (`doc_id`, `pagina`, `cita_textual`), lo que obliga a omitir la cifra del segundo documento en conflictos cruzados entre planos y EETT. Agregar una lista `citas` (o cita secundaria opcional) permitirá conservar ambas cifras verificadas.
-2. **Falso positivo de `pii.py` con códigos BIP:** los códigos BIP de glosas (ej. `40077951-0`) calzan con el patrón de RUT y F0 los enmascara. Conviene ajustar la heurística para distinguirlos de RUTs personales.
-3. **Adjuntos con CAPTCHA en lote:** en `ViewAttachmentLC.aspx`, el botón **Ver** individual descarga sin CAPTCHA desde navegador, mientras que **Descargar seleccionados** pide CAPTCHA de imagen; fuera de navegador la tabla no entrega filas. El flujo `adjuntar` cubre el registro manual con `sha256` sin duplicados.
-4. **Herramientas del catálogo aún pendientes en `ejecutor.py`:** `dato_validar` (stub), `riesgo_predecir` (ML local o tablas agregadas), `riesgo_ponderar` (YAML), `dato_corregir_proponer`, `normativa_consultar`, `perfil_empresa_ver` y `correcciones_consultar`.
-5. **Escáner local de carpetas de constructora (próxima etapa):** para empresas con IA empresarial bajo contrato de confidencialidad, sumar un escáner de solo lectura (inventario por `sha256`/`mtime`, detección de códigos MP, deduplicación, priorización de proyectos activos y extracción automática de `perfil_empresa.json` + APU internos) que alimente la misma `foto/<código>/` y `perfil_empresa_ver`.
+1. **Grabación real en `evals/grabaciones/`:** requiere una `ANTHROPIC_API_KEY` en `.env` (no commiteada) para ejecutar `.venv/bin/python -m evals.correr_caso --caso C01 --modulo C --cliente grabar` al congelar el harness. Mientras no exista, el panel oculta «Grabado» en vez de fallar.
+2. **Herramientas del catálogo aún pendientes (6):** `normativa_consultar`, `perfil_empresa_ver`, `correcciones_consultar`, `riesgo_predecir`, `riesgo_ponderar` y `dato_corregir_proponer` (módulos A y B).
+3. **Persistencia de decisiones humanas hacia el harness:** hoy aprobar/editar/descartar en el panel se guarda en el navegador; falta devolver esas decisiones a la tabla `correcciones` de SQLite.
