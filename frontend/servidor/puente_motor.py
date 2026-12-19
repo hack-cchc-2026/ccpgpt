@@ -422,6 +422,24 @@ def main() -> None:
                                                               e.get("cliente"))
         elif e.get("accion") == "bip":
             out = _bip(e)
+        elif e.get("accion") == "mop_vigencia":
+            from agente.reglas.postulacion_mop import verificar_vigencia_mop
+            out = verificar_vigencia_mop(str(e.get("rut") or ""), forzar_recarga=bool(e.get("forzar_recarga", False)))
+        elif e.get("accion") == "postulacion_evaluar":
+            from agente.reglas.postulacion_mop import evaluar_licitaciones_para_ofertante
+            out = evaluar_licitaciones_para_ofertante(
+                rut=str(e.get("rut") or ""),
+                palabra_clave=str(e.get("palabra_clave") or "obra"),
+                region=e.get("region") or None,
+                limite=int(e.get("limite") or 8),
+                forzar_recarga_mop=bool(e.get("forzar_recarga_mop", False)),
+            )
+        elif e.get("accion") == "postulacion_preparar":
+            from conector.sesion import ErrorConector, Sesion
+            try:
+                out = Sesion().preparar_postulacion(str(e.get("codigo") or ""), e.get("rut") or None)
+            except ErrorConector as err:
+                raise ValueError(str(err)) from err
         elif e.get("accion") == "semaforo":
             out = _semaforo(e.get("items") or [])
         else:

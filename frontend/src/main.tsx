@@ -14,6 +14,7 @@ import { Informe } from './vistas/Informe.tsx'
 import { FichaLicitacion } from './vistas/Licitacion.tsx'
 import { Oferta } from './vistas/Oferta.tsx'
 import { PerfilVista } from './vistas/Perfil.tsx'
+import { Postulacion } from './vistas/Postulacion.tsx'
 import { Presupuesto } from './vistas/Presupuesto.tsx'
 import { RiesgoCaso } from './vistas/Riesgo.tsx'
 import { Consulta } from './vistas/Consulta.tsx'
@@ -32,6 +33,7 @@ const GRUPOS: { titulo: string; items: Herramienta[] }[] = [
     titulo: 'Herramientas',
     items: [
       { to: '/', icono: 'bandeja', texto: 'Oportunidades', activa: (r) => r === '/' || r.startsWith('/caso') || r.startsWith('/licitacion') },
+      { to: '/postulacion', icono: 'postulacion', texto: 'Postulación', activa: (r) => r === '/postulacion', tour: 'postulacion-nav' },
     ],
   },
   {
@@ -185,6 +187,7 @@ createRoot(document.getElementById('root')!).render(
           <Route path="perfil" element={<PerfilVista />} />
           <Route path="conectar" element={<ConectarIA />} />
           <Route path="consulta" element={null} />
+          <Route path="postulacion" element={<Postulacion />} />
           <Route path="licitacion/:codigo" element={<FichaLicitacion />} />
           <Route path="caso/:caso" element={<CasoLayout />}>
             <Route index element={<HallazgosGlass />} />

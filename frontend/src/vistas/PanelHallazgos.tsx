@@ -79,6 +79,7 @@ export function derivarEstadoPanel(herramientas: HerramientaChat[]): EstadoPanel
   const estadoFuente: Record<string, ResumenEstadoFuentes['estado']> = {
     BIP: 'sin_usar',
     MP: 'sin_usar',
+    MOP: 'sin_usar',
     SEIA: 'sin_usar',
     IPMIC: 'sin_usar',
     RIESGO: 'sin_usar',
@@ -95,6 +96,7 @@ export function derivarEstadoPanel(herramientas: HerramientaChat[]): EstadoPanel
     if (h.estado === 'corriendo') {
       if (h.nombre === 'proyecto_historial') marcarFuente('BIP', 'corriendo')
       if (h.nombre === 'licitaciones_buscar' || h.nombre === 'licitacion_descargar' || h.nombre === 'caso_abrir') marcarFuente('MP', 'corriendo')
+      if (h.nombre === 'mop_vigencia_verificar' || h.nombre === 'postulacion_evaluar_ofertante' || h.nombre === 'postulacion_preparar') marcarFuente('MOP', 'corriendo')
       if (h.nombre === 'seia_expediente') marcarFuente('SEIA', 'corriendo')
       if (h.nombre === 'presupuesto_actualizar') marcarFuente('IPMIC', 'corriendo')
       if (h.nombre === 'riesgo_hibrido_evaluar' || h.nombre === 'diagnostico_armar') marcarFuente('RIESGO', 'corriendo')
@@ -252,7 +254,7 @@ export function derivarEstadoPanel(herramientas: HerramientaChat[]): EstadoPanel
             nombre: capitalizar(str(r.nombre)),
             subtitulo: [org, cierre ? `Cierra ${fechaCorta(cierre)}` : ''].filter(Boolean).join(' · '),
             estado: str(r.estado) || filtroEstado,
-            monto: num(r.monto_estimado_clp ?? r.monto),
+            monto: num(r.monto_clp ?? r.monto_estimado_clp ?? r.monto),
             promptSeleccion: `Selecciona la licitación ${cod} (${capitalizar(str(r.nombre))}): descarga su ficha, dime cuánto pagan, fechas clave y evalúa si conviene ofertar.`,
           })
         }
@@ -370,6 +372,63 @@ export function derivarEstadoPanel(herramientas: HerramientaChat[]): EstadoPanel
           fuente: 'Revisión F4',
         })
       }
+    } else if (tipo === 'mop_vigencia') {
+      const est = str(d.estado)
+      if (est === 'inscrito') {
+        marcarFuente('MOP', 'encontro')
+        encontrado.push({
+          id: `mop-${h.id}`,
+          titulo: `Registro MOP vigente: ${str(d.nombre) || str(d.rut)}`,
+          detalle: str(d.resumen_texto) || 'Certificado MOP verificado.',
+          fuente: 'Registro MOP',
+        })
+      } else {
+        marcarFuente('MOP', est === 'error' ? 'error' : 'vacio')
+        noEncontrado.push({
+          id: `mop-no-${h.id}`,
+          titulo: est === 'sin_inscripcion' ? 'RUT sin inscripción en el Registro MOP' : 'Registro MOP no habilitado',
+          detalle: str(d.resumen_texto) || str(d.mensaje_error) || 'No se pudo verificar vigencia MOP.',
+          fuente: 'Registro MOP',
+        })
+      }
+    } else if (tipo === 'postulacion_cruce') {
+      marcarFuente('MOP', 'encontro')
+      marcarFuente('MP', 'encontro')
+      const lics = Array.isArray(d.licitaciones) ? (d.licitaciones as Record<string, unknown>[]) : []
+      const res = (d.resumen ?? {}) as Record<string, unknown>
+      encontrado.push({
+        id: `post-cruce-${h.id}`,
+        titulo: `Cruce DS 75: ${num(res.total) ?? lics.length} licitaciones evaluadas (${num(res.elegibles) ?? 0} elegibles)`,
+        detalle: `${num(res.con_brecha) ?? 0} con brecha normativa · ${num(res.revisar_bases) ?? 0} para confirmar en bases.`,
+        fuente: 'Postulación MOP',
+      })
+      for (const l of lics) {
+        const cod = str(l.codigo)
+        if (!cod) continue
+        candidatosMap.set(`MP:${cod}`, {
+          id: `MP:${cod}`,
+          origen: 'Mercado Público',
+          codigo: cod,
+          nombre: capitalizar(str(l.nombre)),
+          subtitulo: `${str(l.etiqueta)} · ${str(l.motivo)}`,
+          estado: str(l.etiqueta) || str(l.estado) || null,
+          monto: num(l.monto_estimado_clp),
+          promptSeleccion: `Prepara el paquete de postulación para la licitación ${cod} (${capitalizar(str(l.nombre))}) y revisa su admisibilidad y riesgo.`,
+        })
+      }
+    } else if (tipo === 'postulacion_paquete') {
+      marcarFuente('MOP', 'encontro')
+      marcarFuente('MP', 'encontro')
+      if (d.admisibilidad && typeof d.admisibilidad === 'object') {
+        admisibilidad = d.admisibilidad as Record<string, unknown>
+      }
+      const ds75 = (d.elegibilidad_ds75 ?? {}) as Record<string, unknown>
+      encontrado.push({
+        id: `post-paq-${h.id}`,
+        titulo: `Paquete de postulación listo: ${str(d.codigo)}`,
+        detalle: ds75.etiqueta ? `DS 75: ${str(ds75.etiqueta)} (${str(ds75.motivo)})` : 'Ficha y checklist de admisibilidad generados.',
+        fuente: 'Postulación MOP',
+      })
     } else if (tipo === 'casos_listar') {
       const items = Array.isArray(d.items) ? (d.items as Record<string, unknown>[]) : []
       if (items.length > 0) {
@@ -394,6 +453,7 @@ export function derivarEstadoPanel(herramientas: HerramientaChat[]): EstadoPanel
 
   const fuentes: ResumenEstadoFuentes[] = [
     { clave: 'MP', nombre: 'Mercado Público', estado: estadoFuente.MP },
+    { clave: 'MOP', nombre: 'Registro MOP', estado: estadoFuente.MOP },
     { clave: 'BIP', nombre: 'BIP', estado: estadoFuente.BIP },
     { clave: 'SEIA', nombre: 'SEIA', estado: estadoFuente.SEIA },
     { clave: 'IPMIC', nombre: 'INE IPMIC', estado: estadoFuente.IPMIC },

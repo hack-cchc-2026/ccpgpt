@@ -111,6 +111,97 @@ export interface SesionChatAPI {
   creadaEn: number
 }
 
+// --- Postulación automatizada (Registro MOP + DS 75 + Paquete de postulación) ---
+export interface EspecialidadMOP {
+  codigo: string
+  descripcion: string
+  categoria: string
+}
+
+export interface InscripcionMOP {
+  titulo?: string | null
+  registro?: 'Obras Mayores' | 'Obras Menores' | 'Consultores' | null
+  registro_texto?: string | null
+  estado?: string | null
+  estado_web?: string | null
+  fecha_inscripcion?: string | null
+  certificado_n?: string | null
+  emitido?: string | null
+  valido_hasta?: string | null
+  capacidad_economica?: string | null
+  especialidades: EspecialidadMOP[]
+  avisos: string[]
+}
+
+export interface PerfilMOP {
+  rut: string
+  nombre: string | null
+  estado: 'inscrito' | 'sin_inscripcion' | 'no_habilitada' | 'error'
+  desde_cache: boolean
+  fuente?: string
+  mensaje_error?: string | null
+  inscripciones: InscripcionMOP[]
+  resumen_texto: string
+}
+
+export interface RequisitosDS75 {
+  registro: string | null
+  especialidades: string[]
+  categoria: string | null
+}
+
+export type ClasificacionDS75 =
+  | 'elegible'
+  | 'revisar_bases'
+  | 'brecha_categoria'
+  | 'brecha_especialidad'
+  | 'brecha_registro'
+  | 'sin_inscripcion'
+  | 'no_habilitada'
+  | 'no_verificado'
+
+export interface LicitacionEvaluadaMOP {
+  codigo: string
+  nombre: string
+  organismo?: string | null
+  region?: string | null
+  estado?: string | null
+  monto_estimado_clp?: number | null
+  moneda?: string | null
+  fecha_cierre?: string | null
+  reclamos_pago_12m?: number | null
+  origen_ds75?: string
+  clasificacion: ClasificacionDS75
+  etiqueta: string
+  motivo: string
+  requisitos_ds75: RequisitosDS75
+}
+
+export interface ResultadoEvaluacionPostulacion {
+  perfil_mop: PerfilMOP
+  filtros: { palabra_clave: string; region: string | null; limite: number }
+  resumen: { total: number; elegibles: number; con_brecha: number; revisar_bases: number }
+  licitaciones: LicitacionEvaluadaMOP[]
+  error_mercado_publico?: string | null
+  advertencia_ds75: string
+}
+
+export interface PaquetePostulacion {
+  calculo_id?: string
+  codigo: string
+  ficha: Record<string, unknown>
+  documentos: Record<string, unknown>[]
+  admisibilidad: Record<string, unknown>
+  perfil_mop?: PerfilMOP | null
+  elegibilidad_ds75?: {
+    clasificacion: ClasificacionDS75
+    etiqueta: string
+    motivo: string
+    requisitos_ds75: RequisitosDS75
+  } | null
+  nota?: string
+}
+
 export interface OpcionRecomendada {
   label: string
   prompt: string
@@ -416,6 +507,30 @@ export const api = {
   conversacion: (sesionId: string) => pedir<ConversacionGuardada>(`/api/chat/conversaciones/${encodeURIComponent(sesionId)}`),
   eliminarSesionChat: (sesionId: string) =>
     pedir<{ ok: boolean }>(`/api/chat/sesiones/${encodeURIComponent(sesionId)}`, { method: 'DELETE' }),
+  verificarVigenciaMOP: (rut: string, forzarRecarga = false) =>
+    pedir<PerfilMOP>('/api/postulacion/vigencia', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rut, forzar_recarga: forzarRecarga }),
+    }),
+  evaluarPostulacionOfertante: (params: {
+    rut: string
+    palabra_clave?: string
+    region?: string
+    limite?: number
+    forzar_recarga_mop?: boolean
+  }) =>
+    pedir<ResultadoEvaluacionPostulacion>('/api/postulacion/evaluar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    }),
+  prepararPostulacion: (codigo: string, rut?: string) =>
+    pedir<PaquetePostulacion>('/api/postulacion/preparar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ codigo, rut: rut || undefined }),
+    }),
   /** Envía un mensaje en una sesión y entrega cada evento SSE del agente en vivo. */
   enviarMensajeChat: async (
     sesionId: string,

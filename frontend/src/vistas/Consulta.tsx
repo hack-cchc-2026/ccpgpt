@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useLocation } from 'react-router-dom'
 import { api, type CliIA, type ConversacionGuardada, type HerramientaChat, type OpcionRecomendada, type PreparacionRevision, type TrabajoRevision } from '../api.ts'
 import { fechaCorta } from '../formato.ts'
 import { escribirMemoria, unaVez, useMemoria } from '../ui/memoria.ts'
@@ -96,6 +97,10 @@ export function Consulta() {
   const [ocupado, setOcupado] = useState(false)
   const [panelAbierto, setPanelAbierto] = useState(false)
 
+  // Otra vista (Postulación) puede abrir el copiloto con una pregunta lista. El copiloto queda montado
+  // entre menús, así que se lee en cada navegación (location.key), no solo al montar.
+  const ubicacion = useLocation()
+  const promptAtendidoRef = useRef<string | null>(null)
   const abortRef = useRef<AbortController | null>(null)
   const sesionRef = useRef<string | null>(null)
   const panelCerradoManualRef = useRef(false)
@@ -325,6 +330,7 @@ export function Consulta() {
     [ocupado, retomando, ia, asegurarSesion],
   )
 
+
   const detener = useCallback(() => {
     abortRef.current?.abort()
     if (sesionRef.current) {
@@ -365,6 +371,17 @@ export function Consulta() {
       .then((ms) => { if (ms.at(-1)?.rol === 'usuario') setRetomando(true) })
       .catch(() => undefined)
   }), [nuevaConversacion, cargarConversacion])
+
+  // Si llegamos desde Postulación u otra vista con un prompt inicial, lo lanzamos en una charla nueva
+  // (la que estaba abierta queda guardada en la barra lateral).
+  useEffect(() => {
+    const p = (ubicacion.state as { promptInicial?: unknown } | null)?.promptInicial
+    if (ubicacion.pathname !== '/consulta' || typeof p !== 'string' || !p.trim()) return
+    if (promptAtendidoRef.current === ubicacion.key || !ia || ocupado || retomando) return
+    promptAtendidoRef.current = ubicacion.key
+    if (mensajes.length > 0) nuevaConversacion()
+    enviarPrompt(p)
+  }, [ubicacion, ia, ocupado, retomando, mensajes.length, nuevaConversacion, enviarPrompt])
 
   function onSubmit(e: FormEvent) {
     e.preventDefault()

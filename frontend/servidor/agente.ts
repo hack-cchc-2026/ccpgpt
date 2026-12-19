@@ -778,6 +778,27 @@ export function crearPuente(opciones: Opciones) {
         return json(res, 200, await correrRiesgo({ accion: 'clis' }))
       }
 
+      // POST /api/postulacion/vigencia | /evaluar | /preparar (Registro MOP + DS 75 + Admisibilidad)
+      if (req.method === 'POST' && partes[1] === 'postulacion' && partes.length === 3) {
+        const cuerpo = await leerCuerpo(req)
+        const sub = partes[2]
+        if (sub === 'vigencia') {
+          const r = await correrRiesgo({ accion: 'mop_vigencia', ...cuerpo }, 120_000)
+          const conError = r && typeof r === 'object' && !Array.isArray(r) && 'error' in r
+          return json(res, conError ? 422 : 200, r)
+        }
+        if (sub === 'evaluar') {
+          const r = await correrRiesgo({ accion: 'postulacion_evaluar', ...cuerpo }, 180_000)
+          const conError = r && typeof r === 'object' && !Array.isArray(r) && 'error' in r
+          return json(res, conError ? 422 : 200, r)
+        }
+        if (sub === 'preparar') {
+          const r = await correrRiesgo({ accion: 'postulacion_preparar', ...cuerpo }, 120_000)
+          const conError = r && typeof r === 'object' && !Array.isArray(r) && 'error' in r
+          return json(res, conError ? 422 : 200, r)
+        }
+      }
+
       // POST /api/bip {consulta}: vida del proyecto (BIP + Mercado Público + SEIA)
       if (req.method === 'POST' && partes[1] === 'bip' && partes.length === 2) {
         const { consulta, forzar } = await leerCuerpo(req)
