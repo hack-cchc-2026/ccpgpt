@@ -452,12 +452,15 @@ def buscar(palabras: list[str] | None = None, texto: str = "", region: str | int
                       f"filtro de monto; su tipo da el rango en UTM (L1 <100, LE 100-1000, LP "
                       f"1000-2000, LQ 2000-5000, LR >5000, O1 obras MOP sin tramo): "
                       f"{', '.join(sin_monto_cod[:10])}. Menciónalas si el tipo puede superar el mínimo.")
+    # Primero las que nombran un término (orden estable: dentro de cada grupo se respeta el pedido).
+    intercalados.sort(key=lambda r: "coincidencias" in r and "nombre" not in r["coincidencias"])
     debiles = [r["codigo"] for r in intercalados[:max_resultados]
                if "coincidencias" in r and "nombre" not in r["coincidencias"]]
     if debiles:
         avisos.append(f"{len(debiles)} resultados no tienen ningún término en el nombre (calzan por "
                       f"la descripción, el organismo o texto que no se ve aquí): revisa si de "
-                      f"verdad son lo pedido antes de mostrarlos ({', '.join(debiles[:8])}).")
+                      f"verdad son lo pedido antes de mostrarlos ({', '.join(debiles[:8])}). Van al final "
+                      f"de la lista.")
     if not intercalados and not avisos:
         avisos.append("Sin resultados. Prueba sinónimos o variantes en palabras, quita filtros "
                       "o cambia el estado.")

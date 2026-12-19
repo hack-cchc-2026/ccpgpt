@@ -638,6 +638,11 @@ def evaluar_escenarios_para_oferta(
 
 # --- Matriz de riesgo cuantitativa (Probabilidad × Impacto) -----------------------------
 
+# Riesgos cuya magnitud sale de supuestos editables (sin datos de ejecución calibrados): se
+# muestran en la matriz, pero por sí solos no ponen el semáforo en rojo.
+RIESGOS_DE_SUPUESTO = frozenset({"desvio_ejecucion", "extension_plazo"})
+
+
 def _nivel_prob(prob_pct: float) -> tuple[str, int]:
     if prob_pct >= 40.0:
         return "alta", 3
@@ -860,9 +865,13 @@ def construir_matriz_riesgo(
         for p in ("alta", "media", "baja")
     }
     conteo = {"critico": 0, "alto": 0, "medio": 0, "bajo": 0}
+    conteo_con_datos = {"critico": 0, "alto": 0, "medio": 0, "bajo": 0}
     for r in riesgos:
         celdas[r["probabilidad_nivel"]][r["impacto_nivel"]].append(r["id"])
         conteo[r["severidad"]] += 1
+        r["base"] = "supuesto_editable" if r["id"] in RIESGOS_DE_SUPUESTO else "datos"
+        if r["base"] == "datos":
+            conteo_con_datos[r["severidad"]] += 1
 
     # Puntaje global ponderado: 60% riesgo más severo + 40% promedio de los 3 principales (acotado 0-100)
     top3 = [r["puntaje_0_100"] for r in riesgos[:3]]
@@ -877,6 +886,7 @@ def construir_matriz_riesgo(
         "resumen": {
             "puntaje_riesgo_total_0_100": puntaje_global,
             "conteo_severidad": conteo,
+            "conteo_severidad_con_datos": conteo_con_datos,
             "riesgo_principal": {
                 "id": principal["id"],
                 "nombre": principal["nombre"],
@@ -1353,7 +1363,10 @@ def evaluar_riesgo_hibrido(
             "valor_esperado_clp": round(ve),
         })
 
-    optimo_ve = max(curva, key=lambda x: x["valor_esperado_clp"])
+    optimo_ve = dict(max(curva, key=lambda x: x["valor_esperado_clp"]))
+    # Si el máximo cae en el extremo de la grilla, la curva no tiene óptimo interior: P(ganar)
+    # baja poco con el precio (AUC 0,66) y el margen sube más rápido. No es un precio a recomendar.
+    optimo_ve["en_borde_de_grilla"] = optimo_ve["oferta_clp"] in (curva[0]["oferta_clp"], curva[-1]["oferta_clp"])
     conservadores = [c for c in curva if c["prob_perdida_si_gana_pct"] <= 15.0]
     optimo_conservador = max(conservadores, key=lambda x: x["valor_esperado_clp"]) if conservadores else max(
         curva, key=lambda x: x["margen_p10_pct"]
@@ -1395,12 +1408,27 @@ def evaluar_riesgo_hibrido(
 
     # 6. Semáforo integrado para la oferta evaluada
     p_perd = mc_objetivo["prob_perdida_pct"]
-    if ve_obj <= 0 or p_perd >= 30.0 or matriz_riesgo["resumen"]["conteo_severidad"]["critico"] > 0:
-        nivel_global = "alto_riesgo"
-    elif p_perd >= 15.0 or desierta_m7["nivel"] == "alto" or matriz_riesgo["resumen"]["conteo_severidad"]["alto"] >= 2:
-        nivel_global = "cautela"
+    sev_datos = matriz_riesgo["resumen"]["conteo_severidad_con_datos"]
+    criticos_supuesto = [r["id"] for r in matriz_riesgo["riesgos"]
+                         if r.get("base") == "supuesto_editable" and r["severidad"] in ("critico", "alto")]
+    motivos_rojo = [m for m, c in (
+        (f"valor esperado no positivo ({round(ve_obj):,} CLP)".replace(",", "."), ve_obj <= 0),
+        (f"probabilidad de pérdida si gana {p_perd}% (≥30%)", p_perd >= 30.0),
+        (f"{sev_datos['critico']} riesgo(s) crítico(s) con base en datos", sev_datos["critico"] > 0),
+    ) if c]
+    motivos_ambar = [m for m, c in (
+        (f"probabilidad de pérdida si gana {p_perd}% (≥15%)", p_perd >= 15.0),
+        ("desierta M7 en nivel alto", desierta_m7["nivel"] == "alto"),
+        (f"{sev_datos['alto']} riesgos altos con base en datos", sev_datos["alto"] >= 2),
+        (f"riesgos altos o críticos que dependen de supuestos editables: {', '.join(criticos_supuesto)}",
+         bool(criticos_supuesto)),
+    ) if c]
+    if motivos_rojo:
+        nivel_global, motivos_semaforo = "alto_riesgo", motivos_rojo
+    elif motivos_ambar:
+        nivel_global, motivos_semaforo = "cautela", motivos_ambar
     else:
-        nivel_global = "favorable"
+        nivel_global, motivos_semaforo = "favorable", ["ningún umbral de riesgo superado"]
 
     advertencias = [desierta_m7["advertencia_monto"]]
     if desierta_brecha.get("advertencia"):
@@ -1414,6 +1442,13 @@ def evaluar_riesgo_hibrido(
                 f"Competencia estimada con pocos comparables recientes (n={n_muestra}); "
                 "ajusta n_competidores si conoces mejor el mercado local."
             )
+    if optimo_ve["en_borde_de_grilla"]:
+        advertencias.append(
+            "El máximo de valor esperado cae en el borde de la grilla de precios: el modelo de "
+            "P(ganar) es poco sensible al precio y no identifica un precio óptimo. No presentes "
+            "optimo_valor_esperado como precio recomendado; usa el conservador, el margen meta o "
+            "precios de comparables."
+        )
     advertencias.append(
         "Los desvíos de ejecución/productividad y extensión de plazo son supuestos editables "
         "hasta calibrar con datos reales de ejecución (modificaciones MOP o historial propio)."
@@ -1422,6 +1457,7 @@ def evaluar_riesgo_hibrido(
     return {
         "codigo": codigo,
         "semaforo_integrado": nivel_global,
+        "motivos_semaforo": motivos_semaforo,
         "parametros_simulacion": {
             "presupuesto_oficial_clp": round(monto_oficial_ref),
             "presupuesto_actualizado_clp": round(presupuesto_actualizado_clp),
@@ -1456,7 +1492,7 @@ def evaluar_riesgo_hibrido(
         "reduccion_incertidumbre": reduccion_incertidumbre,
         "valor_esperado_oferta": {
             "valor_esperado_clp": round(ve_obj),
-            "formula": "P(ganar | oferta/oficial) * (1 - P(desierta | brecha)) * E[Margen] - Costo_ofertar",
+            "formula": "(1 - P(desierta | brecha de mercado)) * P(ganar | no desierta, oferta/oficial) * E[Margen] - Costo_ofertar",
             "conviene_ofertar_por_ve": ve_obj > 0,
         },
         "recomendaciones_precio": {
@@ -1630,7 +1666,10 @@ def puertos_hibridos_para_caso(
                 f"(puntaje matriz {mr['puntaje_riesgo_total_0_100']}/100, riesgo principal: "
                 f"{mr['riesgo_principal']['nombre']} [{mr['riesgo_principal']['severidad']}]). "
                 f"VE oferta evaluada: {ve['valor_esperado_clp']:,} CLP. "
-                f"Óptimo VE en {opt['razon_sobre_presupuesto_actualizado']}x presupuesto actualizado.{accion_txt}"
+                + (f"Sin óptimo VE interior (máximo en el borde de la grilla): no hay precio recomendado por VE."
+                   if opt.get("en_borde_de_grilla") else
+                   f"Óptimo VE en {opt['razon_sobre_presupuesto_actualizado']}x presupuesto actualizado.")
+                + accion_txt
             ),
             nota="Matriz 3x3 y contrafactuales de reducción de incertidumbre generados con Common Random Numbers.",
         )

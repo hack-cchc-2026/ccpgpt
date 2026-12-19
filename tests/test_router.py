@@ -267,3 +267,44 @@ def test_router_llm_conserva_monto_e_institucion_detectados():
     r = enrutar_pedido("Soy del SERVIU y voy a publicar una de 300 millones", cliente=cliente)
     assert r.monto_clp == 300_000_000 and r.institucion == "SERVIU"
     assert plan_ejecucion(r)["accion"] == "output_1_simulacion_mandante"
+
+
+def test_plan_ruta_rapida_trae_seccion_y_admisibilidad():
+    plan = plan_ejecucion(clasificar_rapido("¿Cuándo cierra la licitación 6-36-LP26?"))
+    ver = next(p for p in plan["pasos"] if p["herramienta"] == "licitacion_ver")
+    assert ver["argumentos"] == {"seccion": "fechas"}
+    plan = plan_ejecucion(clasificar_rapido("Mi oferta para la 3296-30-LP26, ¿queda admisible?"))
+    assert plan["ruta"]["modo"] == "ofertante" and plan["ruta"]["dato_solicitado"] == "admisibilidad"
+    assert plan["pasos"][-1]["herramienta"] == "oferta_revisar_admisibilidad"
+    abrir = next(p for p in plan["pasos"] if p["herramienta"] == "caso_abrir")
+    assert abrir["argumentos"]["modo"] == "ofertante"
+
+
+def test_plan_ofertante_incluye_admisibilidad_y_mandante_no():
+    of = plan_ejecucion(clasificar_rapido("Como constructora, ¿vale la pena ofertar en 3296-30-LP26?"))
+    assert "oferta_revisar_admisibilidad" in [p["herramienta"] for p in of["pasos"]]
+    ma = plan_ejecucion(clasificar_rapido("Soy del MOP, ¿qué riesgo tiene la 3296-30-LP26 antes de adjudicar?"))
+    if ma["ruta"]["modo"] == "mandante":
+        assert "oferta_revisar_admisibilidad" not in [p["herramienta"] for p in ma["pasos"]]
+
+
+def test_plan_busqueda_abierta_parte_por_buscar_con_filtros():
+    plan = plan_ejecucion(clasificar_rapido(
+        "Busca obras de pavimentación publicadas en Los Lagos y dime si conviene ofertar"))
+    primero = plan["pasos"][0]
+    assert primero["herramienta"] == "licitaciones_buscar"
+    assert primero["argumentos"]["region"] == "los lagos" and primero["argumentos"]["estado"] == "publicada"
+    assert primero["argumentos"]["categoria"] == "obras"
+    assert "pavimentacion" in primero["argumentos"]["palabras"]
+    hist = next(p for p in plan["pasos"] if p["herramienta"] == "proyecto_historial")
+    assert "elegida" in hist["argumentos"]["consulta"]
+    plan = plan_ejecucion(clasificar_rapido("Quiero postular a una licitación de jardín infantil de JUNJI publicada"))
+    assert plan["pasos"][0]["argumentos"]["comprador"] == "junji"
+
+
+def test_plan_mandante_sin_placeholders_en_fecha():
+    plan = plan_ejecucion(clasificar_rapido(
+        "Soy del MOP, voy a publicar una obra vial de 800 millones en Biobío, ¿qué riesgo tiene?"))
+    for p in plan["pasos"]:
+        if p["herramienta"] in ("presupuesto_actualizar", "riesgo_hibrido_evaluar"):
+            assert p["argumentos"]["fecha_base"] is None

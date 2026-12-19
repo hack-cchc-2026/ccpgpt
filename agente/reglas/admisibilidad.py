@@ -162,6 +162,9 @@ def _requisito_garantia(g: dict, presupuesto_oficial: float | None) -> dict:
         m = re.search(patron, texto, re.I)
         if m:
             puntos.append({"punto": clave, "cita_ficha": _frase(texto, m.start(), m.end())})
+    if g.get("glosa") and not any(p["punto"] == "glosa_obligatoria" for p in puntos):
+        # El campo «glosa» de la ficha es la glosa exigida, aunque el texto no diga «glosa».
+        puntos.append({"punto": "glosa_obligatoria", "cita_ficha": str(g["glosa"])[:_MAX_CITA]})
     return {"exigido": exigido, "puntos_de_falla": puntos}
 
 

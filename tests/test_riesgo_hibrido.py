@@ -445,3 +445,31 @@ def test_valor_esperado_descuenta_la_desierta_una_sola_vez():
     for c in res["curva_valor_esperado"]:
         ve = (1 - c["prob_desierta_pct"] / 100) * (c["prob_ganar_pct"] / 100) * c["margen_esperado_clp"] - costo
         assert c["valor_esperado_clp"] == pytest.approx(ve, rel=0.002, abs=2_000)
+
+
+def test_mandante_con_monto_directo_usa_el_desfase_contra_el_oficial():
+    sesion = Sesion(":memory:", ocr=(None, None))
+    r = sesion.evaluar_riesgo_hibrido({"monto_clp": 800_000_000, "fecha_base": "2022-01",
+                                       "fecha_destino": "2026-10", "institucion": "MOP",
+                                       "n_iteraciones": 500})
+    ps = r["parametros_simulacion"]
+    assert ps["presupuesto_oficial_clp"] == 800_000_000
+    assert ps["brecha_desfase_actualizado_sobre_oficial"] > 1.05
+    sin_fecha = sesion.evaluar_riesgo_hibrido({"monto_clp": 800_000_000, "n_iteraciones": 500})
+    assert sin_fecha["supuesto_fecha_base"].startswith("SUPUESTO")
+    assert sin_fecha["advertencias"][0].startswith("SUPUESTO")
+
+
+def test_semaforo_no_lo_enciende_un_supuesto_y_marca_optimo_en_borde():
+    res = evaluar_riesgo_hibrido(presupuesto_actualizado_clp=650_000_000, presupuesto_oficial_clp=500_000_000,
+                                 codigo="1369-30-O126", n_iteraciones=800)
+    mr = res["matriz_riesgo"]
+    assert all(r["base"] in ("datos", "supuesto_editable") for r in mr["riesgos"])
+    assert res["motivos_semaforo"]
+    if res["semaforo_integrado"] == "alto_riesgo":
+        assert not any("supuestos editables" in m for m in res["motivos_semaforo"])
+    opt = res["recomendaciones_precio"]["optimo_valor_esperado"]
+    bordes = (res["curva_valor_esperado"][0]["oferta_clp"], res["curva_valor_esperado"][-1]["oferta_clp"])
+    assert opt["en_borde_de_grilla"] == (opt["oferta_clp"] in bordes)
+    if opt["en_borde_de_grilla"]:
+        assert any("borde de la grilla" in a for a in res["advertencias"])

@@ -71,6 +71,11 @@ class DecisionRuta(BaseModel):
     # Mandante antes de publicar: no hay licitación, se simula con el monto que da el usuario.
     monto_clp: int | None = None
     institucion: Literal["MOP", "SERVIU", "MINVU Subsecretaría", "Otra"] | None = None
+    # Pedido de búsqueda sin código ni BIP: el plan parte por licitaciones_buscar.
+    buscar_licitacion: bool = False
+    region: str | None = None
+    comprador: str | None = None
+    terminos_busqueda: list[str] | None = None
 
 
 class ModuloDesconectado(BaseModel):

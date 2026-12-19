@@ -9,7 +9,7 @@ from conector.sesion import RAIZ
 from tests.test_conector import conversar
 
 FOTO_C01 = RAIZ / "evals" / "casos" / "C01" / "foto"
-FOTO_REAL = RAIZ / "fotos" / "3296-30-LP26"
+FOTO_REAL = RAIZ / "tests" / "datos" / "ficha_admisibilidad"   # sintética, versionada
 HOY = date(2026, 12, 19)
 
 
@@ -48,25 +48,25 @@ def test_contraste_de_oferta_con_bases_marca_fallas():
     assert res["resumen"]["lista_para_enviar"] is False
 
 
-def test_ficha_real_sin_bases_garantia_vencimiento_glosa_y_emision():
-    idx = _indice("3296-30-LP26", FOTO_REAL)
+def test_ficha_sin_bases_garantia_vencimiento_glosa_y_emision():
+    idx = _indice("9999-7-LP26", FOTO_REAL)
     lic = json.loads((FOTO_REAL / "licitacion.json").read_text(encoding="utf-8"))
     gs = next(g for g in lic["garantias"] if "Seriedad" in g["tipo"])
-    base = revisar_admisibilidad(idx, "3296-30-LP26", hoy=HOY)
+    base = revisar_admisibilidad(idx, "9999-7-LP26", hoy=HOY)
     seriedad = next(r for r in base["requisitos"] if r["id"] == "garantia_seriedad")
     assert seriedad["ficha"]["exigido"]["monto_minimo_clp"] == 2_817_000
     puntos = {p["punto"] for p in seriedad["ficha"]["puntos_de_falla"]}
     assert {"entrega_fisica_oficina_partes", "fecha_de_emision_exigida", "glosa_obligatoria"} <= puntos
     assert any("Sin bases administrativas" in a for a in base["advertencias"])
 
-    mala = revisar_admisibilidad(idx, "3296-30-LP26", {"garantia_seriedad": {
+    mala = revisar_admisibilidad(idx, "9999-7-LP26", {"garantia_seriedad": {
         "monto_clp": 2_817_000, "vencimiento": "2027-02-10", "fecha_emision": "2026-12-20",
         "glosa": "Seriedad de la oferta"}}, hoy=HOY)
     assert _chequeo(mala, "garantia_seriedad_monto")["estado"] == "ok"
     assert _chequeo(mala, "garantia_seriedad_vencimiento")["estado"] == "falla"   # vence antes de lo exigido
     assert _chequeo(mala, "garantia_seriedad_glosa")["estado"] == "falla"
 
-    buena = revisar_admisibilidad(idx, "3296-30-LP26", {"garantia_seriedad": {
+    buena = revisar_admisibilidad(idx, "9999-7-LP26", {"garantia_seriedad": {
         "monto_clp": 2_817_000, "vencimiento": gs["vencimiento"], "fecha_emision": "2026-12-20",
         "glosa": gs["glosa"]}, "garantia_fiel_disponible": True}, hoy=HOY)
     assert {c["estado"] for c in buena["chequeos_oferta"]} == {"ok"}
@@ -86,3 +86,9 @@ def test_herramienta_mcp_registra_calculo_y_pide_caso_abierto():
     assert not e2 and res["calculo_id"].startswith("adm-")
     assert any(c["chequeo"] == "garantia_seriedad_monto" and c["estado"] == "ok"
                for c in res["chequeos_oferta"])
+
+
+def test_anexos_exigidos_desde_la_ficha():
+    idx = _indice("9999-7-LP26", FOTO_REAL)
+    res = revisar_admisibilidad(idx, "9999-7-LP26", {"anexos_incluidos": ["Anexo 1"]}, hoy=HOY)
+    assert _chequeo(res, "anexos_completos")["faltantes"] == [2, 6]

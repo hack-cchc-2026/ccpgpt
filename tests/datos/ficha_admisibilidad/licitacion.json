@@ -1,0 +1,50 @@
+{
+ "codigo": "9999-7-LP26",
+ "fuente": "sintético (estructura de una ficha real de Mercado Público)",
+ "nombre": "Construcción alumbrado fotovoltaico sector sintético",
+ "mandante": "Municipalidad Sintética",
+ "tipo_mandante": "municipio",
+ "tipo_licitacion": "LP",
+ "monto_estimado_clp": 281609396,
+ "monto_publicado": true,
+ "moneda": "Peso Chileno",
+ "fechas": {
+  "publicacion": "2026-12-03T16:23",
+  "cierre_ofertas": "2026-12-21T19:55"
+ },
+ "garantias": [
+  {
+   "tipo": "Garantías de Seriedad de Ofertas",
+   "beneficiario": "Municipalidad Sintética",
+   "vencimiento": "2027-02-22",
+   "monto": "2817000",
+   "unidad": "Peso Chileno",
+   "descripcion": "La garantía original debe ser ingresada en la oficina de partes del Municipio en un sobre cerrado. La fecha de emisión del documento tiene que ser coincidente con los plazos de las bases; cualquier discordancia de la fecha quedará automáticamente rechazada su oferta.",
+   "glosa": "Deberá decir para garantizar la seriedad de la oferta del proceso de licitación pública denominado “CONSTRUCCION ALUMBRADO FOTOVOLTAICO SECTOR SINTETICO”",
+   "restitucion": null
+  },
+  {
+   "tipo": "Garantía fiel de Cumplimiento de Contrato",
+   "beneficiario": "Municipalidad Sintética",
+   "vencimiento": "2028-06-27",
+   "monto": "5",
+   "unidad": "%",
+   "descripcion": null,
+   "glosa": null,
+   "restitucion": null
+  }
+ ],
+ "requisitos_oferta": {
+  "administrativos": [
+   "ANEXO 1 IDENTIFICACION DEL OFERENTE",
+   "ANEXO Nº 2 DECLARACIÓN JURADA"
+  ],
+  "tecnicos": [
+   "BASES TECNICAS"
+  ],
+  "economicos": [
+   "ANEXO Nº 6 OFERTA ECONÓMICA"
+  ]
+ },
+ "documentos": []
+}

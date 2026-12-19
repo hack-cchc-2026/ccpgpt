@@ -49,6 +49,8 @@ _SEÑALES_VIDA_PROYECTO = (
 )
 
 _SEÑALES_DATO_ESPECIFICO: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("admisibilidad", ("admisible", "inadmisible", "antes de enviar", "revisa mi oferta",
+                       "revisar mi oferta", "mi oferta queda", "queda fuera de bases", "fuera de bases")),
     ("fechas", ("cuando cierra", "fecha de cierre", "fechas", "cronograma", "plazo de cierre", "foro")),
     ("monto", ("cual es el monto", "cuanto es el monto", "presupuesto oficial", "solo el presupuesto", "monto estimado")),
     ("estado", ("estado de la", "esta abierta", "fue adjudicada", "quien gano", "adjudicacion")),
@@ -57,6 +59,26 @@ _SEÑALES_DATO_ESPECIFICO: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("documentos", ("adjuntos", "bases tecnicas", "bases administrativas", "eett", "itemizado", "laminas")),
     ("licitacion", ("solo la licitacion", "ficha de la licitacion", "resumen de la licitacion", "dato especifico")),
 )
+
+# Sección de licitacion_ver que responde cada dato puntual.
+_SECCION_POR_DATO = {"fechas": "fechas", "monto": "montos", "estado": "resumen",
+                     "garantias": "condiciones", "evaluacion": "evaluacion",
+                     "documentos": "documentos", "licitacion": "todo", "admisibilidad": "condiciones"}
+
+# Pedido de búsqueda (sin código ni BIP): primero hay que encontrar la licitación.
+_SEÑALES_BUSQUEDA = ("busca", "buscar", "encuentra", "encontrar", "hay licitaciones",
+                     "alguna licitacion", "alguna obra", "publicada", "publicadas", "abierta",
+                     "abiertas", "vigente", "vigentes", "en cualquier region")
+_REGIONES = ("arica y parinacota", "tarapaca", "antofagasta", "atacama", "coquimbo", "valparaiso",
+             "metropolitana", "o'higgins", "ohiggins", "maule", "nuble", "biobio", "araucania",
+             "los rios", "los lagos", "aysen", "magallanes")
+_COMPRADORES = ("junji", "vialidad", "serviu", "arquitectura", "obras hidraulicas",
+                "obras portuarias", "municipalidad", "gobierno regional", "minvu", "mop")
+_NO_TERMINO = {"busca", "buscar", "encuentra", "obras", "obra", "licitaciones", "licitacion",
+               "publicada", "publicadas", "abierta", "abiertas", "vigente", "vigentes", "dime", "conviene",
+               "ofertar", "postular", "quiero", "alguna", "alguno", "riesgo", "tiene", "que", "cualquier",
+               "region", "dame", "matriz", "monte", "carlo", "constructora", "soy", "como", "vale",
+               "pena", "una", "uno", "mas", "y", "si", "hay", "cual", "cuales"}
 
 # Riesgo, presupuesto y decisión de ofertar: lo que responde el motor híbrido (Condición 1).
 _SEÑALES_RIESGO = (
@@ -190,6 +212,16 @@ def _extraer_consulta_limpia(texto: str, codigo_mp: str | None, codigo_bip: str 
     return " ".join(palabras) if palabras else None
 
 
+def _detectar_busqueda(texto_norm: str, institucion_txt: str) -> tuple[str | None, str | None, list[str]]:
+    region = next((r for r in _REGIONES if r in texto_norm), None)
+    comprador = next((c for c in _COMPRADORES if re.search(rf"\b{re.escape(c)}\b", texto_norm)), None)
+    quitar = set(_NO_TERMINO) | set((region or "").split()) | set((comprador or "").split()) \
+        | set(_PALABRAS_VACIAS_CONSULTA) | {"o1", "o2", "lp", "le", "lq", "lr", "l1"}
+    terminos = [w for w in re.findall(r"[a-zñ0-9]+", institucion_txt)
+                if w not in quitar and len(w) >= 4]
+    return region, comprador, terminos[:4]
+
+
 def clasificar_rapido(prompt: str, aclaraciones: list[str] | None = None) -> DecisionRuta:
     """Clasificador determinista sin LLM (0 ms): extrae códigos, modo, condición y fuentes."""
     partes = [prompt.strip(), *(a.strip() for a in (aclaraciones or []) if a and a.strip())]
@@ -207,6 +239,8 @@ def clasificar_rapido(prompt: str, aclaraciones: list[str] | None = None) -> Dec
 
     modo = _detectar_modo(norm)
     dato_esp = _detectar_dato_especifico(norm)
+    if dato_esp == "admisibilidad" and modo is None:
+        modo = "ofertante"                    # solo quien oferta pregunta si su oferta queda admisible
     pide_vida = any(k in norm for k in _SEÑALES_VIDA_PROYECTO)
     pide_riesgo = any(k in norm for k in _SEÑALES_RIESGO)
     consulta = _extraer_consulta_limpia(combinado, codigo_mp, codigo_bip)
@@ -283,10 +317,19 @@ def clasificar_rapido(prompt: str, aclaraciones: list[str] | None = None) -> Dec
         fuentes = ["BIP", "MP", "SEIA"]
         motivo = "Consulta abierta por nombre de obra/proyecto; se enruta a historia completa (BIP + MP)."
 
+    buscar = not codigo_mp and not codigo_bip and any(k in norm for k in _SEÑALES_BUSQUEDA)
+    region = comprador = None
+    terminos: list[str] = []
+    if buscar:
+        region, comprador, terminos = _detectar_busqueda(norm, _norm(prompt))
     return DecisionRuta(
         condicion=condicion,
         necesita_aclaracion=False,
         pregunta_usuario=None,
+        buscar_licitacion=buscar,
+        region=region,
+        comprador=comprador,
+        terminos_busqueda=terminos or None,
         modo=modo,
         codigo_mp=codigo_mp,
         codigo_bip=codigo_bip,
@@ -488,6 +531,13 @@ def _paso(herramienta: str, motivo: str, argumentos: dict | None = None, si: str
     return paso
 
 
+def _paso_admisibilidad() -> dict:
+    return _paso("oferta_revisar_admisibilidad",
+                 "Checklist de garantías, anexos y causales de rechazo; si el usuario dio datos de "
+                 "su oferta (monto y vencimiento de la garantía, anexos, total), pásalos en «oferta».",
+                 {"oferta": None})
+
+
 def _pasos_caso(ruta: DecisionRuta, codigo: str) -> list[dict]:
     """Revisión de una licitación ya identificada: F0/F2, calidad de datos, presupuesto y riesgo."""
     modo = ruta.modo or "<mandante u ofertante>"
@@ -506,13 +556,15 @@ def _pasos_caso(ruta: DecisionRuta, codigo: str) -> list[dict]:
               {"campo": "todo"}),
         _paso("proyecto_historial",
               "Reconstruir la historia del proyecto (BIP, otros llamados en MP y SEIA).",
-              {"consulta": ruta.codigo_bip or "<codigo_bip de la ficha o nombre de la licitación>"}),
+              {"consulta": ruta.codigo_bip or "<codigo_bip de la ficha o nombre de la licitación>"},
+              si="el BIP está instalado (si responde que falta, sigue sin historia y dilo)"),
         _paso("seia_expediente", "Hitos de la evaluación ambiental.",
               {"expediente": "<número del expediente>"},
               si="proyecto_historial trae un expediente SEIA guardado"),
         _paso("presupuesto_actualizar",
               "Traer el presupuesto al presente con INE IPMIC (por partida si hay itemizado).", {}),
         _paso("riesgo_hibrido_evaluar", riesgo_motivo, {}),
+        *([] if ruta.modo == "mandante" else [_paso_admisibilidad()]),
         _paso("hallazgos_ver", "Consolidar hallazgos pendientes de aprobación humana."),
     ]
 
@@ -538,10 +590,13 @@ def plan_ejecucion(ruta: DecisionRuta) -> dict:
                       {"codigo": ruta.codigo_mp}),
                 _paso("caso_abrir", "Indexar foto local y exponer secciones.",
                       {"codigo": ruta.codigo_mp, "modo": ruta.modo or "<mandante u ofertante>"}),
-                _paso("licitacion_ver", f"Leer dato puntual ({ruta.dato_solicitado or 'todo'})."),
+                _paso("licitacion_ver", f"Leer dato puntual ({ruta.dato_solicitado or 'todo'}).",
+                      {"seccion": _SECCION_POR_DATO.get(ruta.dato_solicitado or "", "todo")}),
                 _paso("dato_validar", "Verificar calidad de montos, moneda y fechas.",
                       {"campo": "todo"}),
             ]
+            if ruta.dato_solicitado in ("garantias", "admisibilidad"):
+                pasos.append(_paso_admisibilidad())
         elif ruta.codigo_bip or ruta.consulta_proyecto:
             pasos = [_paso("proyecto_historial", "Consultar dato puntual del proyecto en BIP/MP.",
                            {"consulta": ruta.codigo_bip or ruta.consulta_proyecto})]
@@ -570,12 +625,12 @@ def plan_ejecucion(ruta: DecisionRuta) -> dict:
         pasos += [
             _paso("presupuesto_actualizar",
                   "Traer el presupuesto al presente con INE IPMIC, sensibilidad por rezago y estrés.",
-                  {"monto_clp": monto, "fecha_base": "<mes de los precios del presupuesto>",
-                   "division": None},
-                  si="el usuario dio el mes de los precios (si no, pregúntalo: es obligatorio)"),
+                  {"monto_clp": monto, "fecha_base": None, "division": None},
+                  si=("pon en fecha_base el mes de los precios si el usuario lo dio (AAAA-MM); con "
+                      "null se supone un rezago de 12 meses y la respuesta lo marca como supuesto")),
             _paso("riesgo_hibrido_evaluar",
                   "Riesgo de desierta, Monte Carlo de costos y matriz de riesgo antes de publicar.",
-                  {"monto_clp": monto, "fecha_base": "<mes de los precios, o null>",
+                  {"monto_clp": monto, "fecha_base": None,
                    "institucion": ruta.institucion, "division": None}),
             _paso("mercado_consultar", "Comparar con obras parecidas adjudicadas hace poco (usa red).",
                   {"comprador": None, "region": None},
@@ -598,6 +653,20 @@ def plan_ejecucion(ruta: DecisionRuta) -> dict:
     # Condición 1 con licitación: primero la licitación, después la historia y el riesgo
     if ruta.codigo_mp:
         pasos = _pasos_caso(ruta, ruta.codigo_mp)
+    elif ruta.buscar_licitacion:
+        busqueda = {"estado": "publicada", "categoria": "obras", "region": ruta.region,
+                    "comprador": ruta.comprador,
+                    "palabras": ruta.terminos_busqueda, "max_resultados": 10}
+        pasos = [_paso("licitaciones_buscar",
+                       "Encontrar obras publicadas que calcen con el pedido. Descarta las que el aviso "
+                       "marca sin el término en el nombre si no son lo pedido; muestra la lista y "
+                       "elige con el usuario (o la primera pertinente si pidió cualquiera).",
+                       {k: v for k, v in busqueda.items() if v is not None})]
+        caso = _pasos_caso(ruta, "<código de la licitación elegida>")
+        for p in caso:
+            if p["herramienta"] == "proyecto_historial" and not ruta.codigo_bip:
+                p["argumentos"] = {"consulta": "<codigo_bip o nombre de la licitación elegida>"}
+        pasos += caso
     else:
         pasos = [
             _paso("proyecto_historial", "Reconstruir línea de tiempo BIP + licitaciones MP + SEIA.",

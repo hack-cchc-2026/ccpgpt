@@ -17,6 +17,7 @@ from agente.reglas.admisibilidad import revisar_admisibilidad
 from agente.reglas.consistencia import candidatos_itemizado_eett
 from agente.reglas.presupuesto import (
     actualizar_presupuesto_caso,
+    cargar_ipmic,
     actualizar_presupuesto_global,
     prueba_estres_costos,
     tabla_sensibilidad_rezago,
@@ -78,6 +79,19 @@ def _resumir_proyecto(r: dict) -> dict:
                                          for e in r["seia"]["expedientes"]]}
     return _sin_pii({"estado": "ok", "fuente": r["fuente"], "interpretacion": r["interpretacion"], "proyecto": p, "obra": obra,
                      "mercado_publico": r["mercado_publico"], "seia": seia, "linea_de_tiempo": r["linea_de_tiempo"]})
+
+
+def _fecha_base_supuesta(fecha_destino: str | None, rezago_meses: int) -> str:
+    """Mes de precios supuesto cuando el usuario no lo da: rezago meses antes del destino."""
+    destino = fecha_destino or cargar_ipmic()["metadata"]["ultimo_mes"]
+    anio, mes = int(str(destino)[:4]), int(str(destino)[5:7])
+    total = anio * 12 + (mes - 1) - int(rezago_meses)
+    return f"{total // 12:04d}-{total % 12 + 1:02d}"
+
+
+def _aviso_rezago(fecha_base: str, rezago_meses: int) -> str:
+    return (f"SUPUESTO: no se indicó el mes de los precios; se asumió {fecha_base} (rezago de "
+            f"{rezago_meses} meses). Pregunta al usuario el mes real y muestra la sensibilidad por rezago.")
 
 
 class Sesion:
@@ -271,11 +285,10 @@ class Sesion:
         division = args.get("division") or "42"
 
         if monto_clp is not None:
-            if not fecha_base:
-                raise ErrorConector(
-                    "Cuando indicas monto_clp directo debes entregar también fecha_base "
-                    "(ej. '2024-03' o 'marzo 2024')."
-                )
+            supuesto = None
+            if not fecha_base or str(fecha_base).startswith("<"):
+                fecha_base = _fecha_base_supuesta(fecha_destino, rezago_meses)
+                supuesto = _aviso_rezago(fecha_base, rezago_meses)
             try:
                 act = actualizar_presupuesto_global(
                     monto_clp, fecha_base, fecha_destino=fecha_destino, division=division
@@ -290,6 +303,7 @@ class Sesion:
                 raise ErrorConector(str(e)) from e
             return {
                 "modo_consulta": "monto_directo",
+                "supuesto_fecha_base": supuesto,
                 "resumen": act,
                 "sensibilidad_rezago": sens,
                 "prueba_estres": estres,
@@ -363,16 +377,18 @@ class Sesion:
                     obtener=self._get,
                     obtener_post=self._post,
                 )
+            supuesto = None
+            if not fecha_base or str(fecha_base).startswith("<"):
+                fecha_base = _fecha_base_supuesta(fecha_destino, rezago_meses)
+                supuesto = _aviso_rezago(fecha_base, rezago_meses)
             try:
-                pres_act = float(monto_clp)
-                act = None
-                if fecha_base:
-                    act = actualizar_presupuesto_global(
-                        monto_clp, fecha_base, fecha_destino=fecha_destino, division=division
-                    )
-                    pres_act = act["monto_actualizado_clp"]
+                act = actualizar_presupuesto_global(
+                    monto_clp, fecha_base, fecha_destino=fecha_destino, division=division
+                )
+                pres_act = act["monto_actualizado_clp"]
                 res = evaluar_riesgo_hibrido(
                     presupuesto_actualizado_clp=pres_act,
+                    presupuesto_oficial_clp=float(monto_clp),
                     codigo=args.get("codigo") or "SIMULACION",
                     division=division,
                     oferta_clp=oferta_clp,
@@ -389,7 +405,10 @@ class Sesion:
                 )
             except ValueError as e:
                 raise ErrorConector(str(e)) from e
-            return {"modo_consulta": "monto_directo", "presupuesto_al_presente": act, **res}
+            if supuesto:
+                res.setdefault("advertencias", []).insert(0, supuesto)
+            return {"modo_consulta": "monto_directo", "supuesto_fecha_base": supuesto,
+                    "presupuesto_al_presente": act, **res}
 
         codigo, _ = self.caso()
         datos_mercado = None

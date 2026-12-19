@@ -1000,7 +1000,10 @@ def actualizar_presupuesto_caso(
     if principal is None:
         raise ValueError(
             f"El caso {caso_id} no tiene monto_estimado_clp publicado ni itemizado valorizado; "
-            "no se puede actualizar el presupuesto."
+            "no se puede actualizar el presupuesto. Pasa en cerca de 2/3 de las LP y 1/3 de las "
+            "O1 (el presupuesto se conoce en la apertura). Pide al usuario el presupuesto oficial "
+            "si lo sabe y vuelve a llamar con monto_clp (y fecha_base si conoce el mes de los "
+            "precios), o adjunta el itemizado valorizado. No lo estimes por tu cuenta."
         )
 
     pesos_canasta = (

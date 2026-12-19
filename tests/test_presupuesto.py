@@ -241,7 +241,12 @@ def test_mcp_presupuesto_actualizar_abierto_y_directo():
             assert d2["resumen"]["metodo_principal"] == "por_partida"
             assert d2["calculo_id"] in sesion.registro.calculos("C01", [d2["calculo_id"]])
 
-            r3 = await c.call_tool("presupuesto_actualizar", {"monto_clp": 100_000_000})
-            assert r3.is_error and "fecha_base" in r3.content[0].text
+            # Sin mes de precios: se supone un rezago de 12 meses y la respuesta lo marca
+            r3 = await c.call_tool("presupuesto_actualizar", {"monto_clp": 100_000_000,
+                                                              "fecha_destino": "2026-10"})
+            assert not r3.is_error
+            d3 = json.loads(r3.content[0].text)
+            assert d3["supuesto_fecha_base"].startswith("SUPUESTO") and "2025-10" in d3["supuesto_fecha_base"]
+            assert d3["resumen"]["monto_actualizado_clp"] > 100_000_000
 
     asyncio.run(correr())
