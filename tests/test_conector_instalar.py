@@ -42,7 +42,11 @@ def test_ciclo_completo_todos_los_clientes_y_plataformas(tmp_path, monkeypatch, 
         srv = parsed[POR_ID[cid].clave_raiz]["ccpgpt"]
     assert srv["command"] == str(py_con_espacios)
     assert srv["args"] == ["-m", "conector"]
-    assert srv["env"]["PYTHONPATH"] == str(raiz_con_acentos)
+    if cid == "gemini_cli":
+        # Gemini CLI bloquea PYTHONPATH: el servidor corre desde la raíz del proyecto
+        assert srv["cwd"] == str(raiz_con_acentos) and "env" not in srv
+    else:
+        assert srv["env"]["PYTHONPATH"] == str(raiz_con_acentos)
     if cid == "vscode":
         assert srv["type"] == "stdio"
 

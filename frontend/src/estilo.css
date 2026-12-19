@@ -2650,3 +2650,24 @@ button.ranking__fila:hover, button.ranking__fila.activo { background: color-mix(
   .tabla-caja:has(.panel-cartera__t) td:first-child { width: auto; min-width: 180px; }
   .tabla-caja { overflow-x: auto; }
 }
+
+/* Conecta tu IA: pasos en vivo al conectar (cuenta → servidor MCP → la app lo carga) */
+.ia-flujo { display: grid; gap: 10px; margin: 12px 0; padding: 14px 16px; border-radius: 14px; border: 1px solid rgba(255,255,255,.08); background: rgba(255,255,255,.03); }
+.ia-flujo__cab { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.ia-flujo__acciones { display: flex; gap: 8px; }
+.ia-flujo__pasos { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.ia-flujo__paso { display: grid; grid-template-columns: 20px 1fr; gap: 10px; align-items: baseline; font-size: 14px; }
+.ia-flujo__paso--esperando { opacity: .45; }
+.ia-flujo__marca { width: 18px; height: 18px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 11px; border: 1px solid rgba(255,255,255,.18); transform: translateY(3px); }
+.ia-flujo__paso--ok .ia-flujo__marca { background: rgba(110,200,140,.18); border-color: rgba(110,200,140,.55); color: #9be0b0; }
+.ia-flujo__paso--error .ia-flujo__marca { background: rgba(230,110,100,.16); border-color: rgba(230,110,100,.55); color: #f0a49b; }
+.ia-flujo__paso--aviso .ia-flujo__marca { background: rgba(230,190,110,.16); border-color: rgba(230,190,110,.55); color: #ecc98a; }
+.ia-flujo__paso--corriendo .ia-flujo__marca { border-color: rgba(255,255,255,.5); border-top-color: transparent; animation: ia-gira .8s linear infinite; }
+@keyframes ia-gira { to { transform: translateY(3px) rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ia-flujo__paso--corriendo .ia-flujo__marca { animation: none; } }
+.ia-flujo__paso--decidir .ia-flujo__marca { background: rgba(230,190,110,.16); border-color: rgba(230,190,110,.55); color: #ecc98a; }
+.ia-cuenta { display: grid; gap: 10px; padding: 12px 14px; border-radius: 12px; background: rgba(255,255,255,.035); border: 1px solid rgba(255,255,255,.07); }
+.ia-cuenta__t { margin: 0; }
+.ia-cuenta__fila { display: flex; align-items: center; gap: 10px; }
+.ia-cuenta__avatar { width: 30px; height: 30px; border-radius: 50%; display: inline-grid; place-items: center; background: rgba(255,255,255,.1); font-weight: 600; flex: none; }
+.ia-cuenta__acciones { display: flex; flex-wrap: wrap; gap: 8px; }

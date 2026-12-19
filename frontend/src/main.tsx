@@ -1,7 +1,7 @@
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { HashRouter, Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
-import { api, usePeticion } from './api.ts'
+import { api, EVENTO_IA, usePeticion } from './api.ts'
 import './estilo.css'
 import type { Ctx } from './ui/contexto.ts'
 import { useEmpresaMOP } from './ui/empresa.ts'
@@ -124,8 +124,8 @@ function useAngosta(): boolean {
 function Shell() {
   const perfil = 'ofertante' as const
   const { error: sinAgente } = usePeticion(api.config)
-  const { datos: ias } = usePeticion(api.clisIA)
-  const iaConectada = (ias ?? []).filter((c) => c.sesion)
+  const { datos: ias } = usePeticion(api.clisIA, EVENTO_IA)
+  const iaConectada = (ias ?? []).filter((c) => c.sesion && c.conectada)
   const proyectos = useProyectosSeguidos()
   const activosCount = proyectos.filter((p) => p.etapa !== 'cerrada').length
   const { perfil: perfilMOP } = useEmpresaMOP()
@@ -226,10 +226,10 @@ function Shell() {
                 <span className="punto punto--error" />Agente desconectado
               </span>
             ) : (
-              <Link to="/consulta" className="agente-estado" data-tour="agente"
-                title={iaConectada.length ? `Con sesión: ${iaConectada.map((c) => `${c.nombre} (${c.cuenta})`).join(', ')}` : 'Inicia sesión con la cuenta de tu empresa en Codex o Claude Code'}>
+              <Link to={ias != null && !iaConectada.length ? '/conectar' : '/consulta'} className="agente-estado" data-tour="agente"
+                title={iaConectada.length ? `Conectada: ${iaConectada.map((c) => `${c.nombre} (${c.cuenta})`).join(', ')}` : 'Conecta Claude Code o Codex en «Conecta tu IA», con la cuenta de tu empresa'}>
                 <span className={iaConectada.length ? 'punto' : 'punto punto--apagado'} />
-                {ias == null ? 'Revisando tu IA…' : iaConectada.length ? `Proveedor de IA conectado · ${iaConectada[0].nombre}` : 'Proveedor de IA sin sesión'}
+                {ias == null ? 'Revisando tu IA…' : iaConectada.length ? `Proveedor de IA conectado · ${iaConectada[0].nombre}` : 'Proveedor de IA desconectado'}
               </Link>
             )}
           </header>

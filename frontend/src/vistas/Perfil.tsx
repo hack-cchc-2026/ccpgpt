@@ -207,7 +207,7 @@ export function PerfilVista() {
           <p className="texto">
             {conectados.length > 0
               ? `Conectada en ${conectados.map((c) => c.nombre).join(', ')}. El agente usa la cuenta de tu empresa bajo su propio contrato, sin claves de API externas.`
-              : 'Conecta Claude, ChatGPT, Codex o Cursor en un clic para analizar bases y cruzar herramientas desde tu propia IA.'}
+              : 'Conecta Claude Code, Codex (ChatGPT) o Gemini CLI con tu cuenta para analizar bases y cruzar herramientas desde tu propia IA.'}
           </p>
           <div className="post-lic__acciones">
             <Link to="/conectar" className="btn btn--secondary btn--sm">

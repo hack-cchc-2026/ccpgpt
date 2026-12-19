@@ -102,6 +102,10 @@ export interface ClienteIA {
 export interface RespuestaConector {
   resultados: { id: string; nombre: string; accion: string; ruta_config: string; respaldo: string | null; requiere_reinicio: boolean }[]
   clientes: ClienteIA[]
+  /** Al conectar: el servidor MCP se lanzó y respondió con estas herramientas. */
+  prueba?: { ok: boolean; herramientas: number; error: string | null }
+  /** Al desconectar: respuestas y revisiones de esa IA que se cortaron. */
+  agentes_detenidos?: number
 }
 
 // --- Chat agéntico multi-turno (SSE sobre Claude Code + MCP ccpgpt) ---
@@ -336,6 +340,8 @@ export interface TrabajoRevision {
 export type EstadoLogin = { estado: 'sin_iniciar' | 'esperando' | 'listo' | 'error'; url: string | null; mensaje?: string }
 
 /** App de IA con línea de comandos: trabaja con la cuenta del usuario, sin clave de API. */
+export type CuentaIA = { sesion: boolean; email: string | null; nombre: string | null; plan: string | null; organizacion: string | null }
+
 export type CliIA = {
   id: string
   nombre: string
@@ -343,6 +349,8 @@ export type CliIA = {
   instalado: boolean
   sesion: boolean
   iniciar: string
+  /** Conectada en «Conecta tu IA»: si la desconectan ahí, Blueprint tampoco la usa. */
+  conectada?: boolean
 }
 
 
@@ -458,8 +466,15 @@ export const api = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ cliente }),
-    }),
+    }).finally(avisarCambioIA),
   clisIA: () => pedir<CliIA[]>('/api/ia/clis'),
+  cuentaIA: (cliente: string) => pedir<CuentaIA>(`/api/ia/cuenta?cliente=${encodeURIComponent(cliente)}`),
+  cerrarSesionIA: (cliente: string) =>
+    pedir<{ ok: boolean }>('/api/ia/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cliente }) }),
+  verificarIA: (cliente: string) =>
+    pedir<{ ok: boolean | null; detalle: string }>('/api/conector/verificar', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cliente }),
+    }),
   prepararRevision: (codigo: string) => pedir<PreparacionRevision>('/api/revision/preparar', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ codigo }),
   }),
@@ -521,7 +536,7 @@ export const api = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ cliente }),
-    }),
+    }).finally(avisarCambioIA),
   crearSesionChat: (cliente = 'claude-code') =>
     pedir<SesionChatAPI>('/api/chat/sesiones', {
       method: 'POST',
@@ -634,13 +649,24 @@ export const api = {
   },
 }
 
-export function usePeticion<T>(f: () => Promise<T>) {
+/** Se emite al conectar o desconectar una IA en «Conecta tu IA»: quien muestre su estado lo vuelve a pedir. */
+export const EVENTO_IA = 'ccpgpt:ia-cambio'
+function avisarCambioIA() {
+  window.dispatchEvent(new Event(EVENTO_IA))
+}
+
+/** Pide una vez al montar; con `recargarCon`, vuelve a pedir cada vez que ocurre ese evento de window. */
+export function usePeticion<T>(f: () => Promise<T>, recargarCon?: string) {
   const [datos, setDatos] = useState<T | null>(null)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
-    f().then(setDatos).catch((e) => setError(String(e.message ?? e)))
+    const pedirYa = () => f().then((d) => { setDatos(d); setError(null) }).catch((e) => setError(String(e.message ?? e)))
+    pedirYa()
+    if (!recargarCon) return
+    window.addEventListener(recargarCon, pedirYa)
+    return () => window.removeEventListener(recargarCon, pedirYa)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [recargarCon])
   return { datos, error }
 }
 

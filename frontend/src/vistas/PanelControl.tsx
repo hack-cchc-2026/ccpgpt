@@ -4,7 +4,7 @@ import {
   completarDesdeCasos, dejarDeSeguir, moverEtapa, OPCIONES_ETAPA, recargarSeguimiento, useProyectosSeguidos, valorEtapa,
   type EtapaProyecto, type ProyectoSeguido,
 } from '../ui/seguimiento.ts'
-import { api, usePeticion, type AccionPanel, type DecisionSeguimiento, type EtapaCartera, type FilaCartera, type PanelControl as Panel } from '../api.ts'
+import { api, EVENTO_IA, usePeticion, type AccionPanel, type DecisionSeguimiento, type EtapaCartera, type FilaCartera, type PanelControl as Panel } from '../api.ts'
 import { capitalizar, cierreRelativo, fechaCorta, montoCorto, nombrePropio } from '../formato.ts'
 import { abrirChat } from '../ui/chats.ts'
 
@@ -144,8 +144,8 @@ function Actividad({ panel }: { panel: Panel }) {
 }
 
 function Sistema({ panel }: { panel: Panel }) {
-  const { datos: ias } = usePeticion(api.clisIA)
-  const ia = (ias ?? []).find((c) => c.sesion)
+  const { datos: ias } = usePeticion(api.clisIA, EVENTO_IA)
+  const ia = (ias ?? []).find((c) => c.sesion && c.conectada)
   const { carpeta, mop } = panel.sistema
   return (
     <section className="tarjeta vidrio">
@@ -153,7 +153,7 @@ function Sistema({ panel }: { panel: Panel }) {
       <dl className="panel-sistema">
         <div>
           <dt><span className={ia ? 'punto' : 'punto punto--apagado'} />IA de la empresa</dt>
-          <dd>{ias == null ? 'Revisando…' : ia ? `${ia.nombre} con sesión` : <Link to="/conectar">Sin sesión: conéctala</Link>}</dd>
+          <dd>{ias == null ? 'Revisando…' : ia ? `${ia.nombre} conectada` : <Link to="/conectar">Desconectada: conéctala</Link>}</dd>
         </div>
         <div>
           <dt><span className={carpeta.elegida ? 'punto' : 'punto punto--apagado'} />Carpeta de licitaciones</dt>
