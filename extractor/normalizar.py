@@ -58,8 +58,9 @@ def numero_decimal(valor: str | None) -> float | None:
         limpio = limpio.replace(".", "")
     elif "." in limpio:
         izq, der = limpio.split(".", 1)
-        # Un solo punto con 3 dígitos a la derecha y >=1 a la izquierda suele ser miles (ej. 90.000)
-        if len(der) == 3 and len(izq) >= 1:
+        # Un solo punto con 3 dígitos a la derecha y 1..3 a la izquierda con parte entera != 0
+        # suele ser separador de miles (ej. 90.000), pero '0.500' es decimal 0.5.
+        if len(der) == 3 and 1 <= len(izq) <= 3 and izq.lstrip("0") != "":
             limpio = izq + der
     try:
         return float(limpio)
@@ -72,16 +73,19 @@ def codigo_moneda(valor: str | None) -> str | None:
     valor = texto(valor)
     if not valor:
         return None
+    if "€" in valor:
+        return "EUR"
     p = _plano(valor)
-    if p in ("CLP", "PESO", "PESOS", "PESO CHILENO", "PESOS CHILENOS", "$"):
+    sigla = p.replace(".", "").replace(" ", "")
+    if p in ("CLP", "PESO", "PESOS", "PESO CHILENO", "PESOS CHILENOS", "$") or sigla == "CLP":
         return "CLP"
-    if p in ("CLF", "UF", "UNIDAD DE FOMENTO", "UNIDADES DE FOMENTO") or "FOMENTO" in p:
+    if sigla in ("CLF", "UF") or p in ("UNIDAD DE FOMENTO", "UNIDADES DE FOMENTO") or "FOMENTO" in p:
         return "CLF"
-    if p in ("UTM", "UNIDAD TRIBUTARIA MENSUAL") or "TRIBUTARIA" in p:
+    if sigla == "UTM" or p == "UNIDAD TRIBUTARIA MENSUAL" or "TRIBUTARIA" in p:
         return "UTM"
-    if p in ("USD", "US$", "DOLAR", "DOLARES", "DOLAR ESTADOUNIDENSE") or "DOLAR" in p:
+    if sigla in ("USD", "US$") or p in ("DOLAR", "DOLARES", "DOLAR ESTADOUNIDENSE") or "DOLAR" in p:
         return "USD"
-    if p in ("EUR", "EURO", "EUROS"):
+    if sigla == "EUR" or p in ("EURO", "EUROS") or "EURO" in p:
         return "EUR"
     return p
 

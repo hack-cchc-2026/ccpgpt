@@ -118,12 +118,22 @@ export interface DecisionRuta {
   dato_solicitado: string | null
   fuentes: ('MP' | 'BIP' | 'SEIA')[]
   motivo: string
+  /** Simulación directa sin licitación: monto en pesos y mes de los precios (AAAA-MM). */
+  monto_clp?: number | null
+  fecha_base?: string | null
+  institucion?: string | null
+  /** Búsqueda en Mercado Público antes de elegir la licitación. */
+  buscar_licitacion?: boolean
+  region?: string | null
+  comprador?: string | null
+  terminos_busqueda?: string[] | null
+  intenciones?: ('vida' | 'revision' | 'riesgo' | 'presupuesto' | 'busqueda' | 'dato')[]
 }
 export interface PlanConsulta {
   plan: {
     ruta: DecisionRuta
-    accion: 'preguntar_usuario' | 'output_2_fast_path' | 'output_1_vida_proyecto' | 'sin_entender'
-    pasos: { herramienta: string; motivo: string }[]
+    accion: 'preguntar_usuario' | 'output_2_fast_path' | 'output_1_vida_proyecto' | 'output_1_simulacion_ofertante' | 'sin_entender'
+    pasos: { herramienta: string; motivo: string; argumentos?: Record<string, unknown>; si?: string }[]
     nota?: string
   }
   max_aclaraciones: number

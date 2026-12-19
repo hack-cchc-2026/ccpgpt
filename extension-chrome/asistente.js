@@ -19,6 +19,13 @@
     p.innerHTML = "";
     const h = document.createElement("header");
     h.innerHTML = '<span class="ccpgpt-logo">ccpgpt</span>';
+    const cerrar = document.createElement("button");
+    cerrar.type = "button";
+    cerrar.className = "ccpgpt-cerrar";
+    cerrar.setAttribute("aria-label", "Cerrar el asistente");
+    cerrar.textContent = "×";
+    cerrar.addEventListener("click", () => p.remove());
+    h.appendChild(cerrar);
     const t = document.createElement("h2");
     t.textContent = titulo;
     const ol = document.createElement("ol");
@@ -38,12 +45,21 @@
   }
 
   // --- Ficha de la licitación: señalar dónde están los documentos -----------------------
-  const iconoAnexos = $("#imgAdjuntos");
-  if (iconoAnexos && !location.pathname.includes("/Attachment/")) {
-    iconoAnexos.classList.add("ccpgpt-destacado");
-    panel("Documentos de la licitación", [
-      { texto: "Haz clic en el ícono destacado para ver los documentos.", estado: "actual" },
-    ]);
+  // Las ramas se separan por la ruta: una ficha sin ícono de anexos no es la página de anexos.
+  if (!location.pathname.includes("/Attachment/")) {
+    const iconoAnexos = $("#imgAdjuntos");
+    const activo = iconoAnexos && !iconoAnexos.disabled && iconoAnexos.getAttribute("disabled") === null;
+    if (activo) {
+      iconoAnexos.classList.add("ccpgpt-destacado");
+      panel("Documentos de la licitación", [
+        { texto: "Haz clic en el ícono destacado para ver los documentos.", estado: "actual" },
+      ]);
+    } else if (/DetailsAcquisition/i.test(location.pathname)) {
+      panel("Esta licitación no tiene documentos adjuntos", [
+        { texto: "Mercado Público no publica anexos para esta licitación (el ícono está desactivado).",
+          estado: "actual" },
+      ]);
+    }
     return;
   }
 
@@ -91,6 +107,12 @@
   campo.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
       e.preventDefault();
+      // Con el campo vacío, enviar haría que el sitio cambie la imagen: no se envía (A10-20).
+      if (!campo.value.trim()) {
+        campo.focus();
+        refrescar();
+        return;
+      }
       boton.click();
     }
   });

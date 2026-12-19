@@ -3,17 +3,24 @@ export const ICONO_SEV = { alta: '▲', media: '■', baja: '●' } as const
 const clp = new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', maximumFractionDigits: 0 })
 const entero = new Intl.NumberFormat('es-CL')
 
-export const formatoCLP = (n: number | null | undefined) => (n == null ? '—' : clp.format(n))
-export const formatoEntero = (n: number | null | undefined) => (n == null ? '—' : entero.format(n))
-export const formatoUSD = (n: number | null | undefined) => (n == null ? '—' : `US$ ${n.toFixed(n < 1 ? 3 : 2)}`)
-export const formatoPct = (n: number, decimales = 0) => `${(n * 100).toFixed(decimales).replace('.', ',')} %`
+/** null, undefined, NaN e ±Infinity se muestran como «—», nunca como «$NaN» (A10-15). */
+const sinValor = (n: number | null | undefined): n is null | undefined => n == null || !Number.isFinite(n)
 
-/** '2027-01-05' → '05/01/2027' */
-export const formatoFecha = (iso?: string) => {
+export const formatoCLP = (n: number | null | undefined) => (sinValor(n) ? '—' : clp.format(n))
+export const formatoEntero = (n: number | null | undefined) => (sinValor(n) ? '—' : entero.format(n))
+export const formatoUSD = (n: number | null | undefined) => (sinValor(n) ? '—' : `US$ ${n.toFixed(n < 1 ? 3 : 2)}`)
+export const formatoPct = (n: number | null | undefined, decimales = 0) =>
+  sinValor(n) ? '—' : `${(n * 100).toFixed(decimales).replace('.', ',')} %`
+
+/** '2027-01-05' (o '2027-01-05T15:00:00') → '05/01/2027' */
+export const formatoFecha = (iso?: string | null) => {
   if (!iso) return '—'
-  const [a, m, d] = iso.split('-')
-  return `${d}/${m}/${a}`
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso.slice(0, 10))
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : '—'
 }
+
+/** Una fecha sola ('2026-12-21') se lee en hora local, no UTC: si no, en Chile cae el día anterior. */
+const aFecha = (iso: string) => new Date(iso.length === 10 ? `${iso}T12:00` : iso)
 
 export const ETIQUETA_TIPO: Record<string, string> = {
   requisito_excesivo: 'Requisito excesivo',
@@ -55,7 +62,7 @@ const millones = new Intl.NumberFormat('es-CL', { maximumFractionDigits: 0 })
 const millonesDec = new Intl.NumberFormat('es-CL', { maximumFractionDigits: 1 })
 /** 450000000 → '$450 M'; 1250000 → '$1,3 M' */
 export const montoCorto = (n: number | null | undefined) => {
-  if (n == null) return '—'
+  if (sinValor(n)) return '—'
   const m = n / 1_000_000
   return `$${(m < 10 ? millonesDec : millones).format(m)} M`
 }
@@ -70,6 +77,7 @@ export const diasHasta = (iso: string) => {
 export function cierreRelativo(iso?: string | null) {
   if (!iso) return { texto: '—', urgente: false, pasado: false }
   const dias = diasHasta(iso)
+  if (!Number.isFinite(dias)) return { texto: '—', urgente: false, pasado: false }
   if (dias < 0) return { texto: 'Cerró', urgente: false, pasado: true }
   if (dias === 0) return { texto: 'Cierra hoy', urgente: true, pasado: false }
   return { texto: `en ${dias} ${dias === 1 ? 'día' : 'días'}`, urgente: dias <= 7, pasado: false }
@@ -78,12 +86,13 @@ export function cierreRelativo(iso?: string | null) {
 /** '2026-12-21T15:00' → '21 dic' (con hora si se pide) */
 export const fechaCorta = (iso?: string | null, conHora = false) => {
   if (!iso) return '—'
-  const d = new Date(iso)
+  const d = aFecha(iso)
+  if (Number.isNaN(d.getTime())) return '—'
   const texto = d.toLocaleDateString('es-CL', { day: 'numeric', month: 'short' }).replace('.', '')
   return conHora && iso.length > 10 ? `${texto}, ${d.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' })}` : texto
 }
 
-export const signoPct = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(Math.round(n))} %`
+export const signoPct = (n: number) => !Number.isFinite(n) ? '—' : `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(Math.round(n))} %`
 
 /** Mercado Público publica muchos nombres en mayúsculas: se pasan a tipo oración para leerlos. */
 export function capitalizar(s: string) {
@@ -116,3 +125,13 @@ const REGION_CORTA: Record<string, string> = {
   'Magallanes y de la Antártica Chilena': 'Magallanes',
 }
 export const regionCorta = (r: string) => REGION_CORTA[r] ?? r.charAt(0).toUpperCase() + r.slice(1)
+
+/** Solo un error de hallazgo_registrar es un rechazo del verificador F4; el resto son errores
+ *  de la herramienta (parámetros, página inexistente, fallo interno) (A10-19). */
+export const esRechazoF4 = (p: { is_error?: number | boolean | null; herramienta?: string | null }) =>
+  Boolean(p.is_error) && p.herramienta === 'hallazgo_registrar'
+
+export const textoErrorPaso = (p: { herramienta?: string | null }) =>
+  p.herramienta === 'hallazgo_registrar'
+    ? 'El verificador rechazó una cita'
+    : `Error en «${ETIQUETA_HERRAMIENTA[p.herramienta ?? ''] ?? p.herramienta ?? 'herramienta'}»`

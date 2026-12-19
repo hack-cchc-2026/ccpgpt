@@ -16,6 +16,7 @@ import os
 import re
 import shutil
 import sys
+import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -23,7 +24,9 @@ NOMBRE_SERVIDOR = "ccpgpt"
 RAIZ_POR_DEFECTO = Path(__file__).resolve().parent.parent
 
 _BLOQUE_TOML = re.compile(
-    rf"(?m)^\[mcp_servers\.{NOMBRE_SERVIDOR}(?:\.[^\]]+)?\]\n(?:(?!^\[)[^\n]*\n?)*"
+    rf"(?m)^[ \t]*\[[ \t]*mcp_servers[ \t]*\.[ \t]*[\"']?{NOMBRE_SERVIDOR}[\"']?"
+    rf"(?:[ \t]*\.[^\]]+)?[ \t]*\][ \t]*(?:#[^\n]*)?(?:\r?\n|$)"
+    rf"(?:(?![ \t]*\[)[^\n]*(?:\r?\n|$))*"
 )
 
 
@@ -133,13 +136,20 @@ def _esta_conectado(spec: EspecificacionCliente, ruta: Path) -> bool:
         return False
     try:
         contenido = ruta.read_text(encoding="utf-8-sig")
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return False
     if spec.formato == "toml":
-        return bool(_BLOQUE_TOML.search(contenido))
+        try:
+            datos_toml = tomllib.loads(contenido) if contenido.strip() else {}
+        except tomllib.TOMLDecodeError:
+            return False
+        seccion = datos_toml.get(spec.clave_raiz)
+        return isinstance(seccion, dict) and NOMBRE_SERVIDOR in seccion
     try:
         datos = json.loads(contenido) if contenido.strip() else {}
     except json.JSONDecodeError:
+        return False
+    if not isinstance(datos, dict):
         return False
     seccion = datos.get(spec.clave_raiz)
     return isinstance(seccion, dict) and NOMBRE_SERVIDOR in seccion
@@ -191,11 +201,16 @@ def instalar(cliente_id: str, *, home: Path | None = None, plataforma: str | Non
     py = Path(python_bin) if python_bin is not None else Path(sys.executable)
 
     ruta, _ = _ruta_config(spec.id, home_dir, plat)
-    ruta.parent.mkdir(parents=True, exist_ok=True)
-    respaldo = _respaldar(ruta)
+
+    if ruta.is_file():
+        try:
+            texto = ruta.read_text(encoding="utf-8-sig")
+        except UnicodeDecodeError as e:
+            raise ValueError(f"{ruta} no tiene codificación UTF-8 válida ({e}); corrígelo antes de conectar.") from e
+    else:
+        texto = ""
 
     if spec.formato == "json":
-        texto = ruta.read_text(encoding="utf-8-sig") if ruta.is_file() else ""
         try:
             datos = json.loads(texto) if texto.strip() else {}
         except json.JSONDecodeError as e:
@@ -209,13 +224,26 @@ def instalar(cliente_id: str, *, home: Path | None = None, plataforma: str | Non
         if not isinstance(seccion, dict):
             raise ValueError(f"La clave {spec.clave_raiz} en {ruta} no es un objeto.")
         seccion[NOMBRE_SERVIDOR] = _entrada_json(spec, py, raiz_dir)
-        ruta.write_text(json.dumps(datos, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        nuevo = json.dumps(datos, ensure_ascii=False, indent=2) + "\n"
     else:
-        texto = ruta.read_text(encoding="utf-8-sig") if ruta.is_file() else ""
+        if texto.strip():
+            try:
+                datos_toml = tomllib.loads(texto)
+            except tomllib.TOMLDecodeError as e:
+                raise ValueError(f"{ruta} tiene TOML inválido ({e}); corrígelo antes de conectar.") from e
+            if spec.clave_raiz in datos_toml and not isinstance(datos_toml[spec.clave_raiz], dict):
+                raise ValueError(f"La clave {spec.clave_raiz} en {ruta} no es una tabla.")
         limpio = _BLOQUE_TOML.sub("", texto).rstrip()
         bloque = _bloque_toml(py, raiz_dir)
         nuevo = f"{limpio}\n\n{bloque}" if limpio else bloque
-        ruta.write_text(nuevo, encoding="utf-8")
+        try:
+            tomllib.loads(nuevo)
+        except tomllib.TOMLDecodeError as e:
+            raise ValueError(f"No se pudo actualizar {ruta} con TOML válido ({e}).") from e
+
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    respaldo = _respaldar(ruta)
+    ruta.write_text(nuevo, encoding="utf-8")
 
     return {
         "id": spec.id,
@@ -241,15 +269,22 @@ def desinstalar(cliente_id: str, *, home: Path | None = None,
         return {"id": spec.id, "nombre": spec.nombre, "accion": "no_estaba",
                 "ruta_config": str(ruta), "respaldo": None, "requiere_reinicio": False}
 
-    respaldo = _respaldar(ruta)
     if spec.formato == "json":
         datos = json.loads(ruta.read_text(encoding="utf-8-sig"))
         datos.get(spec.clave_raiz, {}).pop(NOMBRE_SERVIDOR, None)
-        ruta.write_text(json.dumps(datos, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        nuevo = json.dumps(datos, ensure_ascii=False, indent=2) + "\n"
     else:
         texto = ruta.read_text(encoding="utf-8-sig")
         limpio = _BLOQUE_TOML.sub("", texto).strip()
-        ruta.write_text((limpio + "\n") if limpio else "", encoding="utf-8")
+        nuevo = (limpio + "\n") if limpio else ""
+        if nuevo:
+            try:
+                tomllib.loads(nuevo)
+            except tomllib.TOMLDecodeError as e:
+                raise ValueError(f"No se pudo limpiar {ruta} manteniendo TOML válido ({e}).") from e
+
+    respaldo = _respaldar(ruta)
+    ruta.write_text(nuevo, encoding="utf-8")
 
     return {
         "id": spec.id,

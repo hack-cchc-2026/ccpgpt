@@ -6,6 +6,7 @@
   python -m bip 20064586 --salida resultados/       # además guarda .json y .md
   python -m bip "ruta 148" --listar                 # solo candidatos
   python -m bip --actualizar                        # baja el último corte mensual del BIP
+  python -m bip --revisar                           # solo revisa si el portal publicó un corte nuevo
 
 Desde Python:
   from bip import rastrear
@@ -17,11 +18,16 @@ r["estado"] (y código de salida del CLI):
   "no_encontrado" (3)  nada se parece lo suficiente
   "error" (1)          falla técnica, con el detalle en r["error"]
 
-Fuente: base histórica abierta del BIP (CKAN, Ministerio de Desarrollo Social y Familia, CC-BY), corte mensual.
-La primera ejecución descarga ~335 MB a datos/bip/; después cada consulta es local.
+Fuente: CKAN del Ministerio de Desarrollo Social y Familia (datos abiertos del BIP, CC-BY), corte mensual.
+El CKAN no ofrece consulta en línea de estos datos (solo publica cada corte como archivo .rdata, sin
+datastore), así que la tool trae el último corte oficial sola: lo baja la primera vez (~336 MB) y
+cada vez que el ministerio publica uno nuevo (revisa a lo más una vez al día). Entre cortes, la copia
+en datos/bip/ es solo caché del archivo oficial. Sin conexión con el CKAN, usa el último corte bajado
+y lo avisa.
 Todos los montos del resultado están en pesos, salvo que "moneda" diga otra cosa.
 """
 import argparse
+import datetime
 import difflib
 import functools
 import json
@@ -89,6 +95,7 @@ class Pesos:
 
 _COD = r"\d{8}|\d{2}\.\d{3}\.\d{3}"
 _CON_CONTEXTO = re.compile(r"\b(?:B\.?I\.?P|IDI|C[OÓ]D(?:IGO)?S?)\b[^0-9\n]{0,30}(%s)(?!\d)" % _COD, re.I)
+_CORTO_CON_CONTEXTO = re.compile(r"\b(?:B\.?I\.?P|IDI)\b[^0-9\n]{0,15}(\d{6,7})(?:\s?-\s?[\dkK])?(?![\d-])", re.I)
 _SUELTO = re.compile(r"(?<![\d.\-])(%s)\s?-\s?\d(?![\d\-])" % _COD)
 
 
@@ -242,26 +249,117 @@ def _descargar(url, destino, aviso):
             nuevo = parcial.stat().st_size if parcial.exists() else 0
             fallos = 0 if nuevo > pos else fallos + 1
             if fallos >= 8:
-                raise RuntimeError("No se pudo descargar %s: %s" % (url, e))
+                raise requests.ConnectionError("No se pudo descargar %s: %s" % (url, e)) from e
             aviso("conexión cortada en %d MB, se retoma" % (nuevo >> 20))
             time.sleep(2)
     parcial.replace(destino)
+
+
+# El portal publica la foto del mes M entre el día 1 y 5 del mes M+1, a veces con semanas de atraso
+# y a veces se salta un mes (no hubo julio 2026). Revisar cuesta una consulta de pocos KB.
+REVISION_HORAS = 24          # cada cuánto se pregunta al portal si hay un corte nuevo
+EDAD_MAX_DIAS = 70           # foto del mes M con más días que esto desde fin de M: el portal se atrasó
+COMANDO_ACTUALIZAR = "python -m bip --actualizar"
+FUENTE_CKAN = "CKAN del Ministerio de Desarrollo Social y Familia (datos abiertos del BIP)"
+
+
+def _pedir_catalogo():
+    r = requests.get(CKAN, params={"id": DATASET}, timeout=30)
+    r.raise_for_status()
+    return r.json()
+
+
+def corte_publicado(obtener=None):
+    """(corte AAAAMM, url) más reciente que publica el portal. obtener() devuelve el JSON de package_show."""
+    cortes = []
+    for x in (obtener or _pedir_catalogo)()["result"]["resources"]:
+        m = re.search(r"(\d{6})\.rdata$", x["url"], re.I)
+        if m:
+            cortes.append((m.group(1), x["url"]))
+    if not cortes:
+        raise RuntimeError("El catálogo CKAN no publica ningún corte .rdata")
+    return max(cortes)
+
+
+def _fin_de_mes(corte):
+    if not re.fullmatch(r"\d{4}(0[1-9]|1[0-2])", str(corte or "")):
+        raise ValueError(f"Corte BIP inválido: {corte!r} (se espera AAAAMM)")
+    anio, mes = int(corte[:4]), int(corte[4:6])
+    siguiente = datetime.date(anio + (mes == 12), mes % 12 + 1, 1)
+    return siguiente - datetime.timedelta(days=1)
+
+
+def _leer_json(ruta) -> dict:
+    try:
+        datos = json.loads(ruta.read_text()) if ruta.exists() else {}
+    except (ValueError, OSError):
+        return {}
+    return datos if isinstance(datos, dict) else {}
+
+
+def _fecha_naive(texto):
+    """ISO con o sin zona («Z», «+00:00») a hora local sin zona; inválida → None."""
+    if not isinstance(texto, str) or not texto:
+        return None
+    try:
+        f = datetime.datetime.fromisoformat(texto.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return f.astimezone().replace(tzinfo=None) if f.tzinfo else f
+
+
+def revisar_corte(forzar=False, obtener=None, ahora=None):
+    """¿La base local es la última que publica el portal? Pregunta al portal a lo más cada REVISION_HORAS
+    (el resultado queda en datos/bip/revision.json) y nunca descarga. Sin red, responde con lo último sabido."""
+    ahora = ahora or datetime.datetime.now()
+    carpeta = DATOS / "bip"
+    meta_f, rev_f = carpeta / "corte.json", carpeta / "revision.json"
+    # corte.json y revision.json son cachés: dañados, con fecha inválida o con zona horaria no
+    # tumban proyecto_historial; se tratan como "sin dato" (A09-03).
+    local = _leer_json(meta_f).get("corte")
+    if local is not None and not re.fullmatch(r"\d{4}(0[1-9]|1[0-2])", str(local)):
+        local = None
+    rev = _leer_json(rev_f)
+    revisado = _fecha_naive(rev.get("revisado"))
+    if revisado is not None and revisado > ahora:     # marca del futuro: no frena las revisiones
+        revisado = None
+    error = None
+    if forzar or revisado is None or ahora - revisado >= datetime.timedelta(hours=REVISION_HORAS):
+        try:
+            publicado, _ = corte_publicado(obtener)
+            rev = {"revisado": ahora.isoformat(timespec="seconds"), "corte_publicado": publicado}
+            carpeta.mkdir(parents=True, exist_ok=True)
+            tmp = rev_f.with_name(rev_f.name + ".tmp")
+            tmp.write_text(json.dumps(rev))
+            os.replace(tmp, rev_f)
+        except Exception as e:                     # sin red o portal caído: no bloquea la consulta
+            error = "%s: %s" % (type(e).__name__, e)
+    publicado = rev.get("corte_publicado")
+    edad = (ahora.date() - _fin_de_mes(local)).days if local else None
+    hay_nuevo = bool(local and publicado and publicado > local)
+    if not local:
+        aviso = ("Todavía no se ha traído ningún corte del BIP desde el CKAN; la próxima consulta lo baja "
+                 "sola (~336 MB) o se puede adelantar con «%s»." % COMANDO_ACTUALIZAR)
+    elif hay_nuevo:
+        aviso = ("El CKAN publicó un corte más nuevo del BIP (%s) que el traído (%s); la próxima consulta lo "
+                 "baja sola (~336 MB) o se puede adelantar con «%s»." % (publicado, local, COMANDO_ACTUALIZAR))
+    elif edad is not None and edad > EDAD_MAX_DIAS:
+        aviso = ("La base del BIP es del corte %s (datos de hace %d días) y el portal no ha publicado uno más "
+                 "nuevo: dilo al citar montos o etapas recientes." % (local, edad))
+    else:
+        aviso = None
+    return {"corte_local": local, "corte_publicado": publicado, "al_dia": bool(local) and not hay_nuevo,
+            "hay_corte_nuevo": hay_nuevo, "edad_dias": edad, "revisado": rev.get("revisado"),
+            "error_revision": error, "aviso": aviso}
 
 
 def actualizar(aviso=print, forzar=False):
     """Descarga el último corte mensual del BIP y lo deja en datos/bip/bip.parquet."""
     carpeta = DATOS / "bip"
     carpeta.mkdir(parents=True, exist_ok=True)
-    r = requests.get(CKAN, params={"id": DATASET}, timeout=60)
-    r.raise_for_status()
-    cortes = []
-    for x in r.json()["result"]["resources"]:
-        m = re.search(r"(\d{6})\.rdata$", x["url"], re.I)
-        if m:
-            cortes.append((m.group(1), x["url"]))
-    if not cortes:
-        raise RuntimeError("El catálogo CKAN no publica ningún corte .rdata")
-    corte, url = max(cortes)
+    corte, url = corte_publicado()
+    (carpeta / "revision.json").write_text(json.dumps(
+        {"revisado": datetime.datetime.now().isoformat(timespec="seconds"), "corte_publicado": corte}))
     meta = carpeta / "corte.json"
     if not forzar and (carpeta / "bip.parquet").exists() and meta.exists() \
             and json.loads(meta.read_text())["corte"] == corte:
@@ -278,8 +376,77 @@ def actualizar(aviso=print, forzar=False):
     tmp.replace(carpeta / "bip.parquet")
     meta.write_text(json.dumps({"corte": corte, "url": url, "registros": df.height,
                                 "codigos": df["EBI_CODIGO"].n_unique(), "indexado": time.strftime("%Y-%m-%dT%H:%M:%S")}))
+    for viejo in carpeta.glob("inversiones_*.rdata"):     # ~330 MB cada uno: solo se guarda el último
+        if viejo != crudo:
+            viejo.unlink(missing_ok=True)
+    cargar.cache_clear()                                   # el índice en memoria era del corte anterior
     aviso("BIP listo: %d registros, corte %s" % (df.height, corte))
     return corte
+
+
+def asegurar_corte(aviso=print, obtener=None, ahora=None, bajar=None):
+    """Deja disponible el último corte que publica el CKAN antes de consultar.
+
+    Sin corte traído, o con uno más nuevo publicado, lo baja (`bajar`, por defecto `actualizar`).
+    Si el CKAN no responde: con un corte ya traído sigue con ese y lo avisa; sin ninguno, lanza
+    requests.ConnectionError (error de conexión con el BIP, no del usuario).
+    Devuelve el estado de la fuente: corte usado, corte publicado, si se actualizó y avisos."""
+    bajar = bajar or actualizar
+    estado = revisar_corte(obtener=obtener, ahora=ahora)
+    actualizado, avisos = False, []
+    if not estado["corte_local"] or estado["hay_corte_nuevo"]:
+        carpeta = DATOS / "bip"
+        carpeta.mkdir(parents=True, exist_ok=True)
+        candado = carpeta / "descarga.lock"
+        try:
+            with _candado(candado):
+                # Otro proceso pudo terminar la descarga mientras se esperaba el candado.
+                estado = revisar_corte(obtener=obtener, ahora=ahora)
+                if not estado["corte_local"] or estado["hay_corte_nuevo"]:
+                    aviso("Trayendo el corte %s del BIP desde el CKAN..." % (estado["corte_publicado"] or "más reciente"))
+                    bajar(aviso=aviso)
+                    actualizado = True
+        except (requests.RequestException, OSError, RuntimeError) as e:
+            if not estado["corte_local"]:
+                raise requests.ConnectionError("No se pudo traer el BIP desde el CKAN: %s" % e) from e
+            avisos.append("No se pudo traer el corte nuevo del BIP desde el CKAN (%s); se usó el corte %s."
+                          % (e, estado["corte_local"]))
+        estado = revisar_corte(obtener=obtener, ahora=ahora)
+    if estado["error_revision"] and not actualizado:
+        avisos.append("No se pudo confirmar en el CKAN si hay un corte más nuevo del BIP (%s); se usó el corte %s."
+                      % (estado["error_revision"], estado["corte_local"]))
+    if estado["aviso"] and not estado["hay_corte_nuevo"] and estado["corte_local"]:
+        avisos.append(estado["aviso"])                    # base vieja porque el portal se atrasó
+    meta = DATOS / "bip" / "corte.json"
+    url = json.loads(meta.read_text()).get("url") if meta.exists() else None
+    return {"origen": FUENTE_CKAN, "dataset": DATASET, "corte": estado["corte_local"],
+            "corte_publicado": estado["corte_publicado"], "url": url, "actualizado_ahora": actualizado,
+            "revisado": estado["revisado"], "avisos": avisos}
+
+
+class _candado:
+    """Candado de archivo: dos consultas a la vez no bajan dos veces los ~336 MB."""
+
+    def __init__(self, ruta, espera_max=1800):
+        self.ruta, self.espera_max, self.f = Path(ruta), espera_max, None
+
+    def __enter__(self):
+        import fcntl
+        self.f = open(self.ruta, "w")
+        inicio = time.time()
+        while True:
+            try:
+                fcntl.flock(self.f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return self
+            except BlockingIOError:
+                if time.time() - inicio > self.espera_max:
+                    raise RuntimeError("otra consulta lleva demasiado tiempo bajando el BIP")
+                time.sleep(2)
+
+    def __exit__(self, *_):
+        import fcntl
+        fcntl.flock(self.f, fcntl.LOCK_UN)
+        self.f.close()
 
 
 def _leer_rdata(ruta):
@@ -335,7 +502,7 @@ class Bip:
         self.vocabulario = set(self.inverso) | set(self.contexto)
         self.sonidos = {}
         for t in self.vocabulario:
-            if len(t) > 3 and not t.isdigit():
+            if len(t) > 3 and not t.isdigit() and len(_fonetica(t)) >= 3:
                 self.sonidos.setdefault(_fonetica(t), []).append(t)
         self.codigos = set(n["EBI_CODIGO"].to_list())
 
@@ -347,6 +514,10 @@ class Bip:
         pedido = limpiar_codigo(texto)  # códigos antiguos de 6 o 7 dígitos: solo si vienen solos
         if pedido and pedido not in vistos:
             vistos.append(pedido)
+        # O con contexto («bip 900062», «código IDI 1000087-K»), si existen en la base.
+        for c in _CORTO_CON_CONTEXTO.findall(texto):
+            if c in self.codigos and c not in vistos:
+                vistos.append(c)
         vistos = list(dict.fromkeys(vistos))
         r = {"codigos": [c for c in vistos if c in self.codigos], "codigos_inexistentes": [c for c in vistos if c not in self.codigos],
              "region": None, "anios": [], "palabras": [], "ignoradas": [], "correcciones": {}, "no_reconocidas": []}
@@ -393,7 +564,11 @@ class Bip:
     @functools.lru_cache(maxsize=4096)
     def _parecidas(self, t, minimo=0.8):
         """Palabras del BIP que se escriben o suenan como `t`: ((palabra, parecido), ...)."""
-        v = {x: 0.95 for x in self.sonidos.get(_fonetica(t), ())} if len(t) > 3 else {}
+        clave = _fonetica(t)
+        # Una clave fonética muy corta («AAAA…» → «A») o una palabra de largo muy distinto no es
+        # la misma palabra mal escrita.
+        v = ({x: 0.95 for x in self.sonidos.get(clave, ()) if abs(len(x) - len(t)) <= max(3, len(t) // 3)}
+             if len(t) > 3 and len(clave) >= 3 else {})
         if len(t) > 3:
             m = difflib.SequenceMatcher(b=t, autojunk=False)
             letras = set(t)
@@ -685,17 +860,21 @@ def _cambios(f):
 
 
 # ------------------------------------------------------------------ punto de entrada del tool
-def rastrear(nombre, listar=False, mercado_publico=True):
-    """Prompt libre, nombre o código BIP -> dict serializable a JSON con todo lo que hay en el BIP."""
-    if not (DATOS / "bip" / "bip.parquet").exists():
-        actualizar(aviso=_log)
+def rastrear(nombre, listar=False, mercado_publico=True, buscar_mp=None):
+    """Prompt libre, nombre o código BIP -> dict serializable a JSON con todo lo que hay en el BIP.
+
+    Antes de buscar se asegura de tener el último corte que publica el CKAN (ver `asegurar_corte`).
+    buscar_mp: buscador de Mercado Público a usar (el del conector inyecta su transporte)."""
+    fuente = asegurar_corte(aviso=_log)
     bip = cargar()
     q, c, n = bip.resolver(nombre, limite=MAX_CANDIDATOS)
     # Varios códigos pueden ser la misma obra: se muestran, y se eligen, juntos.
     obras = bip.uniones.agrupar(c[:n]) if n > 1 else []
     mejor = c[0] if c else None
     c = (obras if n > 1 else c)[:10]
-    r = {"consulta": nombre, "fuente": {"base": "BIP histórico (CKAN MDSF)", "corte": bip.meta["corte"]},
+    r = {"consulta": nombre, "fuente": {"base": FUENTE_CKAN, "corte": bip.meta["corte"], "url": fuente["url"],
+                                        "corte_publicado": fuente["corte_publicado"],
+                                        "actualizado_ahora": fuente["actualizado_ahora"], "avisos": fuente["avisos"]},
          "interpretacion": q, "coincidencias": n, "obras": len(obras) or n, "candidatos": c}
     if not c:
         if q["codigos_inexistentes"]:
@@ -746,7 +925,8 @@ def rastrear(nombre, listar=False, mercado_publico=True):
     from bip.licitaciones import buscar_licitaciones, calce, linea_de_tiempo  # usa el extractor del equipo
     from sea.vinculos import buscar_expedientes
     if mercado_publico:
-        r["mercado_publico"] = buscar_licitaciones(**r["consulta_mercado_publico"])
+        r["mercado_publico"] = buscar_licitaciones(**r["consulta_mercado_publico"],
+                                                   **({"buscar": buscar_mp} if buscar_mp else {}))
     # SEIA: solo lee los expedientes guardados en local (docs/sea.md); no usa la red.
     r["seia"] = {"declarado_en_bip": p["seia"], **buscar_expedientes(
         calce=lambda nombres, texto: calce(nombres, texto, bip.pesos), **r["consulta_mercado_publico"])}
@@ -833,8 +1013,15 @@ def main(argv=None):
     ap.add_argument("--salida", metavar="DIR", help="guarda <codigo>.json y <codigo>.md en DIR")
     ap.add_argument("--listar", action="store_true", help="muestra candidatos sin extraer")
     ap.add_argument("--solo-bip", action="store_true", help="no consulta Mercado Público")
-    ap.add_argument("--actualizar", action="store_true", help="descarga el último corte mensual del BIP")
+    ap.add_argument("--actualizar", action="store_true",
+                    help="adelanta la descarga del último corte del CKAN (las consultas la hacen solas)")
+    ap.add_argument("--revisar", action="store_true",
+                    help="solo pregunta al portal si hay un corte nuevo (no descarga); código 5 si lo hay")
     a = ap.parse_args(argv)
+    if a.revisar:
+        r = revisar_corte(forzar=True)
+        print(json.dumps(r, ensure_ascii=False, indent=2))
+        return 5 if r["hay_corte_nuevo"] or not r["corte_local"] else (1 if r["error_revision"] else 0)
     if not a.nombre and not a.actualizar:
         ap.error("falta el nombre del proyecto")
     try:
@@ -850,6 +1037,11 @@ def main(argv=None):
             base.with_suffix(".json").write_text(json.dumps(r, ensure_ascii=False, indent=2), encoding="utf-8")
             base.with_suffix(".md").write_text(a_markdown(r), encoding="utf-8")
             _log("Guardado: %s.json y .md" % base)
+    except requests.RequestException as e:
+        r = {"consulta": a.nombre, "estado": "error",
+             "error": "Error de conexión con el BIP (Ministerio de Desarrollo Social): el servicio no respondió "
+                      "o falló de su lado, no es un problema de la consulta. Vuelve a intentar en unos minutos. "
+                      "Detalle: %s" % e}
     except Exception as e:
         r = {"consulta": a.nombre, "estado": "error", "error": "%s: %s" % (type(e).__name__, e)}
     print(json.dumps(r, ensure_ascii=False, indent=2))

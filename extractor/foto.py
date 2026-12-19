@@ -10,6 +10,7 @@ ambos valores, sin elegir en silencio.
 """
 import hashlib
 import json
+import os
 import re
 import shutil
 import time
@@ -20,8 +21,9 @@ from typing import Callable
 from extractor import ficha as ficha_mp
 from extractor import ocds
 from extractor.moneda import obtener_uf
-from extractor.normalizar import (CODIGO, EMAIL, codigo_moneda, comparable,
+from extractor.normalizar import (CODIGO, codigo_moneda, comparable,
                                   tipo_licitacion, tipo_mandante)
+from agente.ingesta.pii import tapar_contactos
 from extractor.red import ErrorRed, Respuesta, get
 
 FUENTE = "Mercado Público: ficha pública + API OCDS de ChileCompra"
@@ -29,9 +31,9 @@ TIPOS_DOC = {"bases_administrativas": "BA", "eett": "ET", "itemizado": "IT",
              "laminas": "LA", "otro": "OT"}
 # Lo que hoy lee agente/ingesta: PDF (con OCR si es escaneado), Word .docx e itemizado en CSV/Excel (.xlsx).
 # .xls antiguo, .doc antiguo, planos .dwg e imágenes todavía no: quedan omitidos con aviso.
-EXTENSIONES = {"itemizado": {".csv", ".xlsx"}}
+# El itemizado llega como planilla o como PDF/DOCX (la ingesta indexa estos como páginas).
+EXTENSIONES = {"itemizado": {".csv", ".xlsx", ".pdf", ".docx"}}
 EXTENSION_POR_DEFECTO = {".pdf", ".docx"}
-TELEFONO = re.compile(r"\+56[\s-]?9?[\s-]?\d{4}[\s-]?\d{4}\b")
 ADJUNTOS_MOTIVO = ("Los adjuntos (bases, EETT, itemizado) no están en la foto. Para traerlos, pide "
                    "al usuario que corra «python -m extractor adjuntos CODIGO»: se le abre el "
                    "listado en su navegador, él resuelve el CAPTCHA y pulsa «Descargar "
@@ -39,13 +41,21 @@ ADJUNTOS_MOTIVO = ("Los adjuntos (bases, EETT, itemizado) no están en la foto. 
 
 
 class ErrorExtraccion(Exception):
+    """sin_conexion=True: Mercado Público no respondió (error de su lado o de la red)."""
+
+    def __init__(self, mensaje: str, sin_conexion: bool = False):
+        super().__init__(mensaje)
+        self.sin_conexion = sin_conexion
+
     """Ninguna fuente devolvió la licitación."""
 
 
 def _sin_contactos(obj):
     """Quita correos y teléfonos que vengan dentro de textos libres (cláusulas, glosas)."""
     if isinstance(obj, str):
-        return TELEFONO.sub("[teléfono]", EMAIL.sub("[correo]", obj))
+        # Teléfonos fijos (+56 2 …, +56 65 …) y móviles, correos y RUT; los códigos BIP y de
+        # Mercado Público se respetan (misma regla que la ingesta).
+        return tapar_contactos(obj)
     if isinstance(obj, list):
         return [_sin_contactos(x) for x in obj]
     if isinstance(obj, dict):
@@ -53,7 +63,7 @@ def _sin_contactos(obj):
     return obj
 
 
-def _consultar(nombre: str, url: str, obtener, crudo: Path, archivo: str,
+def _consultar(nombre: str, url: str, obtener, crudo: dict[str, bytes], archivo: str,
                leer: Callable[[bytes], dict | None]) -> tuple[dict | None, dict]:
     registro = {"fuente": nombre, "url": url, "estado": "error", "http": None, "ms": None,
                 "bytes": None, "sha256": None, "archivo_crudo": None, "error": None}
@@ -62,7 +72,7 @@ def _consultar(nombre: str, url: str, obtener, crudo: Path, archivo: str,
     except ErrorRed as e:
         registro["error"] = str(e)
         return None, registro
-    (crudo / archivo).write_bytes(r.cuerpo)
+    crudo[archivo] = r.cuerpo          # se escribe a disco solo si la extracción resulta (A08-10)
     registro.update(http=r.estado, ms=r.ms, bytes=len(r.cuerpo), sha256=r.sha256,
                     archivo_crudo=f"crudo/{archivo}")
     datos = leer(r.cuerpo) if r.estado == 200 else None
@@ -78,11 +88,20 @@ def _discrepancias(fic: dict | None, ten: dict | None) -> list[dict]:
         return []
     pares = [("nombre", fic.get("nombre"), ten.get("nombre")),
              ("monto_estimado_clp", fic.get("monto_estimado_clp"), ten.get("monto_estimado_clp")),
+             # En UF/USD el monto en CLP es None en ambas: se comparan el monto y la moneda de origen.
+             ("monto_estimado_original", fic.get("monto_estimado_original"),
+              ten.get("monto_estimado_original")),
+             ("moneda_codigo", fic.get("moneda_codigo"), ten.get("moneda_codigo")),
              ("estado", fic.get("estado"), re.sub(r"^\d+-", "", ten.get("estado") or ""))]
     pares += [(f"fechas.{k}", fic["fechas"].get(k), v) for k, v in ten["fechas"].items()]
     salida = []
+    def distintos(a, b) -> bool:
+        if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+            return abs(float(a) - float(b)) > 0.005      # 6559 y 6559.0 son lo mismo
+        return comparable(a) != comparable(b)
+
     for campo, a, b in pares:
-        if a is not None and b not in (None, "") and comparable(a) != comparable(b):
+        if a is not None and b not in (None, "") and distintos(a, b):
             salida.append({"campo": campo, "ficha": a, "ocds": b,
                            "se_usa": "ficha", "nota": "Las fuentes oficiales no coinciden."})
     return salida
@@ -94,8 +113,7 @@ def extraer(codigo: str, dir_fotos: Path, obtener=get, hoy: date | None = None) 
     if not CODIGO.match(codigo):
         raise ValueError(f"Código con formato inesperado: {codigo} (ej. 6-36-LP26)")
     dir_foto = Path(dir_fotos) / codigo
-    crudo = dir_foto / "crudo"
-    crudo.mkdir(parents=True, exist_ok=True)
+    crudo: dict[str, bytes] = {}
 
     t0 = time.monotonic()
     url_ficha = ficha_mp.URL.format(codigo)
@@ -106,8 +124,11 @@ def extraer(codigo: str, dir_fotos: Path, obtener=get, hoy: date | None = None) 
     adj, f3 = _consultar("ocds_award", ocds.url_award(codigo), obtener, crudo,
                          "ocds_award.json", ocds.leer_award)
     if not fic and not ten:
+        sin_conexion = f1["estado"] == "error" and f2["estado"] == "error"
+        detalle = "; ".join(x["error"] for x in (f1, f2) if x.get("error"))
         raise ErrorExtraccion(f"Ni la ficha ni OCDS devolvieron {codigo}: "
-                              f"{f1['estado']} / {f2['estado']}")
+                              f"{f1['estado']} / {f2['estado']}" + (f" ({detalle})" if detalle else ""),
+                              sin_conexion=sin_conexion)
     fic, ten = fic or {"fechas": {}}, ten or {"fechas": {}}
 
     def primero(campo):
@@ -117,10 +138,16 @@ def extraer(codigo: str, dir_fotos: Path, obtener=get, hoy: date | None = None) 
     fechas = {**{k: v for k, v in ten["fechas"].items() if v},
               **{k: v for k, v in fic["fechas"].items() if v}}
     fecha_hoy = (hoy or date.today()).isoformat()
-    moneda_texto = fic.get("moneda") or ten.get("moneda")
-    moneda_cod = primero("moneda_codigo") or codigo_moneda(moneda_texto)
-    monto_original = primero("monto_estimado_original")
-    monto_clp = primero("monto_estimado_clp")
+    # Monto y moneda salen juntos de UNA fuente (la ficha si trae monto; si no, OCDS): mezclar
+    # la moneda de una con el monto de la otra guardaba UF como si fueran pesos.
+    fuente_monto = fic if fic.get("monto_estimado_original") is not None else (
+        ten if ten.get("monto_estimado_original") is not None else fic)
+    otra = ten if fuente_monto is fic else fic
+    moneda_texto = fuente_monto.get("moneda") or (
+        otra.get("moneda") if fuente_monto.get("moneda_codigo") is None else None)
+    moneda_cod = fuente_monto.get("moneda_codigo") or codigo_moneda(moneda_texto)
+    monto_original = fuente_monto.get("monto_estimado_original")
+    monto_clp = fuente_monto.get("monto_estimado_clp")
     conversion_moneda = None
     if monto_clp is None and monto_original is not None and moneda_cod == "CLF":
         uf = obtener_uf(fechas.get("publicacion") or fecha_hoy, obtener=obtener)
@@ -182,20 +209,37 @@ def extraer(codigo: str, dir_fotos: Path, obtener=get, hoy: date | None = None) 
         "fuentes": [f1, f2, f3],
         "tiempo_extraccion_ms": int((time.monotonic() - t0) * 1000),
         "adjuntos": {"estado": "pendiente_humano" if not documentos else "registrados",
-                     "registrados": len(documentos), "motivo": ADJUNTOS_MOTIVO,
+                     "registrados": len(documentos),
+                     "motivo": ADJUNTOS_MOTIVO if not documentos else None,
                      "url_ficha": url_ficha},
         "documentos": documentos,
     }
     foto = _sin_contactos(foto)
-    previa.write_text(json.dumps(foto, ensure_ascii=False, indent=1), encoding="utf-8")
+    # Recién aquí se toca el disco, y cada archivo se reemplaza entero (os.replace): una
+    # extracción fallida no deja carpetas sueltas ni pisa los crudos de una foto válida.
+    dir_crudo = dir_foto / "crudo"
+    dir_crudo.mkdir(parents=True, exist_ok=True)
+    for archivo, cuerpo in crudo.items():
+        _escribir_atomico(dir_crudo / archivo, cuerpo)
+    _escribir_atomico(previa, json.dumps(foto, ensure_ascii=False, indent=1).encode("utf-8"))
     return foto
+
+
+def _escribir_atomico(destino: Path, datos: bytes) -> None:
+    tmp = destino.with_name(destino.name + ".tmp")
+    tmp.write_bytes(datos)
+    os.replace(tmp, destino)
 
 
 def adjuntar(codigo: str, ruta: Path, tipo: str, dir_fotos: Path,
              nombre_original: str | None = None, origen: str = "descarga_humana") -> dict:
     """Registra un adjunto bajado por una persona: lo copia a la foto con su sha256."""
     codigo, ruta = codigo.strip().upper(), Path(ruta)
+    if not CODIGO.match(codigo):          # sin esto, «../otra» escapaba de dir_fotos (A08-11)
+        raise ValueError(f"Código con formato inesperado: {codigo} (ej. 6-36-LP26)")
     dir_foto = Path(dir_fotos) / codigo
+    if not dir_foto.resolve().is_relative_to(Path(dir_fotos).resolve()):
+        raise ValueError(f"Código con formato inesperado: {codigo}")
     archivo_foto = dir_foto / "licitacion.json"
     if not archivo_foto.exists():
         raise FileNotFoundError(f"No hay foto de {codigo}: corre primero «extraer».")
@@ -221,6 +265,6 @@ def adjuntar(codigo: str, ruta: Path, tipo: str, dir_fotos: Path,
            "registrado": date.today().isoformat(), "origen": origen}
     shutil.copyfile(ruta, dir_foto / doc["archivo"])
     foto["documentos"].append(doc)
-    foto["adjuntos"].update(estado="registrados", registrados=len(foto["documentos"]))
+    foto["adjuntos"].update(estado="registrados", registrados=len(foto["documentos"]), motivo=None)
     archivo_foto.write_text(json.dumps(foto, ensure_ascii=False, indent=1), encoding="utf-8")
     return doc

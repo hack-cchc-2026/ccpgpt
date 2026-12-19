@@ -14,14 +14,16 @@ Motor determinista y sin red:
 """
 from __future__ import annotations
 
+import datetime
 import json
 import math
 import re
 import unicodedata
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from functools import lru_cache
 from pathlib import Path
 
+from agente.datos.clasificacion_mop import clasificar_direccion, clasificar_tipo_obra
 from agente.reglas.validacion import validar_datos
 
 DIR_DATOS = Path(__file__).resolve().parent.parent / "datos"
@@ -91,12 +93,12 @@ _CTX_PRESUPUESTO = re.compile(
 
 _MES_NOMBRES_RE = "|".join(sorted(MESES_ES, key=len, reverse=True))
 _RE_MES_ANIO = re.compile(
-    rf"\b(?P<mes>{_MES_NOMBRES_RE})\.?\s*(?:de\s+|del\s+|[-/]\s*)?(?P<anio>20(?:1[7-9]|2[0-6]))\b",
+    rf"\b(?P<mes>{_MES_NOMBRES_RE})\.?\s*(?:de\s+|del\s+|[-/]\s*)?(?P<anio>20(?:1\d|2\d|3\d))\b",
     re.IGNORECASE,
 )
 _RE_NUM_FECHA = re.compile(
-    r"\b(?:(?P<dia>[0-3]?\d)[-/])?(?P<mes>0?[1-9]|1[0-2])[-/](?P<anio>20(?:1[7-9]|2[0-6]))\b"
-    r"|\b(?P<anio2>20(?:1[7-9]|2[0-6]))[-/](?P<mes2>0?[1-9]|1[0-2])(?:[-/](?P<dia2>[0-3]?\d))?\b"
+    r"\b(?:(?P<dia>[0-3]?\d)[-/])?(?P<mes>0?[1-9]|1[0-2])[-/](?P<anio>20(?:1\d|2\d|3\d))\b"
+    r"|\b(?P<anio2>20(?:1\d|2\d|3\d))[-/](?P<mes2>0?[1-9]|1[0-2])(?:[-/](?P<dia2>[0-3]?\d))?\b"
 )
 
 
@@ -156,6 +158,16 @@ def meses_entre(ym_desde: str, ym_hasta: str) -> int:
     return (a2 - a1) * 12 + (m2 - m1)
 
 
+def _validar_dia(fecha: str, a: int, m: int, dia: str | None) -> None:
+    """Un día imposible («2024-02-30», «32-03-2024») no se acepta en silencio."""
+    if dia is None:
+        return
+    try:
+        datetime.date(a, m, int(dia))
+    except ValueError:
+        raise ValueError(f"Fecha inválida: «{fecha}» (el día {int(dia)} no existe en {a}-{m:02d}).")
+
+
 def normalizar_anio_mes(fecha: str) -> tuple[str, list[str]]:
     if not fecha or not isinstance(fecha, str):
         raise ValueError("La fecha no puede estar vacía.")
@@ -163,22 +175,24 @@ def normalizar_anio_mes(fecha: str) -> tuple[str, list[str]]:
     avisos: list[str] = []
 
     m_iso = re.fullmatch(
-        r"(\d{4})-(\d{1,2})(?:-\d{1,2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?)?",
+        r"(\d{4})-(\d{1,2})(?:-(\d{1,2})(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?)?",
         limpio,
     )
     if m_iso:
         a, m = int(m_iso.group(1)), int(m_iso.group(2))
         if 1 <= m <= 12:
+            _validar_dia(fecha, a, m, m_iso.group(3))
             return f"{a:04d}-{m:02d}", avisos
 
     m_lat = re.fullmatch(r"(?:(\d{1,2})[-/])?(\d{1,2})[-/](\d{4})", limpio)
     if m_lat:
         a, m = int(m_lat.group(3)), int(m_lat.group(2))
         if 1 <= m <= 12:
+            _validar_dia(fecha, a, m, m_lat.group(1))
             return f"{a:04d}-{m:02d}", avisos
 
     m_es = re.fullmatch(
-        rf"(?:de\s+)?(?P<mes>{_MES_NOMBRES_RE})\.?\s*(?:de\s+|del\s+|[-/]\s*)?(?P<anio>20(?:1[7-9]|2[0-6]))",
+        rf"(?:de\s+)?(?P<mes>{_MES_NOMBRES_RE})\.?\s*(?:de\s+|del\s+|[-/]\s*)?(?P<anio>20(?:1\d|2\d|3\d))",
         _norm(limpio),
     )
     if m_es:
@@ -238,17 +252,18 @@ def clasificar_partida_ipmic(descripcion: str, division_defecto: str = "42",
                              ipmic: dict | None = None) -> dict:
     datos = ipmic or cargar_ipmic()
     texto = _norm(descripcion)
-    for grupo, palabras in REGLAS_GRUPOS_IPMIC:
-        for kw in palabras:
-            if kw in texto:
-                info = datos["grupos"].get(grupo)
-                if info:
-                    return {
-                        "nivel": "grupo",
-                        "codigo_serie": grupo,
-                        "glosa": info["glosa"],
-                        "palabra_clave": kw,
-                    }
+    # Gana la palabra clave más larga: «bloque de hormigon» (97) antes que «hormigon» (95).
+    coincidencias = [(len(kw), -i, grupo, kw)
+                     for i, (grupo, palabras) in enumerate(REGLAS_GRUPOS_IPMIC)
+                     for kw in palabras if kw in texto and grupo in datos["grupos"]]
+    if coincidencias:
+        _, _, grupo, kw = max(coincidencias)
+        return {
+            "nivel": "grupo",
+            "codigo_serie": grupo,
+            "glosa": datos["grupos"][grupo]["glosa"],
+            "palabra_clave": kw,
+        }
     div_info = datos["divisiones"].get(division_defecto)
     if div_info:
         return {
@@ -289,14 +304,19 @@ def obtener_valor_indice(ym: str, division: str | None = None, grupo: str | None
 
     if ym < meses[0] and nivel != "general":
         serie_gen = datos["general"]["serie"]
-        if ym in serie_gen:
+        primero_gen = min(serie_gen)
+        if ym in serie_gen or ym < primero_gen:
+            # Antes del desglose se usa el general empalmado; antes del empalme, su primer mes
+            # (no el primer mes del desglose, que trataría un presupuesto de 2015 como de 2019).
+            ym_gen = ym if ym in serie_gen else primero_gen
             avisos.append(
-                f"El desglose IPMIC por {nivel} parte en {meses[0]}; para {ym} se usó el índice general empalmado."
+                f"El desglose IPMIC por {nivel} parte en {meses[0]}; para {ym} se usó el índice general empalmado"
+                + (f", acotado a su primer mes ({primero_gen})." if ym_gen != ym else ".")
             )
             return {
                 "anio_mes_solicitado": ym,
-                "anio_mes_usado": ym,
-                "valor": Decimal(str(serie_gen[ym])),
+                "anio_mes_usado": ym_gen,
+                "valor": Decimal(str(serie_gen[ym_gen])),
                 "nivel": "general",
                 "codigo_serie": "general",
                 "glosa": datos["general"]["glosa"],
@@ -404,35 +424,11 @@ def _buscar_referencia_mop(lic: dict) -> dict | None:
     unidad = lic.get("unidad_compra") or ""
     nombre = lic.get("nombre") or ""
 
-    texto_dir = f"{mandante} {unidad}".upper()
-    if "VIALIDAD" in texto_dir:
-        direccion = "Vialidad"
-    elif "HIDRAULIC" in texto_dir or "HIDRÁULIC" in texto_dir:
-        direccion = "Obras Hidráulicas"
-    elif "ARQUITECTURA" in texto_dir:
-        direccion = "Arquitectura"
-    elif "PORTUARI" in texto_dir:
-        direccion = "Obras Portuarias"
-    elif "AEROPUERTO" in texto_dir:
-        direccion = "Aeropuertos"
-    else:
-        direccion = "Otra MOP" if tipo_m == "MOP" else None
-
-    n_up = nombre.upper()
-    if any(k in n_up for k in ("PUENTE", "VIADUCTO", "PASARELA")):
-        tipo_obra = "puente"
-    elif any(k in n_up for k in ("CAMINO", "RUTA", "PAVIMENT", "CALZADA", "VIAL", "ASFALT")):
-        tipo_obra = "vialidad"
-    elif any(k in n_up for k in ("APR", "AGUA POTABLE", "ALCANTARILL", "EMBALSE", "CANAL", "RIEGO", "HIDRAUL", "HIDRÁUL")):
-        tipo_obra = "hidraulica"
-    elif any(k in n_up for k in ("MUELLE", "CALETA", "BORDE COSTERO", "RAMPA", "PORTUARI")):
-        tipo_obra = "portuaria"
-    elif any(k in n_up for k in ("AEROPUERTO", "AERODROMO", "AERÓDROMO")):
-        tipo_obra = "aeroportuaria"
-    elif any(k in n_up for k in ("ESCUELA", "LICEO", "HOSPITAL", "CESFAM", "EDIFICIO")):
-        tipo_obra = "edificacion"
-    else:
-        tipo_obra = "otra"
+    # La misma clasificación con que se construyó presupuestos_mop_ref.json.
+    direccion = clasificar_direccion(mandante, unidad)
+    if direccion == "Otra MOP" and tipo_m != "MOP":
+        direccion = None
+    tipo_obra = clasificar_tipo_obra(nombre)
 
     razon_bloque = ref["razon_adjudicado_sobre_presupuesto"]
     clave_dt = f"{direccion}|{tipo_obra}" if direccion else None
@@ -489,13 +485,24 @@ def extraer_datos_presupuesto(indice, caso_id: str) -> dict:
     capitulos_nombres: dict[str, str] = {}
     total_itemizado = Decimal(0)
     n_sin_precio = 0
+    partidas_invalidas: list[str] = []
 
     for p in partidas_raw:
         if p["es_titulo"]:
             capitulos_nombres[p["codigo"]] = p["descripcion"]
             continue
-        cant = Decimal(p["cantidad"]) if p.get("cantidad") else None
-        pu = Decimal(p["precio_unitario"]) if p.get("precio_unitario") else None
+        try:
+            cant = Decimal(p["cantidad"]) if p.get("cantidad") else None
+            pu = Decimal(p["precio_unitario"]) if p.get("precio_unitario") else None
+        except (InvalidOperation, TypeError, ValueError):
+            partidas_invalidas.append(p["codigo"])
+            continue
+        # Cantidad o precio no finitos o negativos: la partida no se valoriza y queda contada
+        # como inválida (A03-07); no debe tumbar la actualización por la ficha.
+        if (cant is not None and (not cant.is_finite() or cant < 0)) or \
+                (pu is not None and (not pu.is_finite() or pu < 0)):
+            partidas_invalidas.append(p["codigo"])
+            continue
         if cant is not None and pu is not None:
             tot = cant * pu
             total_itemizado += tot
@@ -524,7 +531,7 @@ def extraer_datos_presupuesto(indice, caso_id: str) -> dict:
             nota_iva = "Itemizado equivale a ~1/1,19 del monto de ficha (posible itemizado neto vs ficha con IVA)."
         elif 1.17 <= razon_f <= 1.21:
             nota_iva = "Itemizado equivale a ~1,19 del monto de ficha (posible itemizado con IVA vs ficha neta)."
-        elif abs(razon_f - 1.0) > 0.25:
+        elif razon_f < 0.80 or razon_f > 1.22:   # mismo umbral que el freno de cuadratura
             nota_brecha = (
                 f"El total del itemizado equivale a {razon_f:.2f}x del monto estimado en ficha; "
                 "revisar si faltan partidas, gastos generales/utilidades o IVA."
@@ -551,8 +558,12 @@ def extraer_datos_presupuesto(indice, caso_id: str) -> dict:
         "fecha_publicacion": fecha_pub,
         "monto_estimado_clp": int(monto_ficha) if monto_ficha is not None else None,
         "moneda": lic.get("moneda"),
+        "moneda_codigo": lic.get("moneda_codigo"),
+        "monto_estimado_original": lic.get("monto_estimado_original"),
+        "conversion_moneda": lic.get("conversion_moneda"),
         "division_ipmic": {"codigo": div_cod, "glosa": div_glosa},
-        "tiene_itemizado_valorizado": bool(partidas_valorizadas),
+        "tiene_itemizado_valorizado": bool(partidas_valorizadas) and total_itemizado > 0,
+        "partidas_invalidas": partidas_invalidas,
         "n_partidas_valorizadas": len(partidas_valorizadas),
         "n_partidas_sin_precio": n_sin_precio,
         "total_itemizado_clp": _q_clp(total_itemizado) if partidas_valorizadas else None,
@@ -661,6 +672,7 @@ def actualizar_itemizado(
     detalle: list[dict] = []
     n_por_grupo = 0
     n_por_division = 0
+    n_por_general = 0
 
     for p in partidas:
         cant = _validar_numero_finito("cantidad", p["cantidad"])
@@ -689,12 +701,14 @@ def actualizar_itemizado(
         total_orig += tot_orig
         total_act += tot_act
 
-        clave_peso = f"grupo:{res['serie']['codigo']}" if res["serie"]["nivel"] == "grupo" else f"division:{res['serie']['codigo']}"
+        clave_peso = f"{res['serie']['nivel']}:{res['serie']['codigo']}"
         pesos_grupos[clave_peso] = pesos_grupos.get(clave_peso, Decimal(0)) + tot_orig
         if res["serie"]["nivel"] == "grupo":
             n_por_grupo += 1
-        else:
+        elif res["serie"]["nivel"] == "division":
             n_por_division += 1
+        else:
+            n_por_general += 1
 
         cap = str(p.get("capitulo") or str(p["codigo"]).split(".")[0])
         c_obj = por_capitulo.setdefault(cap, {
@@ -775,6 +789,7 @@ def actualizar_itemizado(
             "n_partidas_totales": len(detalle),
             "n_por_grupo_material": n_por_grupo,
             "n_por_division": n_por_division,
+            "n_por_general": n_por_general,
             "pesos_canasta": pesos_norm,
         },
         "por_capitulo": capitulos_salida,
@@ -803,10 +818,19 @@ def prueba_estres_costos(
     ipmic: dict | None = None,
 ) -> dict:
     datos = ipmic or cargar_ipmic()
-    monto_d = Decimal(str(monto_actualizado_clp))
+    monto_d = _validar_numero_finito("monto_actualizado_clp", monto_actualizado_clp)
     if monto_d <= 0:
         raise ValueError("El monto actualizado debe ser mayor a cero.")
-    plazo = max(1, int(plazo_meses))
+    plazo = max(1, int(_validar_numero_finito("plazo_meses", plazo_meses)))
+    if pesos_canasta:
+        # Pesos que no suman 1 (0,6 + 0,6) escalaban el shock: se normalizan.
+        pesos = {k: float(_validar_numero_finito(f"peso {k}", v)) for k, v in pesos_canasta.items()}
+        if any(v < 0 for v in pesos.values()):
+            raise ValueError("Los pesos de la canasta no pueden ser negativos.")
+        total = sum(pesos.values())
+        if total <= 0:
+            raise ValueError("La suma de los pesos de la canasta debe ser mayor a cero.")
+        pesos_canasta = {k: v / total for k, v in pesos.items() if v > 0}
 
     if pesos_canasta:
         shock_12m_pct = Decimal(0)
@@ -883,23 +907,31 @@ def tabla_sensibilidad_rezago(
     partidas: list[dict] | None = None,
     capitulos_nombres: dict[str, str] | None = None,
     ipmic: dict | None = None,
+    fecha_ancla_rezago: str | None = None,
 ) -> list[dict]:
+    """Monto actualizado bajo distintos rezagos supuestos.
+
+    Sin ancla, el rezago se cuenta hacia atrás desde el destino. Con fecha_ancla_rezago (la
+    publicación, en un caso), se cuenta desde esa fecha y se actualiza hasta el destino: así la
+    fila del rezago por defecto coincide con el caso base (A03-09)."""
     datos = ipmic or cargar_ipmic()
     ym_dest = normalizar_anio_mes(fecha_destino)[0] if fecha_destino else datos["metadata"]["ultimo_mes"]
     ultimo = datos["metadata"]["ultimo_mes"]
     ym_ancla = min(ym_dest, ultimo)
+    desde = min(normalizar_anio_mes(fecha_ancla_rezago)[0], ultimo) if fecha_ancla_rezago else ym_ancla
+    hasta = ym_dest if fecha_ancla_rezago else ym_ancla
 
     filas = []
     for r in rezagos_meses:
-        ym_base = restar_meses(ym_ancla, r)
+        ym_base = restar_meses(desde, r)
         if partidas:
             res = actualizar_itemizado(
-                partidas, ym_base, ym_ancla, division=division,
+                partidas, ym_base, hasta, division=division,
                 capitulos_nombres=capitulos_nombres, ipmic=datos
             )
         else:
             res = actualizar_presupuesto_global(
-                monto_clp, ym_base, ym_ancla, division=division, ipmic=datos
+                monto_clp, ym_base, hasta, division=division, ipmic=datos
             )
         filas.append({
             "rezago_meses": r,
@@ -929,6 +961,19 @@ def actualizar_presupuesto_caso(
     datos_ipmic = ipmic or cargar_ipmic()
     extraccion = extraer_datos_presupuesto(indice, caso_id)
     div_cod = extraccion["division_ipmic"]["codigo"]
+
+    # Moneda: un presupuesto en UF/USD/UTM/EUR sin convertir no se trata como pesos (ni el de
+    # la ficha ni la suma del itemizado, que vendría en la misma moneda).
+    moneda_cod = (extraccion.get("moneda_codigo") or "CLP").upper()
+    if moneda_cod != "CLP" and extraccion["monto_estimado_clp"] is None:
+        original = extraccion.get("monto_estimado_original")
+        raise ValueError(
+            f"El presupuesto de {caso_id} está publicado en {moneda_cod}"
+            + (f" ({original})" if original is not None else "")
+            + " y no se pudo convertir a CLP; no se actualiza ni se suman las partidas del "
+            "itemizado como si fueran pesos. Convierte el monto a CLP con el valor de la moneda "
+            "a la fecha de publicación y llama a presupuesto_actualizar con monto_clp."
+        )
 
     avisos: list[str] = []
     ym_dest = (
@@ -975,6 +1020,14 @@ def actualizar_presupuesto_caso(
     actualizacion_partidas = None
     actualizacion_global = None
 
+    if extraccion.get("partidas_invalidas"):
+        avisos.append(
+            f"CALIDAD DE DATOS: {len(extraccion['partidas_invalidas'])} partida(s) del itemizado con "
+            "cantidad o precio negativo o no numérico quedaron fuera de la suma: "
+            + ", ".join(extraccion["partidas_invalidas"][:10]) + ".")
+    if extraccion["partidas"] and not extraccion["tiene_itemizado_valorizado"]:
+        avisos.append("CALIDAD DE DATOS: el itemizado suma $0; se actualiza con el monto de la ficha.")
+
     if extraccion["tiene_itemizado_valorizado"]:
         actualizacion_partidas = actualizar_itemizado(
             extraccion["partidas"],
@@ -996,12 +1049,48 @@ def actualizar_presupuesto_caso(
         )
         avisos.extend(actualizacion_global["avisos"])
 
-    principal = actualizacion_partidas or actualizacion_global
+    # Freno de cuadratura (D9): si existe ficha e itemizado pero el itemizado no cuadra
+    # con la ficha (fuera de [0,80, 1,22], es decir ni coincide ni es diferencia de IVA),
+    # no simular sobre una fracción de la obra: usar el monto oficial de la ficha como base
+    # principal conservando el desglose de partidas como referencia de canasta IPMIC.
+    cuad = extraccion["cuadratura_ficha_itemizado"]
+    freno_cuadratura = False
+    if actualizacion_partidas and actualizacion_global and cuad is not None:
+        razon_cuad = float(cuad.get("razon_itemizado_sobre_ficha") or 0.0)
+        if razon_cuad < 0.80 or razon_cuad > 1.22:
+            freno_cuadratura = True
+            cuad["freno_aplicado"] = True
+            cuad["motivo_freno"] = (
+                f"El itemizado ({cuad['total_itemizado_clp']:,} CLP) equivale al "
+                f"{round(razon_cuad * 100, 1)}% del monto publicado en la ficha "
+                f"({cuad['monto_ficha_clp']:,} CLP). Se aplicó el freno de cuadratura usando "
+                "el monto oficial de ficha como base para no simular sobre una fracción de la obra; "
+                "consultar esta discrepancia en el foro de Mercado Público."
+            )
+            avisos.append(cuad["motivo_freno"])
+
+    principal = actualizacion_global if freno_cuadratura else (actualizacion_partidas or actualizacion_global)
     if principal is None:
         raise ValueError(
             f"El caso {caso_id} no tiene monto_estimado_clp publicado ni itemizado valorizado; "
-            "no se puede actualizar el presupuesto."
+            "no se puede actualizar el presupuesto. Pasa en cerca de 2/3 de las LP y 1/3 de las "
+            "O1 (el presupuesto se conoce en la apertura). Pide al usuario el presupuesto oficial "
+            "si lo sabe y vuelve a llamar con monto_clp (y fecha_base si conoce el mes de los "
+            "precios), o adjunta el itemizado valorizado. No lo estimes por tu cuenta."
         )
+
+    metodo_principal = "global_freno_cuadratura" if freno_cuadratura else principal["modo"]
+
+    # UF convertida a CLP con la UF de una fecha posterior a la base: el monto ya viene
+    # reajustado por IPC hasta esa fecha y sumarle IPMIC desde la base reajusta dos veces.
+    conv = extraccion.get("conversion_moneda") or {}
+    fecha_uf = str(conv.get("fecha_uf") or "")[:7]
+    doble_indexacion = bool(conv.get("moneda_origen") == "CLF" and fecha_uf and ym_base < fecha_uf)
+    if doble_indexacion:
+        avisos.insert(0,
+            f"Posible doble indexación: el presupuesto está en UF y se convirtió a CLP con la UF de "
+            f"{fecha_uf}, que ya reajusta por IPC desde {ym_base}; sumar IPMIC desde {ym_base} cuenta "
+            f"dos veces la inflación. Usa fecha_base={fecha_uf} o lee el delta como cota superior.")
 
     pesos_canasta = (
         actualizacion_partidas["cobertura_clasificacion"]["pesos_canasta"]
@@ -1020,9 +1109,14 @@ def actualizar_presupuesto_caso(
         extraccion["monto_estimado_clp"] or principal["monto_original_clp"],
         fecha_destino=ym_dest,
         division=div_cod,
-        partidas=extraccion["partidas"] if extraccion["tiene_itemizado_valorizado"] else None,
+        partidas=(
+            extraccion["partidas"]
+            if (extraccion["tiene_itemizado_valorizado"] and not freno_cuadratura)
+            else None
+        ),
         capitulos_nombres=extraccion["capitulos"],
         ipmic=datos_ipmic,
+        fecha_ancla_rezago=ancla_pub if origen_fecha["tipo"] == "supuesto_rezago" else None,
     )
 
     return {
@@ -1034,7 +1128,8 @@ def actualizar_presupuesto_caso(
         "ultimo_mes_ine": datos_ipmic["metadata"]["ultimo_mes"],
         "origen_fecha_base": origen_fecha,
         "resumen": {
-            "metodo_principal": principal["modo"],
+            "metodo_principal": metodo_principal,
+            "freno_cuadratura_aplicado": freno_cuadratura,
             "monto_original_clp": principal["monto_original_clp"],
             "monto_actualizado_clp": principal["monto_actualizado_clp"],
             "delta_clp": principal["delta_clp"],
@@ -1043,6 +1138,7 @@ def actualizar_presupuesto_caso(
             "fecha_base_usada": principal["fecha_base_usada"],
             "fecha_destino_usada": principal["fecha_destino_usada"],
             "meses_desfase": principal["meses_desfase"],
+            "doble_indexacion_posible": doble_indexacion,
         },
         "cuadratura_ficha_itemizado": extraccion["cuadratura_ficha_itemizado"],
         "actualizacion_por_partida": actualizacion_partidas,
@@ -1057,7 +1153,7 @@ def actualizar_presupuesto_caso(
 
 def _cli():
     import argparse
-    from conector.sesion import Sesion
+    from agente.ingesta.fotos import indice_de_caso
 
     p = argparse.ArgumentParser(
         description="Extrae y trae al presente el presupuesto de una licitación usando INE IPMIC."
@@ -1073,15 +1169,9 @@ def _cli():
     args = p.parse_args()
 
     if args.caso:
-        sesion = Sesion(":memory:", ocr=(None, None))
-        fotos = sesion.fotos()
-        if args.caso not in fotos:
-            raise SystemExit(
-                f"Caso {args.caso} no encontrado. Disponibles: {', '.join(sorted(fotos))}"
-            )
-        sesion.indice.ingerir_foto(args.caso, fotos[args.caso])
-        res = actualizar_presupuesto_caso(
-            sesion.indice,
+        indice = indice_de_caso(args.caso)
+        res = res = actualizar_presupuesto_caso(
+            indice,
             args.caso,
             fecha_base=args.fecha_base,
             fecha_destino=args.fecha_destino,

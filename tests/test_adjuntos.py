@@ -112,3 +112,12 @@ def test_abrir_listado_no_usa_red_y_abre_mercadopublico(foto):
     assert abiertas == [url] and url.startswith("https://www.mercadopublico.cl/")
     adj.abrir_listado(foto / "6-36-LP26", abrir=abiertas.append, guia=True)
     assert abiertas[-1].startswith("file://") and abiertas[-1].endswith("guia_adjuntos.html")
+
+
+def test_zip_corrupto_no_aborta_la_importacion(tmp_path):
+    """A08-13: el zip dañado queda en omitidos y el resto se registra."""
+    from extractor.adjuntos import _desde_zip
+    malo = tmp_path / "malo.zip"
+    malo.write_bytes(b"NO_ZIP")
+    sacados, omitidos = _desde_zip(malo, tmp_path)
+    assert sacados == [] and "zip ilegible" in omitidos[0]["motivo"]

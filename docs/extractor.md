@@ -3,11 +3,11 @@
 18-dic-2026. Implementa la decisión del 18-dic (`investigacion-harness.md`, última sección): **la red vive solo en el extractor**. Lo dispara el código con el número de la licitación, nunca el LLM. El extractor deja una **foto local** y el resto del harness la lee sin red.
 
 ```
-código ──► extractor (red: solo GET, 2 dominios fijos) ──► fotos/<código>/licitacion.json
-                                                              │
-               persona baja los PDF (CAPTCHA) ─► adjuntar ────┤
-                                                              ▼
-                              F0 ingesta ─► F2 reglas ─► F3 LLM: licitacion_ver, docs_buscar…
+código ──► extractor (red: solo GET, dominios fijos: MP + mindicador UF) ──► fotos/<código>/licitacion.json
+                                                                               │
+                persona baja los PDF/xlsx (CAPTCHA) ─► adjuntar ───────────────┤
+                                                                               ▼
+                               F0 ingesta ─► F2 reglas ─► F3 LLM: licitacion_ver, docs_buscar…
 ```
 
 ## Uso
@@ -32,9 +32,10 @@ Ninguna pide ticket, login ni CAPTCHA.
 
 | Fuente | URL | Qué aporta |
 | --- | --- | --- |
-| Ficha pública | `www.mercadopublico.cl/…/DetailsAcquisition.aspx?idlicitacion=<código>` | Fechas del cronograma, criterios de evaluación con ponderación, garantías, requisitos de la oferta, cláusulas, condiciones (financiamiento, tipo de contratación, código SAFI del MOP), reclamos por pago atrasado y demandas ante el TDCP |
-| OCDS, llamado | `api.mercadopublico.cl/APISOCDS/OCDS/tender/<código>` | Nombre, monto, ítems, periodos y el id del comprador |
-| OCDS, adjudicación | `api.mercadopublico.cl/APISOCDS/OCDS/award/<código>` | Monto y fecha adjudicados, número de oferentes (sin nombres) |
+| Ficha pública | `www.mercadopublico.cl/…/DetailsAcquisition.aspx?idlicitacion=<código>` | Fechas del cronograma, `PresupuestoMOP` en licitaciones O1, criterios de evaluación con ponderación, garantías, requisitos de la oferta, cláusulas, condiciones (financiamiento, tipo de contratación, código SAFI del MOP), reclamos por pago atrasado y demandas ante el TDCP |
+| OCDS, llamado | `api.mercadopublico.cl/APISOCDS/OCDS/tender/<código>` | Nombre, monto original y moneda, ítems, periodos y el id del comprador |
+| OCDS, adjudicación | `api.mercadopublico.cl/APISOCDS/OCDS/award/<código>` | Monto original, moneda y fecha adjudicados, número de oferentes (sin nombres) |
+| Conversión UF | `mindicador.cl/api/uf/<fecha>` | Valor oficial de la UF para convertir presupuestos y adjudicaciones en `CLF` a CLP (si falla la red, `monto_clp` queda en `null`, nunca se guarda UF como pesos) |
 
 - **Precedencia:** manda la ficha, porque es lo que ve el ofertante, y OCDS completa lo que falta.
 - **Discrepancias:** si las dos fuentes traen valores distintos, la foto guarda ambos en `discrepancias` y `licitacion_ver` los muestra como `avisos`. Caso real: en 6-36-LP26 la ficha dice que adjudica el 31-03-2027 y OCDS dice 01-02-2027. No sabemos cuál refleja mejor los cambios de cronograma, así que se muestran las dos.
@@ -56,9 +57,9 @@ Medido en vivo el 18-dic-2026 con 3 licitaciones reales: unos **2 s por licitaci
 
   El extractor no baja adjuntos ni toca el CAPTCHA. La foto queda con `adjuntos.estado = "pendiente_humano"` y la `url_ficha`. Una persona los baja desde su navegador (comando `adjuntos`) o los registra uno a uno con `adjuntar`, que copia el archivo, calcula su sha256 y no duplica. Volver a extraer no borra lo registrado.
   - Una descarga cancelada que deja un `.crdownload` hace que `adjuntos` espere hasta el timeout.
-- **Formatos:** `adjuntar` acepta PDF y Word `.docx`, o CSV para el itemizado, porque es lo que hoy lee `agente/ingesta`. Excel (`.xlsx`, `.xls`), `.doc` antiguo, planos `.dwg` e imágenes quedan omitidos: un itemizado en Excel hay que exportarlo a CSV antes.
+- **Formatos:** `adjuntar` acepta PDF (con OCR local si es escaneado), Word `.docx`, e itemizados en Excel `.xlsx` o CSV/TSV chilenos. Los `.xls` antiguos, `.doc`, planos `.dwg` e imágenes quedan omitidos con aviso claro.
 - **Licitaciones adjudicadas:** la ficha deja de mostrar criterios, garantías y condiciones. Lo que queda es OCDS (monto adjudicado, número de oferentes) y las fechas.
 - **Datos personales:** se descartan los nombres, correos y teléfonos de los funcionarios de la ficha, y el RUT del organismo. De OCDS no se guardan contactos ni proveedores, porque también ofertan personas naturales. La respuesta cruda sí los trae, y por eso `fotos/` está en `.gitignore`. Las fixtures de `tests/fixtures/mercadopublico/` están saneadas.
-- **Falso positivo de `pii.py`:** el código BIP de las glosas (por ejemplo, `40077951-0`) calza con el patrón de RUT y F0 lo enmascara.
+- **Código BIP y `pii.py`:** los códigos BIP (`40077951-0`) quedan excluidos explícitamente del patrón de RUT tanto en texto plano como serializados en JSON (`"codigo_bip": "40077951-0"`).
 - **API clásica con ticket:** no se usa. Agregaría el detalle de órdenes de compra y proveedores, pero exige pedidos en serie (responde 429 «peticiones simultáneas»).
 - **TLS:** el certificado de `api.mercadopublico.cl` cuelga de «Certum Trusted Root CA», que falta en `/etc/ssl/cert.pem` de macOS. Se usa el bundle de `certifi`, y la verificación nunca se apaga.

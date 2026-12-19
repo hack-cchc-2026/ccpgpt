@@ -162,7 +162,11 @@ def test_actualizar_caso_c01_por_partida_y_estres():
     assert datos["cuadratura_ficha_itemizado"] is not None
 
     res = actualizar_presupuesto_caso(indice, "C01", fecha_base="2020-12", fecha_destino="2026-10")
-    assert res["resumen"]["metodo_principal"] == "por_partida"
+    # C01 tiene itemizado ($146,5M) vs ficha ($450M, razón 0,33): activa el freno de cuadratura
+    assert res["resumen"]["metodo_principal"] == "global_freno_cuadratura"
+    assert res["resumen"]["freno_cuadratura_aplicado"] is True
+    assert res["resumen"]["monto_original_clp"] == 450_000_000
+    assert res["cuadratura_ficha_itemizado"]["freno_aplicado"] is True
     assert res["origen_fecha_base"]["tipo"] == "usuario"
     assert res["resumen"]["monto_actualizado_clp"] > res["resumen"]["monto_original_clp"]
     cobertura = res["actualizacion_por_partida"]["cobertura_clasificacion"]
@@ -172,6 +176,30 @@ def test_actualizar_caso_c01_por_partida_y_estres():
     assert (estres["suma_alzada_sin_reajuste"]["erosion_margen_pp"]
             > estres["con_reajuste_polinomico"]["erosion_margen_pp"])
     assert len(res["sensibilidad_rezago"]) == 4
+
+
+def test_actualizar_por_partida_cuando_itemizado_cuadra_con_ficha():
+    db = sqlite3.connect(":memory:")
+    indice = Indice(db, ocr=(None, None))
+    db.execute(
+        "INSERT INTO licitaciones (caso_id, datos_json) VALUES (?, ?)",
+        ("OK1", json.dumps({
+            "codigo": "OK1", "nombre": "Reposición puente", "mandante": "MOP",
+            "tipo_mandante": "MOP", "tipo_licitacion": "O1",
+            "monto_estimado_clp": 100_000_000,
+            "fechas": {"publicacion": "2026-06-01"},
+            "documentos": [{"doc_id": "IT-01", "tipo": "itemizado"}],
+        })),
+    )
+    db.execute(
+        "INSERT INTO partidas VALUES (?,?,?,?,?,?,?,?,?,?)",
+        ("OK1", "IT-01", 1, "1.1", "1", "Hormigón G25 losa", "m3", "100", "1000000", 0),
+    )
+    db.commit()
+    res = actualizar_presupuesto_caso(indice, "OK1", fecha_base="2023-06", fecha_destino="2026-10")
+    assert res["resumen"]["metodo_principal"] == "por_partida"
+    assert res["resumen"]["freno_cuadratura_aplicado"] is False
+    assert res["resumen"]["monto_original_clp"] == 100_000_000
 
 
 def test_detectar_fecha_base_en_documentos_indexados():
@@ -238,10 +266,101 @@ def test_mcp_presupuesto_actualizar_abierto_y_directo():
             assert not r2.is_error
             d2 = json.loads(r2.content[0].text)
             assert d2["calculo_id"].startswith("pres-")
-            assert d2["resumen"]["metodo_principal"] == "por_partida"
+            assert d2["resumen"]["metodo_principal"] == "global_freno_cuadratura"
+            assert d2["resumen"]["monto_original_clp"] == 450_000_000
             assert d2["calculo_id"] in sesion.registro.calculos("C01", [d2["calculo_id"]])
 
-            r3 = await c.call_tool("presupuesto_actualizar", {"monto_clp": 100_000_000})
-            assert r3.is_error and "fecha_base" in r3.content[0].text
+            # Sin mes de precios: se supone un rezago de 12 meses y la respuesta lo marca
+            r3 = await c.call_tool("presupuesto_actualizar", {"monto_clp": 100_000_000,
+                                                              "fecha_destino": "2026-10"})
+            assert not r3.is_error
+            d3 = json.loads(r3.content[0].text)
+            assert d3["supuesto_fecha_base"].startswith("SUPUESTO") and "2025-10" in d3["supuesto_fecha_base"]
+            assert d3["resumen"]["monto_actualizado_clp"] > 100_000_000
 
     asyncio.run(correr())
+
+
+def _caso_moneda(caso, **lic):
+    db = sqlite3.connect(":memory:")
+    indice = Indice(db, ocr=(None, None))
+    db.execute("INSERT INTO licitaciones (caso_id, datos_json) VALUES (?, ?)", (caso, json.dumps({
+        "codigo": caso, "nombre": "Reposición puente", "mandante": "MOP", "tipo_mandante": "MOP",
+        "tipo_licitacion": "O1", "fechas": {"publicacion": "2026-06-01"},
+        "documentos": [{"doc_id": "IT-01", "tipo": "itemizado"}], **lic})))
+    db.execute("INSERT INTO partidas VALUES (?,?,?,?,?,?,?,?,?,?)",
+               (caso, "IT-01", 1, "1.1", "1", "Hormigón G25 losa", "m3", "100", "100", 0))
+    db.commit()
+    return indice
+
+
+@pytest.mark.parametrize("moneda,codigo", [("Unidad de Fomento", "CLF"), ("Dólar", "USD"),
+                                           ("UTM", "UTM"), ("Euro", "EUR")])
+def test_moneda_no_convertida_no_se_actualiza_como_pesos(moneda, codigo):
+    """Regresión A03-06: 10.000 UF del itemizado salían como $10.000 CLP actualizados."""
+    indice = _caso_moneda("UF1", moneda=moneda, moneda_codigo=codigo, monto_estimado_original=10_000,
+                          monto_estimado_clp=None, monto_publicado=True)
+    with pytest.raises(ValueError, match=f"publicado en {codigo}") as e:
+        actualizar_presupuesto_caso(indice, "UF1", fecha_base="2023-06", fecha_destino="2026-10")
+    assert "no tiene monto_estimado_clp publicado" not in str(e.value)
+
+
+def test_uf_convertida_avisa_doble_indexacion():
+    """Regresión A03-06: UF a CLP de 2026-06 más IPMIC desde 2021-01 reajusta dos veces."""
+    indice = _caso_moneda("UF2", moneda="Unidad de Fomento", moneda_codigo="CLF",
+                          monto_estimado_original=10_000, monto_estimado_clp=395_000_000,
+                          conversion_moneda={"moneda_origen": "CLF", "valor_uf_clp": 39_500.0,
+                                             "fecha_uf": "2026-06-01", "monto_original": 10_000})
+    res = actualizar_presupuesto_caso(indice, "UF2", fecha_base="2021-01", fecha_destino="2026-10")
+    assert res["resumen"]["doble_indexacion_posible"] is True
+    assert any("doble indexación" in a for a in res["avisos"])
+    sin = actualizar_presupuesto_caso(indice, "UF2", fecha_base="2026-06", fecha_destino="2026-10")
+    assert sin["resumen"]["doble_indexacion_posible"] is False
+
+
+def test_moneda_m7_reconoce_unidad_de_fomento():
+    from agente.reglas.riesgo_hibrido import _normalizar_moneda_m7
+    assert _normalizar_moneda_m7("Unidad de Fomento") == "CLF"
+    assert _normalizar_moneda_m7("Peso Chileno") == "CLP"
+
+
+def _caso_partidas(caso, partidas, monto=100_000_000):
+    db = sqlite3.connect(":memory:")
+    indice = Indice(db, ocr=(None, None))
+    db.execute("INSERT INTO licitaciones (caso_id, datos_json) VALUES (?, ?)", (caso, json.dumps({
+        "codigo": caso, "nombre": "Reposición puente", "mandante": "MOP", "tipo_mandante": "MOP",
+        "tipo_licitacion": "O1", "fechas": {"publicacion": "2026-06-01"}, "monto_estimado_clp": monto,
+        "monto_publicado": True, "documentos": [{"doc_id": "IT-01", "tipo": "itemizado"}]})))
+    for i, (cant, pu) in enumerate(partidas):
+        db.execute("INSERT INTO partidas VALUES (?,?,?,?,?,?,?,?,?,?)",
+                   (caso, "IT-01", i, f"1.{i + 1}", "1", "Hormigón G25 losa", "m3", cant, pu, 0))
+    db.commit()
+    return indice
+
+
+@pytest.mark.parametrize("razon", [0.75, 0.79, 1.23, 1.25])
+def test_freno_de_cuadratura_y_nota_brecha_usan_el_mismo_umbral(razon):
+    """Regresión A03-02: entre 0,75–0,80 y 1,22–1,25 había freno sin nota de brecha."""
+    indice = _caso_partidas("CU1", [("1", str(int(100_000_000 * razon)))])
+    res = actualizar_presupuesto_caso(indice, "CU1", fecha_base="2025-06", fecha_destino="2026-10")
+    cuad = res["cuadratura_ficha_itemizado"]
+    assert cuad["freno_aplicado"] and cuad["nota_brecha"]
+
+
+@pytest.mark.parametrize("cant,pu", [("0", "100000"), ("-10", "100000"), ("10", "NaN"), ("10", "Infinity"), ("10", "abc")])
+def test_itemizado_invalido_no_tumba_la_ficha(cant, pu):
+    """Regresión A03-07: una partida en $0, negativa o NaN botaba todo el caso."""
+    indice = _caso_partidas("CU2", [(cant, pu)], monto=450_000_000)
+    res = actualizar_presupuesto_caso(indice, "CU2", fecha_base="2025-06", fecha_destino="2026-10")
+    assert res["resumen"]["monto_original_clp"] == 450_000_000
+    assert any("CALIDAD DE DATOS" in a for a in res["avisos"])
+
+
+def test_caso_base_coincide_con_su_fila_de_sensibilidad():
+    """Regresión A03-09: con rezago supuesto de 12 meses, el caso base y la fila 12 diferían."""
+    indice = _caso_partidas("CU3", [], monto=500_000_000)
+    res = actualizar_presupuesto_caso(indice, "CU3", rezago_meses_defecto=12, fecha_destino="2026-10")
+    fila = next(f for f in res["sensibilidad_rezago"] if f["rezago_meses"] == 12)
+    assert res["origen_fecha_base"]["tipo"] == "supuesto_rezago"
+    assert fila["fecha_base_supuesta"] == res["resumen"]["fecha_base_usada"]
+    assert fila["monto_actualizado_clp"] == res["resumen"]["monto_actualizado_clp"]

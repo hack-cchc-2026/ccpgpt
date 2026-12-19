@@ -11,7 +11,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlencode, urljoin, urlsplit
 
 import certifi
 import ssl
@@ -42,11 +42,32 @@ def es_bloqueo(texto: str) -> bool:
     return "Web Page Blocked" in inicio or "eval(function(p,a,c,k,e,d)" in inicio[:2000]
 
 
+def _permitida(url: str) -> bool:
+    if not isinstance(url, str) or any(c in url for c in ("\r", "\n", "\x00", "\\")):
+        return False
+    try:
+        p = urlsplit(url)
+        port = p.port
+    except ValueError:
+        return False
+    return (
+        p.scheme == "https"
+        and p.hostname == DOMINIO
+        and p.username is None
+        and p.password is None
+        and port is None
+        and p.netloc.lower() == DOMINIO
+    )
+
+
 class _SoloDominio(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        if urlsplit(newurl).hostname != DOMINIO or urlsplit(newurl).scheme != "https":
+        if not isinstance(newurl, str) or any(c in newurl for c in ("\r", "\n", "\x00", "\\")):
             raise ErrorSeia("Redirección fuera del SEIA: se descarta.")
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+        destino = urljoin(req.full_url, newurl)
+        if not _permitida(destino):
+            raise ErrorSeia("Redirección fuera del SEIA: se descarta.")
+        return super().redirect_request(req, fp, code, msg, headers, destino)
 
 
 _abridor = urllib.request.build_opener(_SoloDominio, urllib.request.HTTPSHandler(context=_TLS))
@@ -57,13 +78,29 @@ def pedir(ruta: str, datos: dict | None, carpeta: Path) -> str:
     global _ultima
     if not en_linea():
         raise Bloqueado("La consulta automática al SEIA está apagada: el sitio la bloquea. Usa el modo asistido.")
+    if (
+        not isinstance(ruta, str)
+        or not ruta.startswith("/")
+        or ruta.startswith("//")
+        or any(c in ruta for c in ("\r", "\n", "\x00", "\\"))
+    ):
+        raise ErrorSeia(f"Ruta no permitida para el SEIA: {ruta!r}")
+    url = f"https://{DOMINIO}{ruta}"
+    if not _permitida(url):
+        raise ErrorSeia(f"URL no permitida para el SEIA: {url!r}")
     marca = Path(carpeta) / "bloqueo.json"
     if marca.exists():
-        falta = json.loads(marca.read_text())["hasta"] - time.time()
-        if falta > 0:
-            raise Bloqueado(f"El SEIA bloqueó este extractor. No se vuelve a consultar por {falta / 3600:.0f} h más.")
+        try:
+            datos_marca = json.loads(marca.read_text(encoding="utf-8"))
+            hasta = float(datos_marca["hasta"])
+        except (ValueError, KeyError, TypeError, OSError):
+            hasta = 0.0
+        else:
+            falta = hasta - time.time()
+            if falta > 0:
+                raise Bloqueado(f"El SEIA bloqueó este extractor. No se vuelve a consultar por {falta / 3600:.0f} h más.")
     time.sleep(max(0.0, PAUSA_S - (time.monotonic() - _ultima)))
-    req = urllib.request.Request(f"https://{DOMINIO}{ruta}", data=urlencode(datos).encode() if datos else None,
+    req = urllib.request.Request(url, data=urlencode(datos).encode() if datos else None,
                                  headers={"User-Agent": AGENTE_USUARIO})
     try:
         with _abridor.open(req, timeout=25) as r:
@@ -79,6 +116,8 @@ def pedir(ruta: str, datos: dict | None, carpeta: Path) -> str:
         _ultima = time.monotonic()
     if es_bloqueo(texto):
         marca.parent.mkdir(parents=True, exist_ok=True)
-        marca.write_text(json.dumps({"hasta": time.time() + ESPERA_TRAS_BLOQUEO_S}))
+        tmp = marca.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps({"hasta": time.time() + ESPERA_TRAS_BLOQUEO_S}), encoding="utf-8")
+        tmp.replace(marca)
         raise Bloqueado("El SEIA bloqueó este extractor. Se detiene por 24 h; usa el modo asistido.")
     return texto

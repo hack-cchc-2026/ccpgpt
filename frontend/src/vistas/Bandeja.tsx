@@ -176,7 +176,8 @@ function Oportunidades() {
   const [region, setRegion] = useState('')
 
   const realesOfertante: Oportunidad[] = (reales ?? [])
-    .filter((c) => c.modo !== 'mandante')
+    // los casos de evals (C01) se revisan igual en la app de ofertante (A10-17)
+    .filter((c) => c.modo !== 'mandante' || c.origen === 'evals')
     .map((c) => {
       const hs = c.hallazgos ?? []
       const licObj = c.licitacion as Licitacion & { comuna?: string | null; region?: string | null }

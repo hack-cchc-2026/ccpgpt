@@ -130,10 +130,50 @@ def test_adjuntar_registra_con_hash_y_no_duplica(fotos):
     doc = adjuntar("6-36-LP26", pdf, "bases_administrativas", fotos)
     assert doc["doc_id"] == "BA-01" and (fotos / "6-36-LP26" / "BA-01.pdf").exists()
     assert adjuntar("6-36-LP26", pdf, "bases_administrativas", fotos) == doc
+    txt = fotos / "itemizado.txt"
+    txt.write_text("1.1 Hormigón")
     with pytest.raises(ValueError, match=".csv"):
-        adjuntar("6-36-LP26", pdf, "itemizado", fotos)
+        adjuntar("6-36-LP26", txt, "itemizado", fotos)
     # Volver a extraer no borra lo que registró una persona.
-    assert _extraer("6-36-LP26", fotos)["documentos"] == [doc]
+    reextraida = _extraer("6-36-LP26", fotos)
+    assert reextraida["documentos"] == [doc]
+    # A08-03: con documentos registrados ya no se dice que «no están en la foto».
+    assert reextraida["adjuntos"]["motivo"] is None
+    lic = json.loads((fotos / "6-36-LP26" / "licitacion.json").read_text())
+    assert lic["adjuntos"]["motivo"] is None and lic["adjuntos"]["registrados"] == 1
+
+
+def test_cli_extraer_json_deja_solo_json_en_stdout(fotos, monkeypatch, capsys):
+    """A08-14."""
+    from extractor import __main__ as cli
+    from extractor import foto as foto_mod
+    real = foto_mod.extraer
+    monkeypatch.setattr(cli, "extraer", lambda c, d: real(c, d, obtener=falso_get, hoy=HOY))
+    assert cli.main(["extraer", "6-36-LP26", "--dir", str(fotos), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["con_foto"] == 1
+
+
+def test_cli_adjuntar_archivo_inexistente_sale_limpio(fotos, capsys):
+    """A08-14: un archivo que no existe da código 1 y un mensaje, no un traceback."""
+    from extractor import __main__ as cli
+    assert cli.main(["adjuntar", "6-36-LP26", str(fotos / "no_existe.pdf"), "--tipo", "otro", "--dir", str(fotos)]) == 1
+    assert "No se pudo adjuntar" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("valor,codigo", [("U.F.", "CLF"), ("U.T.M.", "UTM"), ("€", "EUR"),
+                                          ("Unidad de Fomento", "CLF"), ("$", "CLP")])
+def test_codigo_moneda_con_siglas_y_simbolos(valor, codigo):
+    """A08-09."""
+    from extractor.normalizar import codigo_moneda
+    assert codigo_moneda(valor) == codigo
+
+
+@pytest.mark.parametrize("cuerpo", [b'{"serie": [null]}', b'{"serie": [{"valor": true, "fecha": "2026-12-19"}]}',
+                                    b'{"serie": [{"valor": NaN, "fecha": "2026-12-19"}]}', b'{"serie": "x"}'])
+def test_serie_uf_malformada_se_rechaza(cuerpo):
+    """A08-08."""
+    from extractor.moneda import _parsear_serie_uf
+    assert _parsear_serie_uf(cuerpo) is None
 
 
 def test_de_codigo_a_lo_que_lee_el_llm(fotos):
@@ -278,3 +318,122 @@ def test_uf_sin_red_deja_monto_clp_en_none_y_no_guarda_uf_como_pesos(fotos):
 
     val = validar_datos(f, "monto_estimado")
     assert [b["codigo"] for b in val["banderas"]] == ["moneda_no_convertida"]
+
+
+def _fake_moneda(html_moneda, html_monto, ocds_monto, ocds_moneda, uf=41237.01):
+    """Ficha y OCDS con monto/moneda a elección; mindicador responde una UF fija."""
+    def fake(url: str) -> Respuesta:
+        if "DetailsAcquisition" in url:
+            return Respuesta(url, url, 200, _html_o1("6-23-O126", html_moneda, html_monto), 5)
+        if "/tender/" in url:
+            valor = {"amount": ocds_monto, "currency": ocds_moneda} if ocds_monto is not None else {}
+            return Respuesta(url, url, 200, json.dumps({"releases": [{"tender": {
+                "id": "6-23-O126", "title": "T", "value": valor}}]}).encode(), 5)
+        if "mindicador.cl/api/uf/" in url:
+            return Respuesta(url, url, 200, json.dumps({"serie": [{
+                "fecha": "2026-10-29T03:00:00.000Z", "valor": uf}]}).encode(), 5)
+        return Respuesta(url, url, 404, b'{"status": 404}', 5)
+    return fake
+
+
+def test_ficha_en_uf_y_ocds_en_clp_no_guarda_uf_como_pesos(fotos):
+    """Regresión A08-15: la moneda venía de la ficha y el monto en CLP de OCDS (error ~41.500x)."""
+    f = extraer("6-23-O126", fotos, obtener=_fake_moneda("Unidad de Fomento", "6559,09", 6559, "CLP"),
+                hoy=HOY)
+    assert f["moneda_codigo"] == "CLF"
+    assert f["monto_estimado_original"] == 6559.09
+    assert f["monto_estimado_clp"] == round(6559.09 * 41237.01)
+    campos = {d["campo"] for d in f["discrepancias"]}
+    assert {"monto_estimado_original", "moneda_codigo"} <= campos
+
+
+def test_ficha_sin_monto_toma_monto_y_moneda_de_ocds_juntos(fotos):
+    f = extraer("6-23-O126", fotos, obtener=_fake_moneda("Peso Chileno", "", 6559.09, "CLF"), hoy=HOY)
+    assert f["moneda_codigo"] == "CLF"
+    assert f["monto_estimado_original"] == 6559.09
+    assert f["monto_estimado_clp"] == round(6559.09 * 41237.01)
+
+
+def test_dos_montos_en_uf_distintos_quedan_como_discrepancia(fotos):
+    f = extraer("6-23-O126", fotos, obtener=_fake_moneda("Unidad de Fomento", "6559,09", 9000.0, "CLF"),
+                hoy=HOY)
+    assert f["monto_estimado_original"] == 6559.09
+    assert any(d["campo"] == "monto_estimado_original" for d in f["discrepancias"])
+
+
+def test_contactos_fijos_y_rut_se_tapan_en_la_foto_y_el_buscador():
+    """Regresión A08-16: teléfonos fijos y RUT llegaban al LLM en la ficha y la búsqueda."""
+    from extractor import busqueda, foto
+    limpio = foto._sin_contactos("Fono +56 2 2345 6789 / +56 65 263 1234 RUT 12.345.678-9 "
+                                 "licitación 1388974-1-LP26 BIP 30123456-0")
+    assert "2345 6789" not in limpio and "263 1234" not in limpio and "12.345.678-9" not in limpio
+    assert "1388974-1-LP26" in limpio and "30123456-0" in limpio
+    html = (Path(__file__).parent / "fixtures" / "mercadopublico" / "buscador_3.html").read_text()
+    html = html.replace("ADQ DE CONTENEDORES", "ADQ juan@castro.cl +56 9 8765 4321 12.345.678-9")
+    nombres = " ".join(r["nombre"] or "" for r in busqueda.leer_resultados(html)[1])
+    assert "juan@castro.cl" not in nombres and "8765" not in nombres and "12.345.678-9" not in nombres
+
+
+# --- Regresiones de la auditoría 10×10 (A08-01, A08-02, A08-04, A08-10, A08-11, A08-12) --------
+def test_numero_decimal_cero_punto_tres_decimales():
+    from extractor.normalizar import numero_decimal
+    assert numero_decimal("0.500") == 0.5 and numero_decimal("90.000") == 90000.0
+
+
+def test_ficha_no_pierde_monto_tras_clave_mop_vacia():
+    from extractor.ficha import leer
+    h = ("<span id=lblNumLicitacion>10-6-O126</span><span id=lblFicha1TituloMoneda>M</span>"
+         "<span id=lblFicha1Moneda>CLP</span><span id=lblFicha1TituloPresupuestoMOP>P</span>"
+         "<span id=lblFicha1PresupuestoMOP>No hay información</span><span id=lblFicha7TituloMontoEstimado>M</span>"
+         "<span id=lblFicha7MontoEstimado>90.000.000</span>")
+    assert leer(h, "10-6-O126")["monto_estimado_clp"] == 90_000_000
+
+
+@pytest.mark.parametrize("url", [
+    "https://www.mercadopublico.cl:8443/x", "https://www.mercadopublico.cl:80/x",
+    "https://evil.com@www.mercadopublico.cl/x", "https://evil.com\\@www.mercadopublico.cl/x",
+    "https://www.mercadopublico.cl/x\r\nX:1"])
+def test_red_rechaza_puertos_credenciales_y_control(url):
+    assert not red._permitida(url)
+    assert red._permitida("https://www.mercadopublico.cl/x") and red._permitida("https://www.mercadopublico.cl:443/x")
+
+
+def test_extraccion_fallida_no_toca_la_foto_previa(fotos):
+    import hashlib
+
+    from extractor.foto import ErrorExtraccion, extraer
+    from extractor.red import Respuesta
+    _extraer("6-36-LP26", fotos)
+    with pytest.raises(ErrorExtraccion):
+        extraer("6-36-LP26", fotos, obtener=lambda u: Respuesta(u, u, 503, b"503", 1))
+    foto = json.loads((fotos / "6-36-LP26" / "licitacion.json").read_text())
+    crudo = (fotos / "6-36-LP26" / "crudo" / "ficha.html").read_bytes()
+    assert foto["fuentes"][0]["sha256"] == hashlib.sha256(crudo).hexdigest()
+    with pytest.raises(ErrorExtraccion):
+        extraer("9-9-XX26", fotos, obtener=lambda u: Respuesta(u, u, 404, b"", 1))
+    assert not (fotos / "9-9-XX26").exists()
+
+
+def test_adjuntar_rechaza_codigo_con_ruta(tmp_path):
+    base = tmp_path / "fotos"
+    base.mkdir()
+    (tmp_path / "escape").mkdir()
+    (tmp_path / "escape" / "licitacion.json").write_text('{"codigo": "X", "documentos": []}')
+    pdf = tmp_path / "a.pdf"
+    pdf.write_bytes(b"%PDF-1.4")
+    with pytest.raises(ValueError):
+        adjuntar("../escape", pdf, "otro", base)
+    from extractor.adjuntos import importar
+    with pytest.raises(ValueError):
+        importar("../escape", [pdf], base)
+
+
+def test_importar_acepta_itemizado_pdf_y_planilla_sin_palabra_clave(fotos, tmp_path):
+    from extractor.adjuntos import importar
+    _extraer("6-36-LP26", fotos)
+    pdf = tmp_path / "Presupuesto Oficial e Itemizado.pdf"
+    pdf.write_bytes((RAIZ / "evals" / "casos" / "C01" / "foto" / "BA-01.pdf").read_bytes())
+    xlsx = tmp_path / "Anexo_4_Presupuesto.xlsx"
+    xlsx.write_bytes(b"PK\x03\x04")
+    r = importar("6-36-LP26", [pdf, xlsx], fotos)
+    assert r["omitidos"] == [] and {d["tipo"] for d in r["registrados"]} == {"itemizado"}

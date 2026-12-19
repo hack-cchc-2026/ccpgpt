@@ -7,7 +7,7 @@ históricos de ``mop-sobreprecio/salida/v2/`` y genera dos JSON compactos y audi
   por índice general, 3 divisiones y 18 grupos de materiales; más empalme general
   ene-2017 a dic-2018 re-escalado a base 2019=100).
 - ``agente/datos/presupuestos_mop_ref.json``: estadísticas reales extraídas de las 6.579
-  licitaciones MOP tipo O1 con monto estimado > 0 (2019-2024): brechas mediana/P25/P75
+  licitaciones MOP tipo O1 con monto estimado > 0 (2019-2025): brechas mediana/P25/P75
   por dirección, tipo de obra, tramo de monto y año, sesgo histórico por unidad compradora,
   y tablas empíricas de desierta y atraso según brecha.
 
@@ -21,6 +21,8 @@ import csv
 import json
 import statistics
 from pathlib import Path
+
+from agente.datos.clasificacion_mop import clasificar_direccion, clasificar_tipo_obra
 
 DIR_DATOS = Path(__file__).resolve().parent
 RAIZ_REPO = DIR_DATOS.parent.parent
@@ -48,40 +50,8 @@ def _ym(anio: int, mes: int) -> str:
     return f"{anio:04d}-{mes:02d}"
 
 
-def _clasificar_tipo_obra(nombre: str) -> str:
-    n = (nombre or "").upper()
-    if any(k in n for k in ("PUENTE", "VIADUCTO", "PASARELA")):
-        return "puente"
-    if any(k in n for k in ("CAMINO", "RUTA", "PAVIMENT", "CONSERVACION GLOBAL", "CONSERVACIÓN GLOBAL",
-                            "CALZADA", "VIAL", "ASFALT", "CARRETERA", "BY PASS", "BYPASS")):
-        return "vialidad"
-    if any(k in n for k in ("APR", "AGUA POTABLE", "ALCANTARILL", "EMBALSE", "CANAL", "RIEGO",
-                            "DEFENSA FLUVIAL", "CAUCE", "ESTERO", "HIDRAUL", "HIDRÁUL", "SSR")):
-        return "hidraulica"
-    if any(k in n for k in ("MUELLE", "CALETA", "BORDE COSTERO", "RAMPA", "PORTUARI", "DRAGADO")):
-        return "portuaria"
-    if any(k in n for k in ("AEROPUERTO", "AERODROMO", "AERÓDROMO", "PISTA DE ATERRIZAJE")):
-        return "aeroportuaria"
-    if any(k in n for k in ("ESCUELA", "LICEO", "HOSPITAL", "CESFAM", "EDIFICIO", "COMISARIA",
-                            "COMISARÍA", "CUARTEL", "GIMNASIO", "ESTADIO", "MUSEO", "TEATRO",
-                            "ARQUITECTURA", "JARDIN INFANTIL", "JARDÍN INFANTIL")):
-        return "edificacion"
-    return "otra"
-
-
-def _clasificar_direccion(organismo: str, unidad: str) -> str:
-    texto = f"{organismo or ''} {unidad or ''}".upper()
-    if "VIALIDAD" in texto:
-        return "Vialidad"
-    if "HIDRAULIC" in texto or "HIDRÁULIC" in texto or "DOH" in texto:
-        return "Obras Hidráulicas"
-    if "ARQUITECTURA" in texto:
-        return "Arquitectura"
-    if "PORTUARI" in texto or "DOP" in texto:
-        return "Obras Portuarias"
-    if "AEROPUERTO" in texto or "DAP" in texto:
-        return "Aeropuertos"
-    return "Otra MOP"
+_clasificar_tipo_obra = clasificar_tipo_obra
+_clasificar_direccion = clasificar_direccion
 
 
 def _tramo_monto(monto: float) -> str:
@@ -326,9 +296,12 @@ def construir_referencia_mop(dir_v2: Path = DIR_V2) -> dict:
                     "promedio_dias": int(r["promedio"]),
                 })
 
+    anios = sorted(por_anio)
+    rango_anios = f"{anios[0]}-{anios[-1]}" if len(anios) >= 2 else (anios[0] if anios else "2019-2025")
+
     return {
         "metadata": {
-            "fuente": "ChileCompra lic-da 2019-2024 procesado en mop-sobreprecio/salida/v2/",
+            "fuente": f"ChileCompra lic-da {rango_anios} procesado en mop-sobreprecio/salida/v2/",
             "universo": "Licitaciones de obra pública MOP tipo O1",
             "advertencia_csv": (
                 "En CSV masivos de ChileCompra, MontoEstimado puede reflejar el monto adjudicado "

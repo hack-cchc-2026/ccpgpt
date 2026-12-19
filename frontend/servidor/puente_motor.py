@@ -50,7 +50,7 @@ def _evaluar(e: dict) -> dict:
         raise ValueError("El monto no está en pesos; conviértelo antes de simular.")
 
     division = e.get("division") or ("41" if EDIFICACION.search(e.get("nombre") or "") else "42")
-    rezago = int(e.get("rezago_meses") or 12)
+    rezago = int(e["rezago_meses"]) if e.get("rezago_meses") is not None else 12
     publicacion = (e.get("publicacion") or "")[:7] or date.today().strftime("%Y-%m")  # sin fecha: se publica hoy
     presente = None
     if re.fullmatch(r"\d{4}-\d{2}", publicacion):
@@ -234,12 +234,14 @@ def _enrutar(e: dict) -> dict:
     extra = {"interpretado_por": interpretado_por, "aviso_ia": aviso_ia}
 
     sin_codigo = not ruta.codigo_mp and not ruta.codigo_bip
-    sin_obra = sin_codigo and not (ruta.consulta_proyecto or "").strip()
+    # Una búsqueda por filtros o una simulación con monto no necesitan nombre de obra.
+    con_ancla = bool(ruta.buscar_licitacion) or ruta.monto_clp is not None or ruta.monto_uf is not None
+    sin_obra = sin_codigo and not con_ancla and not (ruta.consulta_proyecto or "").strip()
     if interpretado_por and intento > MAX_ACLARACIONES and (sin_obra or ruta.necesita_aclaracion):
         return {"plan": {"ruta": ruta.model_dump(mode="json"), "accion": "sin_entender", "pasos": [],
                          "nota": "Tras 3 intentos el pedido sigue sin nombrar una obra o un código."},
                 "max_aclaraciones": MAX_ACLARACIONES, "intento": intento, **extra}
-    if sin_codigo and not interpretado_por and not _tiene_sentido(" ".join([prompt, *aclaraciones])):
+    if sin_codigo and not con_ancla and not interpretado_por and not _tiene_sentido(" ".join([prompt, *aclaraciones])):
         ultimo = (aclaraciones[-1] if aclaraciones else prompt)[:60]
         if intento <= MAX_ACLARACIONES:
             ruta = ruta.model_copy(update={
@@ -266,13 +268,18 @@ def _bip(e: dict) -> dict:
     if not consulta:
         raise ValueError("Falta el nombre de la obra o el código BIP.")
     try:
-        from bip.bip_tool import DATOS, rastrear
+        import requests
+        from bip.bip_tool import rastrear
     except ImportError as err:
         raise ValueError(f"La herramienta del BIP no está instalada ({err}).") from err
-    if not (DATOS / "bip" / "bip.parquet").exists():
-        raise ValueError("Los datos del BIP no están descargados en este equipo (python -m bip --actualizar).")
 
-    r = rastrear(consulta, mercado_publico=bool(e.get("mercado_publico", True)))
+    # rastrear trae del CKAN el último corte oficial si falta o si hay uno nuevo.
+    try:
+        r = rastrear(consulta, mercado_publico=bool(e.get("mercado_publico", True)))
+    except requests.RequestException as err:
+        raise ValueError("Error de conexión con el BIP (CKAN del Ministerio de Desarrollo Social): el servicio no "
+                         "respondió o falló de su lado, no es un problema de tu consulta. Vuelve a intentar en "
+                         f"unos minutos. Detalle: {err}") from err
     salida = {k: r.get(k) for k in ("estado", "mensaje", "fuente", "coincidencias", "obras")}
     salida["candidatos"] = [
         {k: c.get(k) for k in ("codigo_bip", "nombre", "desde", "hasta", "region", "comuna", "codigos")}

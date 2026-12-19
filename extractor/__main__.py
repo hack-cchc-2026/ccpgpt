@@ -93,7 +93,11 @@ def main(argv=None) -> int:
             if not nuevos:
                 print("No llegó ninguna descarga.")
                 return 1
-        r = adj.importar(codigo, nuevos, a.dir)
+        try:
+            r = adj.importar(codigo, nuevos, a.dir)
+        except (FileNotFoundError, ValueError) as e:
+            print(f"No se pudo importar: {e}", file=sys.stderr)
+            return 1
         for d in r["registrados"]:
             print(f"  {d['doc_id']}  {d['tipo']:<22} {d['nombre_original']}")
         for o in r["omitidos"]:
@@ -101,7 +105,11 @@ def main(argv=None) -> int:
         return 0
 
     if a.orden == "adjuntar":
-        doc = adjuntar(a.codigo, a.archivo, a.tipo, a.dir)
+        try:
+            doc = adjuntar(a.codigo, a.archivo, a.tipo, a.dir)
+        except (FileNotFoundError, ValueError) as e:
+            print(f"No se pudo adjuntar: {e}", file=sys.stderr)
+            return 1
         print(f"{doc['doc_id']} registrado ({doc['sha256'][:12]}…) en {a.dir / a.codigo.upper()}")
         return 0
 
@@ -111,13 +119,18 @@ def main(argv=None) -> int:
             foto = extraer(codigo, a.dir)
         except (ErrorExtraccion, ValueError) as e:
             fallas.append({"codigo": codigo, "error": str(e)})
-            print(f"{codigo}: FALLÓ · {e}", file=sys.stderr)
+            if getattr(e, "sin_conexion", False):
+                print(f"{codigo}: error de conexión con Mercado Público (falla de su lado o de la "
+                      f"red, no del código). Vuelve a intentar en unos minutos · {e}", file=sys.stderr)
+            else:
+                print(f"{codigo}: FALLÓ · {e}", file=sys.stderr)
             continue
         tiempos.append(foto["tiempo_extraccion_ms"])
         for f in foto["fuentes"]:
             por_fuente.setdefault(f["fuente"], {}).setdefault(f["estado"], 0)
             por_fuente[f["fuente"]][f["estado"]] += 1
-        print(_resumen(foto))
+        # Con --json la salida estándar lleva solo el JSON (el resumen va a stderr).
+        print(_resumen(foto), file=sys.stderr if a.json else sys.stdout)
     lote = {"pedidos": len(a.codigos), "con_foto": len(tiempos), "fallas": fallas,
             "ms_mediana": statistics.median(tiempos) if tiempos else None,
             "ms_max": max(tiempos) if tiempos else None, "estado_por_fuente": por_fuente}

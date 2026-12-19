@@ -6,8 +6,8 @@ problemas reales y descarta el resto (por ejemplo, m2 contra m², o 85,5 contra 
 """
 import re
 
-UNIDADES = r"m3|m2|m²|m³|ml|kg|gl|un|m"
-PAT_UNIDAD = re.compile(rf"(?<![\w-])(\d[\d.,]*)\s*({UNIDADES})(?!\w)")
+UNIDADES = r"m3|m2|m²|m³|ml|kg|gl|un|ha|km|ton|m"
+PAT_UNIDAD = re.compile(rf"(?<![\w-])(\d[\d.,]*)\s*({UNIDADES})(?!\w)", re.I)
 PAT_ESPACIOS = re.compile(r"\s+")
 CODIGO_LINEA = re.compile(r"^(\d+\.\d+(?:\.\d+)*)\s", re.M)
 
@@ -29,9 +29,13 @@ def _segmentos_con_codigo(texto: str, pat: re.Pattern) -> list[str]:
 def candidatos_itemizado_eett(indice, caso_id: str) -> list[dict]:
     docs = indice.documentos(caso_id)
     eett = [d["doc_id"] for d in docs if d["tipo"] == "eett"]
+    if not eett:
+        return []
     partidas = [p for p in indice.partidas(caso_id, None, None) if not p["es_titulo"]]
-    paginas = [(doc, n, indice.pagina(caso_id, doc, n))
-               for doc in eett for n in range(1, indice.n_paginas(caso_id, doc) + 1)]
+    paginas = [(doc, n, indice.pagina(caso_id, doc, n) or "")
+               for doc in eett for n in range(1, (indice.n_paginas(caso_id, doc) or 0) + 1)]
+    if not any(t.strip() for _, _, t in paginas):
+        return []
 
     salida: list[dict] = []
 
@@ -49,12 +53,14 @@ def candidatos_itemizado_eett(indice, caso_id: str) -> list[dict]:
                                                    "cantidad": p["cantidad"]}, eett=None)
             continue
         vistos = set()
+        unidad_item = (p["unidad"] or "").strip().lower()
         for doc, n, segmento in menciones:
             for cant, unidad in PAT_UNIDAD.findall(segmento):
-                if (cant, unidad) in vistos:
+                unidad_norm = unidad.strip().lower()
+                if (cant, unidad_norm) in vistos:
                     break
-                vistos.add((cant, unidad))
-                if cant != p["cantidad"] or unidad != p["unidad"]:
+                vistos.add((cant, unidad_norm))
+                if cant != p["cantidad"] or unidad_norm != unidad_item:
                     agregar(tipo="inconsistencia_itemizado_eett", regla="cantidad_o_unidad",
                             codigo=p["codigo"],
                             itemizado={"doc_id": p["doc_id"], "unidad": p["unidad"],

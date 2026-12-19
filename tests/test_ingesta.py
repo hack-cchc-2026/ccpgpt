@@ -69,7 +69,7 @@ def test_rut_sembrado_en_pdf_no_llega_al_indice(tmp_path):
     shutil.copytree(FOTO_C01, foto)
     doc = pymupdf.open()
     doc.new_page().insert_text((50, 72), "Profesional Residente: Pedro Pablo Rojas, RUT 9.876.543-2")
-    doc.new_page()                                       # página escaneada: sin texto
+    _pagina_escaneada(doc)                               # página escaneada: imagen sin texto
     doc.save(foto / "BA-01.pdf")
     lic = json.loads((foto / "licitacion.json").read_text())
     import hashlib
@@ -86,11 +86,37 @@ def test_rut_sembrado_en_pdf_no_llega_al_indice(tmp_path):
     assert mapa == 2
 
 
-def test_pagina_vacia_marca_ocr(tmp_path):
+def _pagina_escaneada(doc):
+    pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 20, 20), False)
+    pix.clear_with(200)
+    doc.new_page().insert_image(pymupdf.Rect(50, 50, 300, 300), pixmap=pix)
+
+
+def test_pagina_escaneada_marca_ocr(tmp_path):
     doc = pymupdf.open()
-    doc.new_page()
+    _pagina_escaneada(doc)
     doc.save(tmp_path / "x.pdf")
-    assert paginas_pdf(tmp_path / "x.pdf")[0]["requiere_ocr"] is True
+    assert paginas_pdf(tmp_path / "x.pdf", ocr=(None, None))[0]["requiere_ocr"] is True
+
+
+def test_pagina_en_blanco_no_pide_ocr_y_deja_usar_cache(tmp_path):
+    """A07-09: una página sin texto ni imágenes no va al OCR ni invalida el caché."""
+    doc = pymupdf.open()
+    doc.new_page().insert_text((72, 72), "Texto ok de la bases")
+    doc.new_page()
+    f = tmp_path / "BA-01.pdf"
+    doc.save(f)
+    import hashlib
+    (tmp_path / "licitacion.json").write_text(json.dumps({"codigo": "B", "documentos": [
+        {"doc_id": "BA-01", "archivo": "BA-01.pdf", "tipo": "bases_administrativas",
+         "sha256": hashlib.sha256(f.read_bytes()).hexdigest()}]}))
+    llamadas = []
+    ind = Indice(sqlite3.connect(":memory:"), ocr=("mock", lambda pg: llamadas.append(1) or ""),
+                 cache_ocr=tmp_path / "c")
+    primera = ind.ingerir_foto("B", tmp_path)
+    assert primera["BA-01"]["requieren_ocr"] == 0 and not llamadas
+    assert ind.lectura("B", "BA-01", 2) == "en_blanco"
+    assert ind.ingerir_foto("B", tmp_path)["BA-01"].get("cache") is True
 
 
 def test_bip_no_se_confunde_con_rut():

@@ -7,7 +7,7 @@ import { ACCIONES } from '../ui/acciones.ts'
 import { EtiquetaDecision } from '../ui/comunes.tsx'
 import { useCaso } from '../ui/contexto.ts'
 import { MapaRevision } from '../ui/graficos.tsx'
-import { ICONO_SEV, ETIQUETA_DOC, ETIQUETA_HERRAMIENTA, ETIQUETA_TIPO, formatoUSD } from '../formato.ts'
+import { ICONO_SEV, ETIQUETA_DOC, ETIQUETA_HERRAMIENTA, ETIQUETA_TIPO, esRechazoF4, formatoUSD, textoErrorPaso } from '../formato.ts'
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString()
 
@@ -105,7 +105,8 @@ function BarraAgente({ corrida, onLanzar }: { corrida: ReturnType<typeof useCorr
     return {
       vueltas: llamadas.length,
       costo: llamadas.reduce((s, p) => s + (p.costo_usd ?? 0), 0),
-      rechazos: corrida.pasos.filter((p) => p.is_error).length,
+      rechazos: corrida.pasos.filter(esRechazoF4).length,
+      errores: corrida.pasos.filter((p) => p.is_error && !esRechazoF4(p)).length,
     }
   }, [corrida.pasos])
   const ultimo = corrida.pasos.at(-1)
@@ -127,6 +128,7 @@ function BarraAgente({ corrida, onLanzar }: { corrida: ReturnType<typeof useCorr
             <span className="tenue">
               {formatoUSD(resumen.costo)}
               {resumen.rechazos > 0 && <> · <span style={{ color: 'var(--alta)' }}>{resumen.rechazos} cita rechazada{resumen.rechazos > 1 ? 's' : ''}</span></>}
+              {resumen.errores > 0 && <> · {resumen.errores} error{resumen.errores > 1 ? 'es' : ''} de herramienta</>}
             </span>
           )}
         </div>
@@ -169,7 +171,7 @@ function Pasos({ corrida }: { corrida: ReturnType<typeof useCorrida> }) {
         ) : p.is_error ? (
           <li key={p.id} className="paso paso--error">
             <span className="paso__ic">✕</span>
-            <span>El verificador rechazó una cita{p.error_msg && <small>{p.error_msg}</small>}</span>
+            <span>{textoErrorPaso(p)}{p.error_msg && <small>{p.error_msg}</small>}</span>
           </li>
         ) : (
           <li key={p.id} className="paso"><span className="paso__ic">·</span>{ETIQUETA_HERRAMIENTA[p.herramienta ?? ''] ?? p.herramienta}</li>
@@ -247,7 +249,9 @@ function Visor({ caso, documentos, doc, pagina, cita, onCambiar }: {
   const citaN = useMemo(() => (cita ? normalizar(cita) : ''), [cita])
   const marcar = useCallback(({ str }: { str: string }) => {
     const n = normalizar(str)
-    return citaN && n.length > 3 && (citaN.includes(n) || n.includes(citaN)) ? `<mark class="cita-marca">${str}</mark>` : str
+    // react-pdf inyecta esto como HTML: el texto del PDF es dato y se escapa (A10-16)
+    const seguro = str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+    return citaN && n.length > 3 && (citaN.includes(n) || n.includes(citaN)) ? `<mark class="cita-marca">${seguro}</mark>` : seguro
   }, [citaN])
 
   if (!actual) {

@@ -5,7 +5,7 @@ casi defectos marcados, costo y caché."""
 def _citas(h: dict) -> list[dict]:
     """Cita principal más las adicionales (hallazgos con conflicto entre documentos)."""
     return [{"doc_id": h["doc_id"], "pagina": h["pagina"], "cita_textual": h["cita_textual"]},
-            *h.get("citas_adicionales", [])]
+            *(h.get("citas_adicionales") or [])]
 
 
 def _calza(h: dict, d: dict) -> bool:

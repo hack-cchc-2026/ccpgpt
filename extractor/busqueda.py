@@ -22,8 +22,9 @@ import unicodedata
 from datetime import date
 from itertools import zip_longest
 
+from agente.ingesta.pii import tapar_contactos
 from extractor.normalizar import CODIGO
-from extractor.red import Respuesta, con_consulta, get, post_buscador
+from extractor.red import ErrorRed, Respuesta, con_consulta, get, post_buscador
 
 POR_PAGINA = 10
 MAX_PAGINAS = 30
@@ -89,7 +90,13 @@ def region_de_comuna(comuna: str) -> int | None:
         from pathlib import Path
         ruta = Path(__file__).with_name("comunas.json")
         _COMUNAS = json.loads(ruta.read_text(encoding="utf-8"))["comunas"]
-    return _COMUNAS.get(_plano(comuna))
+    return _COMUNAS.get(_plano(comuna)) or _COMUNAS.get(_sin_signos(comuna)) or next(
+        (r for c, r in _COMUNAS.items() if _sin_signos(c) == _sin_signos(comuna)), None)
+
+
+def _sin_signos(s: str) -> str:
+    """«O'Higgins», «O’Higgins» y «Llay-Llay» se comparan como «o higgins» y «llay llay»."""
+    return re.sub(r"\s+", " ", re.sub(r"['’\-]+", " ", _plano(s))).strip()
 
 
 class ErrorBusqueda(Exception):
@@ -129,8 +136,13 @@ def _variantes(palabra: str) -> list[str]:
         otra = p[:-6] + "ción"
     elif bajo.endswith("cion"):
         otra = p[:-4] + "ciones"
-    elif bajo.endswith(("es",)) and bajo[-3] not in "aeiou":
-        otra = p[:-2]
+    elif bajo.endswith("es") and bajo[-3] not in "aeiou":
+        # «puentes»→«puente», «calles»→«calle»: el plural en -es de una palabra en -e solo
+        # quita la s. Tras d, l, n, r, j, y el singular puede terminar en consonante
+        # («redes»→«red», «hospitales»→«hospital») o en -e («sedes»→«sede»): van las dos.
+        if bajo[-3] in "dlnrjy" and bajo[-4] in "aeiou":
+            return [p, p[:-1], p[:-2]]
+        otra = p[:-1]
     elif bajo.endswith("s"):
         otra = p[:-1]
     elif bajo[-1] in "aeiou":
@@ -230,8 +242,8 @@ def leer_resultados(pagina_html: str) -> tuple[int | None, list[dict]]:
         codigo = cod[1].strip()
         salida.append({
             "codigo": codigo,
-            "nombre": _texto(nombre[1]) if nombre else None,
-            "descripcion": (_texto(desc[1])[:400] if desc else None),
+            "nombre": tapar_contactos(_texto(nombre[1])) if nombre else None,
+            "descripcion": (tapar_contactos(_texto(desc[1]))[:400] if desc else None),
             "tipo": _texto(tipo[1]) if tipo else None,
             "estado": _texto(estado[1]) if estado else None,
             "monto": _texto(monto[1]) if monto else None,
@@ -273,6 +285,8 @@ def resolver_comprador(nombre: str, obtener_get=get) -> list[dict]:
         datos = json.loads(r.cuerpo.decode("utf-8", errors="replace")) if r.estado == 200 else None
     except ValueError:
         datos = None
+    if r.estado != 200:
+        raise ErrorRed(f"El buscador de organismos de Mercado Público respondió HTTP {r.estado}")
     if not isinstance(datos, list):
         raise ErrorBusqueda("No pude consultar los organismos compradores. Intenta más tarde "
                             "o busca el nombre del organismo como palabra.")
@@ -375,7 +389,7 @@ def buscar(palabras: list[str] | None = None, texto: str = "", region: str | int
                                         f["presupuesto"], f["cierre"], f["desde"], f["hasta"]))
         paginas += 1
         if r.estado != 200:
-            raise ErrorBusqueda(f"El buscador respondió HTTP {r.estado}. Intenta más tarde.")
+            raise ErrorRed(f"El buscador de Mercado Público respondió HTTP {r.estado}")
         total, filas = leer_resultados(r.cuerpo.decode("utf-8", errors="replace"))
         if total is None and not filas:
             raise ErrorBusqueda("No pude leer la respuesta del buscador: Mercado Público "
@@ -393,6 +407,7 @@ def buscar(palabras: list[str] | None = None, texto: str = "", region: str | int
     comunas = list(dict.fromkeys(comunas or []))
     totales, descartadas, sin_monto, por_consulta, vistos = {}, 0, 0, [], set()
     sin_monto_cod: list[str] = []
+    sin_monto_vistos: set[str] = set()
 
     def recorrer(q: str, lugares: list[str] | None, cupo: int, tope: int, primera=None):
         nonlocal descartadas, sin_monto
@@ -407,7 +422,8 @@ def buscar(palabras: list[str] | None = None, texto: str = "", region: str | int
                     descartadas += 1
                     continue
                 if not en_rango(f):
-                    if f.get("monto_clp") is None and f["codigo"] not in sin_monto_cod:
+                    if f.get("monto_clp") is None and f["codigo"] not in sin_monto_vistos:
+                        sin_monto_vistos.add(f["codigo"])
                         sin_monto += 1
                         sin_monto_cod.append(f"{f['codigo']} ({f.get('tipo')})")
                     continue
@@ -452,12 +468,15 @@ def buscar(palabras: list[str] | None = None, texto: str = "", region: str | int
                       f"filtro de monto; su tipo da el rango en UTM (L1 <100, LE 100-1000, LP "
                       f"1000-2000, LQ 2000-5000, LR >5000, O1 obras MOP sin tramo): "
                       f"{', '.join(sin_monto_cod[:10])}. Menciónalas si el tipo puede superar el mínimo.")
+    # Primero las que nombran un término (orden estable: dentro de cada grupo se respeta el pedido).
+    intercalados.sort(key=lambda r: "coincidencias" in r and "nombre" not in r["coincidencias"])
     debiles = [r["codigo"] for r in intercalados[:max_resultados]
                if "coincidencias" in r and "nombre" not in r["coincidencias"]]
     if debiles:
         avisos.append(f"{len(debiles)} resultados no tienen ningún término en el nombre (calzan por "
                       f"la descripción, el organismo o texto que no se ve aquí): revisa si de "
-                      f"verdad son lo pedido antes de mostrarlos ({', '.join(debiles[:8])}).")
+                      f"verdad son lo pedido antes de mostrarlos ({', '.join(debiles[:8])}). Van al final "
+                      f"de la lista.")
     if not intercalados and not avisos:
         avisos.append("Sin resultados. Prueba sinónimos o variantes en palabras, quita filtros "
                       "o cambia el estado.")

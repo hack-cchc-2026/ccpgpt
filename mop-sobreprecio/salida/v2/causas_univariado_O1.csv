@@ -1,0 +1,56 @@
+hipotesis,categoria,n,mediana_brecha,pct_sobre_1,pct_sobre_1_2,pct_desierta
+H1 Semestre de publicación,2019-S1,235,1.01,51.5,9.8,2.1
+H1 Semestre de publicación,2019-S2,239,1.049,70.7,15.1,3.8
+H1 Semestre de publicación,2020-S1,194,0.989,48.5,15.5,5.2
+H1 Semestre de publicación,2020-S2,448,1.01,51.6,17.4,4.5
+H1 Semestre de publicación,2021-S1,198,1.041,58.1,18.2,7.6
+H1 Semestre de publicación,2021-S2,234,1.084,62.4,25.2,8.5
+H1 Semestre de publicación,2022-S1,153,1.109,64.1,35.9,6.5
+H1 Semestre de publicación,2022-S2,268,1.154,74.6,42.5,9.0
+H1 Semestre de publicación,2023-S1,111,1.153,79.3,37.8,11.7
+H1 Semestre de publicación,2023-S2,223,1.164,72.2,44.4,4.5
+H1 Semestre de publicación,2024-S1,239,1.117,75.3,29.3,6.7
+H1 Semestre de publicación,2024-S2,185,1.093,70.8,35.7,8.1
+H2 Presupuesto redondeado,detallado (3+ cifras),2568,1.071,64.0,26.0,6.0
+H2 Presupuesto redondeado,redondeado (1-2 cifras),159,1.028,56.6,25.8,7.5
+H3 Tipo de obra,pavimentacion / camino basico,916,1.079,65.7,24.3,5.9
+H3 Tipo de obra,conservacion vial,582,1.045,59.5,21.1,5.0
+H3 Tipo de obra,otro,440,1.101,68.6,31.6,9.1
+H3 Tipo de obra,"hidraulica (cauces, riego, aguas lluvia)",269,0.958,45.0,18.6,4.5
+H3 Tipo de obra,portuaria / borde costero,156,1.165,89.7,44.2,4.5
+H3 Tipo de obra,edificacion,124,1.051,62.9,29.8,11.3
+H3 Tipo de obra,aeroportuaria,101,0.947,37.6,15.8,1.0
+H3 Tipo de obra,puente,84,1.131,84.5,38.1,8.3
+H3 Tipo de obra,agua potable / saneamiento,48,1.122,68.8,33.3,6.2
+H3 Tipo de obra,emergencia,7,0.944,42.9,42.9,0.0
+H4 Dirección MOP,Vialidad,1706,1.084,68.1,25.7,5.5
+H4 Dirección MOP,Obras Hidráulicas,364,0.958,42.6,18.4,5.5
+H4 Dirección MOP,Aeropuertos,253,0.965,42.3,15.8,2.0
+H4 Dirección MOP,Obras Portuarias,204,1.167,88.2,44.6,3.9
+H4 Dirección MOP,Arquitectura,193,1.088,64.8,36.3,20.2
+H4 Dirección MOP,Otra,5,1.044,80.0,20.0,40.0
+H4 Dirección MOP,DGA,2,1.24,100.0,50.0,0.0
+H5 Región,Región del Biobío,411,1.088,72.5,23.1,10.2
+H5 Región,Región de Valparaíso,260,0.943,36.9,10.4,3.1
+H5 Región,Región de Los Ríos,228,1.113,75.9,34.6,0.0
+H5 Región,Región de la Araucanía,218,1.104,73.9,31.2,0.0
+H5 Región,Región Aysén del General Carlos Ibáñez del Campo,192,1.023,53.6,26.0,6.8
+H5 Región,Región del Maule,183,1.161,78.1,39.3,10.9
+H5 Región,Región del Ñuble,176,1.078,65.3,21.6,18.8
+H5 Región,Región de Antofagasta,170,1.091,64.7,32.9,0.6
+H5 Región,Región Metropolitana de Santiago,158,1.031,57.0,24.1,7.6
+H5 Región,Región de Coquimbo,149,1.0,50.3,20.1,5.4
+H5 Región,Región de los Lagos,148,1.1,68.2,35.1,2.7
+H5 Región,Región de Atacama,107,1.069,72.0,22.4,4.7
+H5 Región,Región de Arica y Parinacota,101,1.022,55.4,23.8,5.9
+H5 Región,Región del Libertador General Bernardo O´Higgins,93,1.087,71.0,28.0,7.5
+H5 Región,Región de Magallanes y de la Antártica,70,1.032,55.7,24.3,8.6
+H5 Región,Región de Tarapacá,48,0.96,43.8,14.6,4.2
+H5 Región,Extranjero,15,1.068,66.7,33.3,0.0
+H6 Número de ofertas,4-5,847,1.056,61.9,22.9,3.3
+H6 Número de ofertas,6+,646,1.006,50.9,11.6,2.0
+H6 Número de ofertas,2,638,1.13,72.3,37.6,12.9
+H6 Número de ofertas,3,596,1.098,70.5,33.4,7.4
+H7 Tamaño,100 M - 1.000 M,1417,1.044,58.5,23.1,5.9
+H7 Tamaño,> 1.000 M,1262,1.099,70.0,29.5,6.2
+H7 Tamaño,< 100 M,48,0.983,45.8,18.8,12.5

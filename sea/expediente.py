@@ -4,6 +4,7 @@ Sirve igual para el HTML del servidor y para el que guarda el navegador (Ctrl+S)
 No guarda el nombre de la persona encargada ni los datos de contacto.
 """
 import re
+from html import unescape
 from html.parser import HTMLParser
 from urllib.parse import urljoin
 
@@ -15,8 +16,13 @@ def _limpio(s: str) -> str:
 
 
 def _iso(dmy: str) -> str | None:
-    m = re.search(r"\b(\d{2})/(\d{2})/(\d{4})", dmy or "")
-    return f"{m[3]}-{m[2]}-{m[1]}" if m else None
+    m = re.search(r"\b(\d{1,2})/(\d{1,2})/(\d{4})\b", dmy or "")
+    if not m:
+        return None
+    dia, mes, anio = int(m[1]), int(m[2]), int(m[3])
+    if not (1 <= mes <= 12 and 1 <= dia <= 31):
+        return None
+    return f"{anio:04d}-{mes:02d}-{dia:02d}"
 
 
 class _Tablas(HTMLParser):
@@ -24,40 +30,56 @@ class _Tablas(HTMLParser):
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
-        self.tablas, self._id, self._celda, self._url = {}, None, None, None
+        self.tablas = {}
+        self._pila = []  # [[id_tabla, celda_actual | None, url_actual | None], ...]
 
     def _cerrar(self):
-        if self._celda is not None:
-            self.tablas[self._id][-1].append((_limpio("".join(self._celda)), self._url))
-        self._celda, self._url = None, None
+        if self._pila and self._pila[-1][1] is not None:
+            tid, celda, url = self._pila[-1]
+            self.tablas[tid][-1].append((_limpio("".join(celda)), url))
+            self._pila[-1][1] = None
+            self._pila[-1][2] = None
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
         if tag == "table":
+            tid = a.get("id") or f"sin_id_{len(self.tablas)}"
+            if tid in self.tablas:
+                tid = f"{tid}_{len(self.tablas)}"
+            self.tablas[tid] = []
+            self._pila.append([tid, None, None])
+        elif self._pila and tag == "tr":
             self._cerrar()
-            self._id = a.get("id") or f"sin_id_{len(self.tablas)}"
-            self.tablas[self._id] = []
-        elif self._id and tag == "tr":
+            self.tablas[self._pila[-1][0]].append([])
+        elif self._pila and tag == "td" and self.tablas[self._pila[-1][0]]:
             self._cerrar()
-            self.tablas[self._id].append([])
-        elif self._id and tag == "td" and self.tablas[self._id]:
-            self._cerrar()
-            self._celda = []
-        elif self._celda is not None and not self._url:
+            self._pila[-1][1] = []
+            self._pila[-1][2] = None
+        elif self._pila and self._pila[-1][1] is not None and not self._pila[-1][2]:
             abre = re.search(r"window\.open\(\s*['\"]([^'\"]+)", a.get("onclick") or "")
             url = abre[1] if abre else a.get("href") if tag == "a" else None
             if url and not url.startswith(("#", "javascript")):
-                self._url = urljoin(BASE, url)
+                self._pila[-1][2] = urljoin(BASE, url)
 
     def handle_endtag(self, tag):
-        if tag in ("td", "tr", "table"):
+        if not self._pila:
+            return
+        if tag in ("td", "tr"):
             self._cerrar()
-        if tag == "table":
-            self._id = None
+        elif tag == "table":
+            self._cerrar()
+            tid, _, _ = self._pila.pop()
+            if self._pila and self._pila[-1][1] is not None:
+                for fila in self.tablas[tid]:
+                    for texto, url in fila:
+                        if texto:
+                            self._pila[-1][1].append(" " + texto + " ")
+                        if url and not self._pila[-1][2]:
+                            self._pila[-1][2] = url
 
     def handle_data(self, data):
-        if self._celda is not None:
-            self._celda.append(data)
+        if self._pila and self._pila[-1][1] is not None:
+            self._pila[-1][1].append(data)
 
 
 def leer_documentos(html: str) -> dict:
@@ -98,18 +120,17 @@ def leer_ficha(html: str) -> dict:
     html = re.sub(r"<!--.*?-->", " ", html, flags=re.S)
 
     def texto(h):
-        from html import unescape
         return _limpio(unescape(re.sub(r"<[^>]+>", " ", h)))
     campos = {}
     for m in re.finditer(r'<div class="col-md-3 col-sm-12">(.*?)</div>\s*<div class="col-md-9 col-sm-12">(.*?)</div>', html, re.S):
         campos[texto(m[1]).lower()] = texto(m[2])
-    forma = re.search(r"Forma de Presentaci[^:]{1,6}:\s*([^<]+)", html)
+    forma = re.search(r"Forma de Presentaci[^:<]{1,20}:\s*([^<]+)", html, re.I)
     descripcion = re.search(r'<div class="sg-description-file[^>]*>(.*?)</div>', html, re.S)
     ide = re.search(r"id_expediente=(\d+)", html)
 
     def campo(prefijo):
         return next((v for k, v in campos.items() if k.startswith(prefijo) and v), None)
     return {"id_expediente": ide[1] if ide else None, "nombre": campo("proyecto"),
-            "forma": _limpio(forma[1]) if forma else None, "tipologia": campo("tipo de proyecto"),
+            "forma": _limpio(unescape(forma[1])) if forma else None, "tipologia": campo("tipo de proyecto"),
             "inversion": campo("monto de inver"), "estado": campo("estado actual"),
             "descripcion": texto(descripcion[1])[:3000] if descripcion else None}

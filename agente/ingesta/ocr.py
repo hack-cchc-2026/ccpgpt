@@ -14,6 +14,7 @@ el texto crudo puede traer datos personales antes del borrado de F0).
 import json
 import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -52,6 +53,13 @@ def _vision():
 
 def _tesseract():
     if not shutil.which("tesseract"):
+        return None
+    try:                                   # sin el paquete de idioma español, cada página falla
+        idiomas = subprocess.run(["tesseract", "--list-langs"], capture_output=True, text=True,
+                                 timeout=10).stdout.split()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if "spa" not in idiomas:
         return None
 
     def reconocer(pagina) -> str:
@@ -92,7 +100,11 @@ class CacheOCR:
     def leer(self, sha: str, motor: str) -> dict[int, str]:
         if not self.carpeta or not self._ruta(sha, motor).exists():
             return {}
-        return {int(k): v for k, v in json.loads(self._ruta(sha, motor).read_text()).items()}
+        try:
+            datos = json.loads(self._ruta(sha, motor).read_text(encoding="utf-8"))
+            return {int(k): v for k, v in datos.items() if isinstance(v, str)}
+        except (OSError, ValueError, AttributeError):    # caché corrupto: se ignora y se rehace
+            return {}
 
     def guardar(self, sha: str, motor: str, textos: dict[int, str]):
         if not self.carpeta or not textos:

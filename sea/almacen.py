@@ -4,6 +4,7 @@
 - En línea (apagada, ver sea/red.py): el mismo resultado, consultando el SEIA.
 """
 import json
+import logging
 import os
 import re
 from datetime import datetime, timezone
@@ -11,6 +12,8 @@ from pathlib import Path
 
 from sea import red
 from sea.expediente import BASE, leer_documentos, leer_ficha
+
+_log = logging.getLogger(__name__)
 
 URL_BUSCADOR = BASE + "/busqueda/buscarProyecto.php"
 
@@ -43,7 +46,14 @@ def _decodificar(b: bytes) -> str:
 
 def _guardar(ide: str, ficha: dict | None, docs: dict | None, origen: str, dir_: Path) -> dict:
     ruta = dir_ / f"{ide}.json"
-    previo = json.loads(ruta.read_text(encoding="utf-8")) if ruta.exists() else {}
+    previo = {}
+    if ruta.exists():
+        try:
+            cargado = json.loads(ruta.read_text(encoding="utf-8"))
+            if isinstance(cargado, dict):
+                previo = cargado
+        except (ValueError, OSError) as e:
+            _log.warning("Se sobrescribe %s dañado al guardar expediente %s: %s", ruta.name, ide, e)
     exp = {**previo, "id_expediente": ide, "url": urls(ide)["ficha"], "origen": origen,
            "fecha_captura": datetime.now(timezone.utc).strftime("%Y-%m-%d")}
     if ficha:
@@ -51,7 +61,9 @@ def _guardar(ide: str, ficha: dict | None, docs: dict | None, origen: str, dir_:
     if docs:
         exp.update(docs)
     ruta.parent.mkdir(parents=True, exist_ok=True)
-    ruta.write_text(json.dumps(exp, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp = ruta.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(exp, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(ruta)
     return exp
 
 
@@ -63,18 +75,20 @@ def importar(ide, archivos, dir_: Path | None = None) -> dict:
         if red.es_bloqueo(t):
             raise red.ErrorSeia(f"{Path(a).name} es la página de bloqueo del SEIA, no el expediente. Ábrelo de nuevo.")
         d, f = leer_documentos(t), leer_ficha(t)
-        if d["hitos"] or d["documentos"]:
-            docs = d
-        elif f["nombre"]:
+        tiene_docs = bool(d["hitos"] or d["documentos"])
+        tiene_ficha = bool(f["nombre"])
+        if not tiene_docs and not tiene_ficha:
+            raise red.ErrorSeia(f"{Path(a).name} no parece la ficha ni los documentos de un expediente del SEIA.")
+        if tiene_ficha:
             if f["id_expediente"] and f["id_expediente"] != ide:
                 raise red.ErrorSeia(f"{Path(a).name} es del expediente {f['id_expediente']}, no del {ide}.")
             ficha = f
-        else:
-            raise red.ErrorSeia(f"{Path(a).name} no parece la ficha ni los documentos de un expediente del SEIA.")
-        duenos = set(re.findall(r"(?:EIA|DIA)_(\d+)_DOC|admin_seia_web/archivos/(\d+)_", t))
-        duenos = {x for par in duenos for x in par if x}
-        if docs is d and duenos and ide not in duenos:
-            raise red.ErrorSeia(f"{Path(a).name} es del expediente {', '.join(sorted(duenos))}, no del {ide}.")
+        if tiene_docs:
+            duenos = set(re.findall(r"(?:EIA|DIA)_(\d+)_DOC|admin_seia_web/archivos/(\d+)_", t))
+            duenos = {x for par in duenos for x in par if x}
+            if duenos and ide not in duenos:
+                raise red.ErrorSeia(f"{Path(a).name} es del expediente {', '.join(sorted(duenos))}, no del {ide}.")
+            docs = d
     if not ficha and not docs:
         raise red.ErrorSeia("No se indicó ninguna página guardada.")
     return _guardar(ide, ficha, docs, "guardado desde el navegador", dir_ or carpeta())
@@ -105,8 +119,31 @@ def buscar_en_linea(nombre: str, dir_: Path | None = None, pedir=red.pedir) -> l
 
 def leer(ide, dir_: Path | None = None) -> dict | None:
     ruta = (dir_ or carpeta()) / f"{validar_id(ide)}.json"
-    return json.loads(ruta.read_text(encoding="utf-8")) if ruta.exists() else None
+    if not ruta.exists():
+        return None
+    try:
+        data = json.loads(ruta.read_text(encoding="utf-8"))
+    except (ValueError, OSError) as e:
+        raise red.ErrorSeia(
+            f"El archivo del expediente {ruta.name} está dañado o ilegible. Reimpórtalo con «python -m sea importar»."
+        ) from e
+    if not isinstance(data, dict):
+        raise red.ErrorSeia(
+            f"El archivo del expediente {ruta.name} tiene formato inválido. Reimpórtalo con «python -m sea importar»."
+        )
+    return data
 
 
 def guardados(dir_: Path | None = None) -> list[dict]:
-    return [json.loads(r.read_text(encoding="utf-8")) for r in sorted((dir_ or carpeta()).glob("[0-9]*.json"))]
+    salida = []
+    for r in sorted((dir_ or carpeta()).glob("[0-9]*.json")):
+        try:
+            data = json.loads(r.read_text(encoding="utf-8"))
+        except (ValueError, OSError) as e:
+            _log.warning("Se omite expediente SEIA dañado %s: %s", r.name, e)
+            continue
+        if not isinstance(data, dict) or not data.get("id_expediente"):
+            _log.warning("Se omite expediente SEIA inválido %s.", r.name)
+            continue
+        salida.append(data)
+    return salida

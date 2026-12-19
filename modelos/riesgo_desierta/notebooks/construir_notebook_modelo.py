@@ -85,7 +85,9 @@ BIN = ["obra_publica","subcontratacion","dos_etapas","toma_razon","ofertas_tecni
 d = d.with_columns([pl.col(b).fill_null(0).cast(pl.Float64) for b in BIN])
 NUM = ["log10_monto_clp","dias_publicacion","dias_preguntas","duracion_contrato_dias","duracion_faltante","log_n_items","anio","hist_tasa_unidad","log_hist_n"]
 CAT = {"tramo_monto": "20-50", "institucion": "MOP", "rubro": "Otros", "tipo": "LE"}   # categoría de referencia
-d = d.with_columns(pl.col("log10_monto_clp").fill_null(pl.col("log10_monto_clp").median()))
+# Mediana solo del entrenamiento (2020-2023): usar todo el dataset filtra información de prueba.
+med_monto = d.filter(pl.col("anio") <= 2023)["log10_monto_clp"].median()
+d = d.with_columns(pl.col("log10_monto_clp").fill_null(med_monto))
 d = d.sort("NroLicitacion")   # orden fijo: polars group_by no garantiza orden y eso cambiaba los folds y remuestreos
 train, test = d.filter(pl.col("anio") <= 2023), d.filter(pl.col("anio") >= 2024)
 pl.DataFrame({"conjunto": ["entrenamiento 2020–2023", "prueba 2024–2025"], "licitaciones": [train.height, test.height],
@@ -283,6 +285,8 @@ modelo = {"nombre": "M7 riesgo de licitación desierta", "entrenamiento": "2020-
           "coeficientes": {k: float(v) for k, v in m7.params.items()},
           "estandarizacion": {c: {"media": float(sc.mean_[i]), "desv": float(sc.scale_[i])} for c, i in zip(num_usadas, idx)},
           "historial": {"A": A, "P0": float(P0)}, "tramos_millones": TR,
+          # predecir.py la usa para montos en otra moneda o sin monto
+          "imputacion_log10_monto_otra_moneda": float(med_monto),
           "instituciones": ["MOP", "SERVIU", "MINVU Subsecretaría", "Otra"]}
 os.makedirs("modelo", exist_ok=True)
 json.dump(modelo, open("modelo/modelo_m7.json", "w", encoding="utf-8"), ensure_ascii=False, indent=2)

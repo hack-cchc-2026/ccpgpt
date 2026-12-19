@@ -1,7 +1,7 @@
 """Tipos del harness. Sin campos dict (no los admite messages.parse)."""
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 Modo = Literal["mandante", "ofertante"]
 EstadoRevision = Literal["esperando_aprobacion", "incompleta", "rechazada"]
@@ -49,9 +49,11 @@ class Resultado(BaseModel):
     motivo: str | None = None
 
 
-# --- Enrutador (Condición 1 vs Condición 2) y puertos desconectados -----------------
+# --- Enrutador (Condición 1 vs Condición 2) y puertos de presupuesto y riesgo -----------------
 
 Condicion = Literal["condicion_1_vida_proyecto", "condicion_2_dato_especifico"]
+# Qué pidió la persona, además de la condición: decide los pasos del plan.
+Intencion = Literal["vida", "revision", "riesgo", "presupuesto", "busqueda", "dato"]
 FuenteSugerida = Literal["MP", "BIP", "SEIA"]
 EstadoModuloParalelo = Literal["pendiente_integracion", "conectado"]
 
@@ -63,11 +65,26 @@ class DecisionRuta(BaseModel):
     pregunta_usuario: str | None
     modo: Modo | None
     codigo_mp: str | None
+    codigos_mp: list[str] | None = None
     codigo_bip: str | None
     consulta_proyecto: str | None
     dato_solicitado: str | None
     fuentes: list[FuenteSugerida]
     motivo: str
+    # Constructora sin código MP: simula con el monto que entrega (en CLP o UF).
+    monto_clp: int | None = None
+    monto_uf: float | None = None
+    institucion: Literal["MOP", "SERVIU", "MINVU Subsecretaría", "Otra"] | None = None
+    # Pedido de búsqueda sin código ni BIP: el plan parte por licitaciones_buscar.
+    buscar_licitacion: bool = False
+    region: str | None = None
+    zona: Literal["chiloe"] | None = None
+    comprador: str | None = None
+    terminos_busqueda: list[str] | None = None
+    # Opcionales del enrutador determinista (el LLM puede omitirlos).
+    intenciones: list[Intencion] = Field(default_factory=list)
+    codigos_mp_adicionales: list[str] = Field(default_factory=list)
+    fecha_base: str | None = None
 
 
 class ModuloDesconectado(BaseModel):

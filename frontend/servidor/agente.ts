@@ -41,7 +41,32 @@ interface Corrida {
   proceso: ChildProcess
 }
 
-const SEGURO = /^[A-Za-z0-9_-]+$/
+// Identificadores de caso o cliente: sin guion inicial, así no pasan como flags a la CLI (A10-12).
+const SEGURO = /^[A-Za-z0-9][A-Za-z0-9_-]*$/
+const CLIENTES_CONECTOR = ['todos', 'claude_desktop', 'claude_code', 'vscode', 'cursor', 'codex', 'gemini_cli']
+
+/** Error del pedido HTTP (cuerpo o parámetro inválido): responde 400, no 500. */
+class ErrorEntrada extends Error {}
+
+const esTexto = (v: unknown): v is string => typeof v === 'string'
+
+/** calculo_ids y citas_adicionales se guardan como JSON en SQLite: la API los entrega como listas. */
+export function conListas(filas: Record<string, unknown>[]) {
+  return filas.map((h) => {
+    const lista = (v: unknown) => {
+      if (Array.isArray(v)) return v
+      try { const x = JSON.parse(String(v ?? '[]')); return Array.isArray(x) ? x : [] } catch { return [] }
+    }
+    return { ...h, calculo_ids: lista(h.calculo_ids), citas_adicionales: lista(h.citas_adicionales) }
+  })
+}
+
+/** Columnas de hallazgos que existen en esta base (las antiguas no tienen citas_adicionales). */
+function columnasHallazgos(db: DatabaseSync) {
+  const hay = new Set((db.prepare('PRAGMA table_info(hallazgos)').all() as { name: string }[]).map((c) => c.name))
+  return ['hallazgo_id', 'modulo', 'tipo', 'severidad', 'doc_id', 'pagina', 'cita_textual', 'explicacion',
+    'calculo_ids', 'citas_adicionales', 'candidato_id', 'estado'].filter((c) => hay.has(c)).join(', ')
+}
 const MODULOS = ['C']
 const INTERVALO_MS = 400
 
@@ -68,7 +93,8 @@ function entornoLimpio(): NodeJS.ProcessEnv {
 }
 
 function iniciarLogin(cliente: string): Promise<{ estado: string; url: string | null; mensaje: string }> {
-  const cmd = COMANDOS_LOGIN[cliente]
+  // Object.hasOwn: «constructor» o «__proto__» no son clientes (antes daban un error 500).
+  const cmd = Object.hasOwn(COMANDOS_LOGIN, cliente) ? COMANDOS_LOGIN[cliente] : undefined
   if (!cmd) return Promise.resolve({ estado: 'error', url: null, mensaje: `Cliente desconocido: ${cliente}` })
   logins.get(cliente)?.proceso.kill()
   const proceso = spawn(cmd[0], cmd[1], { env: entornoLimpio(), stdio: ['pipe', 'pipe', 'pipe'] })
@@ -153,11 +179,8 @@ export function crearPuente(opciones: Opciones) {
         (db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as { name: string }[]).map((t) => t.name),
       )
       const hallazgos = tablas.has('hallazgos')
-        ? (db
-            .prepare(
-              `SELECT hallazgo_id, modulo, tipo, severidad, doc_id, pagina, cita_textual, explicacion, candidato_id, estado
-               FROM hallazgos WHERE caso_id = ? ORDER BY hallazgo_id`,
-            )
+        ? conListas(db
+            .prepare(`SELECT ${columnasHallazgos(db)} FROM hallazgos WHERE caso_id = ? ORDER BY hallazgo_id`)
             .all(caso) as Record<string, unknown>[])
         : []
       const candidatos = tablas.has('candidatos')
@@ -289,12 +312,9 @@ export function crearPuente(opciones: Opciones) {
             .all(desdePaso)
         : []
       const hallazgos = tablas.has('hallazgos')
-        ? db
-            .prepare(
-              `SELECT hallazgo_id, modulo, tipo, severidad, doc_id, pagina, cita_textual, explicacion, candidato_id, estado
-               FROM hallazgos ORDER BY hallazgo_id`,
-            )
-            .all()
+        ? conListas(db
+            .prepare(`SELECT ${columnasHallazgos(db)} FROM hallazgos ORDER BY hallazgo_id`)
+            .all() as Record<string, unknown>[])
         : []
       const candidatos = tablas.has('candidatos')
         ? db.prepare('SELECT candidato_id, modulo, tipo, estado, motivo FROM candidatos ORDER BY candidato_id').all()
@@ -367,7 +387,17 @@ export function crearPuente(opciones: Opciones) {
   async function leerCuerpo(req: IncomingMessage) {
     let texto = ''
     for await (const parte of req) texto += parte
-    return texto ? JSON.parse(texto) : {}
+    if (!texto) return {}
+    let cuerpo: unknown
+    try {
+      cuerpo = JSON.parse(texto)
+    } catch {
+      throw new ErrorEntrada('el cuerpo del pedido no es JSON válido')
+    }
+    if (!cuerpo || typeof cuerpo !== 'object' || Array.isArray(cuerpo)) {
+      throw new ErrorEntrada('el cuerpo del pedido debe ser un objeto JSON')
+    }
+    return cuerpo as Record<string, unknown>
   }
 
   function json(res: ServerResponse, estado: number, datos: unknown) {
@@ -541,14 +571,21 @@ export function crearPuente(opciones: Opciones) {
       // POST /api/ia/login {cliente}: inicia sesión en Claude Code o Codex con la cuenta de la empresa
       if (req.method === 'POST' && partes[1] === 'ia' && partes[2] === 'login' && partes.length === 3) {
         const { cliente } = await leerCuerpo(req)
-        return json(res, 200, await iniciarLogin(String(cliente)))
+        if (!esTexto(cliente) || !Object.hasOwn(COMANDOS_LOGIN, cliente)) {
+          return json(res, 400, { error: `cliente inválido; usa uno de: ${Object.keys(COMANDOS_LOGIN).join(', ')}` })
+        }
+        return json(res, 200, await iniciarLogin(cliente))
       }
       // POST /api/ia/login/codigo {cliente, codigo}: el código que muestra la página de Claude tras autorizar
       if (req.method === 'POST' && partes[1] === 'ia' && partes[2] === 'login' && partes[3] === 'codigo') {
         const { cliente, codigo } = await leerCuerpo(req)
         const l = logins.get(String(cliente))
         if (!l || l.estado !== 'esperando') return json(res, 409, { error: 'No hay un inicio de sesión en curso.' })
-        l.proceso.stdin?.write(`${String(codigo).trim()}\n`)
+        // Una sola línea: un salto de línea dentro del código mandaría más entradas al CLI.
+        if (!esTexto(codigo) || !codigo.trim() || /[\r\n\x00-\x1f]/.test(codigo.trim())) {
+          return json(res, 400, { error: 'el código debe ser una sola línea de texto' })
+        }
+        l.proceso.stdin?.write(`${codigo.trim()}\n`)
         return json(res, 200, { ok: true })
       }
       // GET /api/ia/login/estado?cliente=: esperando | listo | error
@@ -627,7 +664,9 @@ export function crearPuente(opciones: Opciones) {
       // POST /api/conector/instalar | /api/conector/desinstalar {cliente}
       if (req.method === 'POST' && partes[1] === 'conector' && (partes[2] === 'instalar' || partes[2] === 'desinstalar') && partes.length === 3) {
         const { cliente } = await leerCuerpo(req)
-        if (!cliente || !SEGURO.test(cliente)) return json(res, 400, { error: 'cliente inválido' })
+        if (!esTexto(cliente) || !CLIENTES_CONECTOR.includes(cliente)) {
+          return json(res, 400, { error: `cliente inválido; usa uno de: ${CLIENTES_CONECTOR.join(', ')}` })
+        }
         try {
           return json(res, 200, await correrConectorCli([partes[2], cliente]))
         } catch (err) {
@@ -647,12 +686,21 @@ export function crearPuente(opciones: Opciones) {
 
       // GET /api/casos/:caso/docs/:archivo
       if (req.method === 'GET' && partes[1] === 'casos' && partes[3] === 'docs' && partes.length === 5) {
-        const [caso, archivo] = [partes[2], decodeURIComponent(partes[4])]
+        let archivo: string
+        try {
+          archivo = decodeURIComponent(partes[4])
+        } catch {
+          return json(res, 400, { error: 'nombre de archivo mal codificado' })
+        }
+        const caso = partes[2]
         const ubic = dirFotoCaso(caso)
         if (!ubic) return json(res, 400, { error: 'caso inválido' })
-        const doc = licitacion(caso).documentos.find((d: { archivo: string }) => d.archivo === archivo)
+        const doc = (licitacion(caso).documentos ?? []).find((d: { archivo: string }) => d.archivo === archivo)
         if (!doc) return json(res, 404, { error: 'documento no listado en licitacion.json' })
-        const ruta = path.join(ubic.dir, doc.archivo)
+        // licitacion.json es dato: un «archivo» con ../ no puede leer fuera de la foto (A10-11)
+        const base = path.resolve(ubic.dir)
+        const ruta = path.resolve(base, String(doc.archivo))
+        if (!ruta.startsWith(base + path.sep)) return json(res, 400, { error: 'archivo inválido' })
         if (!fs.existsSync(ruta)) return json(res, 404, { error: 'archivo no encontrado en disco' })
         const ext = path.extname(archivo).toLowerCase()
         res.setHeader('Content-Type', MIME[ext] ?? 'application/octet-stream')
@@ -662,8 +710,12 @@ export function crearPuente(opciones: Opciones) {
       // POST /api/corridas {caso, modulo, cliente}
       if (req.method === 'POST' && partes[1] === 'corridas' && partes.length === 2) {
         const { caso, modulo = 'C', cliente = 'vivo' } = await leerCuerpo(req)
+        if (!esTexto(caso) || !esTexto(modulo) || !esTexto(cliente)) {
+          return json(res, 400, { error: 'caso, modulo y cliente deben ser texto' })
+        }
         const modosValidos = modosDisponibles()
-        if (!SEGURO.test(caso ?? '') || !fs.existsSync(path.join(casosDir, caso))) {
+        // Sin foto/licitacion.json la corrida fallaría al partir: se rechaza aquí (A10-12).
+        if (!SEGURO.test(caso) || !fs.existsSync(path.join(casosDir, caso, 'foto', 'licitacion.json'))) {
           const enFotos = caso && SEGURO.test(caso) && fs.existsSync(path.join(fotosDir, caso, 'licitacion.json'))
           return json(res, 400, {
             error: enFotos
@@ -672,7 +724,7 @@ export function crearPuente(opciones: Opciones) {
           })
         }
         if (!MODULOS.includes(modulo)) return json(res, 400, { error: `módulo no disponible: ${modulo}` })
-        if (!modosValidos.includes(cliente)) {
+        if (!modosValidos.includes(cliente as ModoCliente)) {
           return json(res, 400, {
             error: cliente === 'repetir'
               ? 'no hay grabaciones en evals/grabaciones/; graba una corrida primero con --cliente grabar'
@@ -682,7 +734,7 @@ export function crearPuente(opciones: Opciones) {
         if ([...corridas.values()].some((c) => c.estado === 'corriendo')) {
           return json(res, 409, { error: 'ya hay una corrida en curso' })
         }
-        return json(res, 201, resumen(lanzar(caso, modulo, cliente)))
+        return json(res, 201, resumen(lanzar(caso, modulo, cliente as ModoCliente)))
       }
 
       // GET /api/corridas/:id/eventos
@@ -702,6 +754,7 @@ export function crearPuente(opciones: Opciones) {
 
       return json(res, 404, { error: 'ruta no encontrada' })
     } catch (e) {
+      if (e instanceof ErrorEntrada || e instanceof URIError) return json(res, 400, { error: e.message })
       return json(res, 500, { error: String(e) })
     }
   }

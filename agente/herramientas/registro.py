@@ -7,6 +7,13 @@ import hashlib
 import json
 import sqlite3
 
+from agente.ingesta.pii import TablaPII, borrar_pii
+
+
+def _limpio(texto: str | None) -> str | None:
+    """Nada con RUT, correos, teléfonos o nombres llega en claro a la base del conector."""
+    return borrar_pii(texto, TablaPII()) if isinstance(texto, str) else texto
+
 ESQUEMA = """
 CREATE TABLE IF NOT EXISTS calculos (
     calculo_id TEXT PRIMARY KEY, caso_id TEXT, herramienta TEXT, entrada_json TEXT,
@@ -38,12 +45,31 @@ class Registro:
     # --- Cálculos ------------------------------------------------------------------
     def guardar_calculo(self, caso_id: str, herramienta: str, entrada: dict,
                         resultado: dict, prefijo: str) -> str:
+        # Inmutable (D14): conserva el id determinista por entrada si el resultado coincide,
+        # pero si cambian datos en vivo (mindicador/OCDS/INE) crea un id nuevo con hash del
+        # resultado para nunca sobrescribir un calculo_id ya citado por un hallazgo.
+        res_json = _limpio(json.dumps(resultado, sort_keys=True, ensure_ascii=False))
+        entrada = json.loads(_limpio(json.dumps(entrada, ensure_ascii=False)))
         base = json.dumps([caso_id, herramienta, entrada], sort_keys=True, ensure_ascii=False)
-        calculo_id = f"{prefijo}-{hashlib.sha256(base.encode()).hexdigest()[:6]}"
-        self.db.execute("INSERT OR REPLACE INTO calculos VALUES (?,?,?,?,?)",
+        semilla, largo = base, 6
+        while True:
+            calculo_id = f"{prefijo}-{hashlib.sha256(semilla.encode()).hexdigest()[:largo]}"
+            previo = self.db.execute(
+                "SELECT caso_id, resultado_json FROM calculos WHERE calculo_id=?", (calculo_id,)
+            ).fetchone()
+            if previo is None:
+                break
+            if previo == (caso_id, res_json):
+                return calculo_id
+            # El id ya existe con otro resultado o en otro caso (el id es global): se alarga el
+            # hash hasta dar con uno libre, en vez de devolver un id que no es de este caso.
+            semilla = json.dumps([caso_id, herramienta, entrada, res_json],
+                                 sort_keys=True, ensure_ascii=False)
+            largo += 2
+        self.db.execute("INSERT INTO calculos VALUES (?,?,?,?,?)",
                         (calculo_id, caso_id, herramienta,
                          json.dumps(entrada, ensure_ascii=False),
-                         json.dumps(resultado, ensure_ascii=False)))
+                         res_json))
         self.db.commit()
         return calculo_id
 
@@ -56,11 +82,25 @@ class Registro:
                                 [caso_id, *ids]).fetchall()
         return dict(filas)
 
+    def ultima_entrada(self, caso_id: str, herramienta: str) -> dict | None:
+        """Entrada del último cálculo de `herramienta` en el caso (None si no hay)."""
+        fila = self.db.execute("SELECT entrada_json FROM calculos WHERE caso_id=? AND herramienta=? "
+                               "ORDER BY rowid DESC LIMIT 1", (caso_id, herramienta)).fetchone()
+        return json.loads(fila[0]) if fila else None
+
+    def ultimo_resultado(self, caso_id: str, herramienta: str) -> tuple[str, dict] | None:
+        """(calculo_id, resultado) del último cálculo de `herramienta` en el caso."""
+        fila = self.db.execute("SELECT calculo_id, resultado_json FROM calculos WHERE caso_id=? AND "
+                               "herramienta=? ORDER BY rowid DESC LIMIT 1", (caso_id, herramienta)).fetchone()
+        return (fila[0], json.loads(fila[1])) if fila else None
+
     # --- Candidatos ----------------------------------------------------------------
     def guardar_candidatos(self, caso_id: str, candidatos: list[dict]):
-        self.db.execute("DELETE FROM candidatos WHERE caso_id=?", (caso_id,))
+        # Solo se reemplazan los abiertos: un candidato ya resuelto (hallazgo o descartado) conserva
+        # su estado y motivo al reabrir una foto actualizada, aunque la regla ya no lo genere.
+        self.db.execute("DELETE FROM candidatos WHERE caso_id=? AND estado='abierto'", (caso_id,))
         for c in candidatos:
-            self.db.execute("INSERT INTO candidatos (candidato_id, caso_id, modulo, tipo, "
+            self.db.execute("INSERT OR IGNORE INTO candidatos (candidato_id, caso_id, modulo, tipo, "
                             "datos_json) VALUES (?,?,?,?,?)",
                             (c["id"], caso_id, c["modulo"], c["tipo"],
                              json.dumps(c, ensure_ascii=False)))
@@ -71,25 +111,42 @@ class Registro:
                             "candidato_id=?", (caso_id, candidato_id)).fetchone()
         return {**json.loads(f[0]), "estado": f[1]} if f else None
 
-    def cerrar_candidato(self, caso_id: str, candidato_id: str, estado: str, motivo: str | None):
+    def cerrar_candidato(self, caso_id: str, candidato_id: str, estado: str, motivo: str | None,
+                         confirmar: bool = True):
         self.db.execute("UPDATE candidatos SET estado=?, motivo=? WHERE caso_id=? AND "
-                        "candidato_id=?", (estado, motivo, caso_id, candidato_id))
-        self.db.commit()
+                        "candidato_id=?", (estado, _limpio(motivo), caso_id, candidato_id))
+        if confirmar:
+            self.db.commit()
 
     # --- Hallazgos -----------------------------------------------------------------
-    def nuevo_hallazgo(self, caso_id: str, h: dict) -> str:
-        n = self.db.execute("SELECT COUNT(*) FROM hallazgos WHERE caso_id=?",
-                            (caso_id,)).fetchone()[0]
+    def registrar_hallazgo(self, caso_id: str, h: dict, entrada: dict) -> str:
+        """Hallazgo + cierre de su candidato + intento aceptado, en una sola transacción."""
+        try:
+            hid = self.nuevo_hallazgo(caso_id, h, confirmar=False)
+            if h.get("candidato_id"):
+                self.cerrar_candidato(caso_id, h["candidato_id"], "hallazgo", hid, confirmar=False)
+            self.intento(caso_id, "hallazgo_registrar", "aceptado", None, entrada, confirmar=False)
+        except BaseException:
+            self.db.rollback()
+            raise
+        self.db.commit()
+        return hid
+
+    def nuevo_hallazgo(self, caso_id: str, h: dict, confirmar: bool = True) -> str:
+        # Siguiente número tras el mayor existente (no COUNT+1: con huecos repetía ids).
+        n = self.db.execute("SELECT COALESCE(MAX(CAST(SUBSTR(hallazgo_id, 3) AS INTEGER)), 0) "
+                            "FROM hallazgos WHERE caso_id=?", (caso_id,)).fetchone()[0]
         hallazgo_id = f"H-{n + 1:03d}"
         self.db.execute(
             "INSERT INTO hallazgos (hallazgo_id, caso_id, modulo, tipo, severidad, doc_id, "
             "pagina, pagina_indicada, cita_textual, explicacion, calculo_ids, candidato_id, "
             "citas_adicionales) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (hallazgo_id, caso_id, h["modulo"], h["tipo"], h["severidad"], h["doc_id"],
-             h["pagina"], h["pagina_indicada"], h["cita_textual"], h["explicacion"],
+             h["pagina"], h["pagina_indicada"], h["cita_textual"], _limpio(h["explicacion"]),
              json.dumps(h["calculo_ids"]), h["candidato_id"],
              json.dumps(h.get("citas_adicionales") or [], ensure_ascii=False)))
-        self.db.commit()
+        if confirmar:
+            self.db.commit()
         return hallazgo_id
 
     def hallazgos(self, caso_id: str) -> list[dict]:
@@ -101,15 +158,17 @@ class Registro:
         salida = [dict(zip(cols, f)) for f in filas]
         for h in salida:
             h["citas_adicionales"] = json.loads(h["citas_adicionales"] or "[]")
+            h["calculo_ids"] = json.loads(h["calculo_ids"] or "[]")
         return salida
 
     # --- Intentos (para medir citas válidas antes del filtro) ------------------------
     def intento(self, caso_id: str, herramienta: str, resultado: str, motivo: str | None,
-                entrada: dict):
+                entrada: dict, confirmar: bool = True):
         self.db.execute("INSERT INTO intentos VALUES (?,?,?,?,?)",
-                        (caso_id, herramienta, resultado, motivo,
-                         json.dumps(entrada, ensure_ascii=False)))
-        self.db.commit()
+                        (caso_id, herramienta, resultado, _limpio(motivo),
+                         _limpio(json.dumps(entrada, ensure_ascii=False))))
+        if confirmar:
+            self.db.commit()
 
     def intentos(self, caso_id: str) -> list[dict]:
         filas = self.db.execute("SELECT herramienta, resultado, motivo FROM intentos "

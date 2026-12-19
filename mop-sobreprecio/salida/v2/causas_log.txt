@@ -1,0 +1,164 @@
+IVA posible (alguna oferta en 0,835-0,845) por tipo de licitación: {'O1': '146/2727', 'otra (LE, LP, ...)': '373/1264'}
+Mediana de la brecha por tipo de licitación y tamaño: {('O1', '< 100 M'): 0.983, ('O1', '100 M - 1.000 M'): 1.044, ('O1', '> 1.000 M'): 1.099, ('otra (LE, LP, ...)', '< 100 M'): 0.804, ('otra (LE, LP, ...)', '100 M - 1.000 M'): 0.8, ('otra (LE, LP, ...)', '> 1.000 M'): 1.281}
+Licitaciones de obra MOP 2019-2024, adjudicadas o desiertas, con 2+ ofertas y presupuesto: 3991
+Dispersión de la brecha: p10 0.74 | p25 0.82 | p50 0.98 | p75 1.15 | p90 1.35
+Brecha (mediana de ofertas / presupuesto): mediana 0.985 | sobre 1: 47% | sobre 1,2: 20%
+Con alguna oferta en 0,835-0,845 del presupuesto (posible IVA): 519
+
+UNIVARIADO: mediana de la brecha y % de licitaciones con la mediana de ofertas sobre el presupuesto
+  H1 Semestre de publicación
+    2019-S1: n=324 | mediana 0.979 | sobre 1 43.2% | sobre 1,2 10.2% | desierta 4.3%
+    2019-S2: n=375 | mediana 0.998 | sobre 1 49.9% | sobre 1,2 12.3% | desierta 3.2%
+    2020-S1: n=280 | mediana 0.953 | sobre 1 37.1% | sobre 1,2 13.2% | desierta 4.6%
+    2020-S2: n=555 | mediana 0.958 | sobre 1 43.1% | sobre 1,2 15.5% | desierta 4.3%
+    2021-S1: n=307 | mediana 0.96 | sobre 1 41.0% | sobre 1,2 13.7% | desierta 6.8%
+    2021-S2: n=326 | mediana 0.988 | sobre 1 47.5% | sobre 1,2 19.9% | desierta 7.1%
+    2022-S1: n=245 | mediana 0.954 | sobre 1 41.6% | sobre 1,2 23.3% | desierta 6.9%
+    2022-S2: n=378 | mediana 1.064 | sobre 1 55.6% | sobre 1,2 32.3% | desierta 8.2%
+    2023-S1: n=146 | mediana 1.101 | sobre 1 67.1% | sobre 1,2 32.9% | desierta 12.3%
+    2023-S2: n=383 | mediana 0.981 | sobre 1 46.5% | sobre 1,2 27.9% | desierta 4.2%
+    2024-S1: n=344 | mediana 1.018 | sobre 1 53.2% | sobre 1,2 20.6% | desierta 5.5%
+    2024-S2: n=328 | mediana 0.97 | sobre 1 44.8% | sobre 1,2 22.0% | desierta 8.5%
+  H2 Presupuesto redondeado
+    detallado (3+ cifras): n=2932 | mediana 1.045 | sobre 1 57.5% | sobre 1,2 23.4% | desierta 5.9%
+    redondeado (1-2 cifras): n=1059 | mediana 0.807 | sobre 1 17.3% | sobre 1,2 9.4% | desierta 6.0%
+  H3 Tipo de obra
+    pavimentacion / camino basico: n=1096 | mediana 1.056 | sobre 1 58.9% | sobre 1,2 22.8% | desierta 6.6%
+    otro: n=953 | mediana 0.914 | sobre 1 36.1% | sobre 1,2 17.2% | desierta 7.3%
+    conservacion vial: n=828 | mediana 0.978 | sobre 1 45.0% | sobre 1,2 16.4% | desierta 4.8%
+    hidraulica (cauces, riego, aguas lluvia): n=498 | mediana 0.847 | sobre 1 27.3% | sobre 1,2 11.4% | desierta 3.4%
+    edificacion: n=187 | mediana 0.982 | sobre 1 44.9% | sobre 1,2 21.9% | desierta 9.6%
+    portuaria / borde costero: n=160 | mediana 1.153 | sobre 1 87.5% | sobre 1,2 43.1% | desierta 5.0%
+    aeroportuaria: n=107 | mediana 0.922 | sobre 1 35.5% | sobre 1,2 15.0% | desierta 0.9%
+    puente: n=89 | mediana 1.127 | sobre 1 80.9% | sobre 1,2 37.1% | desierta 7.9%
+    agua potable / saneamiento: n=56 | mediana 1.08 | sobre 1 60.7% | sobre 1,2 30.4% | desierta 5.4%
+    emergencia: n=17 | mediana 0.867 | sobre 1 17.6% | sobre 1,2 17.6% | desierta 0.0%
+  H4 Dirección MOP
+    Vialidad: n=2294 | mediana 1.036 | sobre 1 55.1% | sobre 1,2 21.9% | desierta 5.9%
+    Obras Hidráulicas: n=521 | mediana 0.893 | sobre 1 32.6% | sobre 1,2 14.4% | desierta 4.2%
+    DGA: n=360 | mediana 0.809 | sobre 1 1.7% | sobre 1,2 0.6% | desierta 3.9%
+    Aeropuertos: n=288 | mediana 0.949 | sobre 1 37.5% | sobre 1,2 13.9% | desierta 1.7%
+    Arquitectura: n=215 | mediana 1.047 | sobre 1 59.5% | sobre 1,2 32.6% | desierta 19.5%
+    Obras Portuarias: n=210 | mediana 1.164 | sobre 1 85.7% | sobre 1,2 43.3% | desierta 4.3%
+    Otra: n=103 | mediana 0.79 | sobre 1 11.7% | sobre 1,2 5.8% | desierta 8.7%
+  H5 Región
+    Región del Biobío: n=460 | mediana 1.077 | sobre 1 66.7% | sobre 1,2 22.0% | desierta 9.3%
+    Región de los Lagos: n=410 | mediana 0.913 | sobre 1 38.5% | sobre 1,2 21.2% | desierta 6.8%
+    Región de Valparaíso: n=395 | mediana 0.886 | sobre 1 25.6% | sobre 1,2 7.1% | desierta 3.3%
+    Región Aysén del General Carlos Ibáñez del Campo: n=339 | mediana 0.84 | sobre 1 30.7% | sobre 1,2 15.0% | desierta 5.6%
+    Región Metropolitana de Santiago: n=332 | mediana 0.872 | sobre 1 31.9% | sobre 1,2 13.3% | desierta 6.9%
+    Región de Los Ríos: n=263 | mediana 1.086 | sobre 1 65.8% | sobre 1,2 30.0% | desierta 0.4%
+    Región del Maule: n=248 | mediana 1.089 | sobre 1 60.9% | sobre 1,2 30.6% | desierta 9.3%
+    Región de la Araucanía: n=239 | mediana 1.092 | sobre 1 69.9% | sobre 1,2 29.3% | desierta 0.8%
+    Región de Antofagasta: n=238 | mediana 0.986 | sobre 1 47.5% | sobre 1,2 24.8% | desierta 1.7%
+    Región de Coquimbo: n=211 | mediana 0.926 | sobre 1 36.5% | sobre 1,2 15.2% | desierta 3.8%
+    Región del Ñuble: n=209 | mediana 1.04 | sobre 1 55.5% | sobre 1,2 18.7% | desierta 16.7%
+    Región de Atacama: n=145 | mediana 1.035 | sobre 1 59.3% | sobre 1,2 19.3% | desierta 3.4%
+    Región del Libertador General Bernardo O´Higgins: n=141 | mediana 1.004 | sobre 1 51.1% | sobre 1,2 22.0% | desierta 9.9%
+    Región de Magallanes y de la Antártica: n=128 | mediana 0.984 | sobre 1 35.9% | sobre 1,2 16.4% | desierta 5.5%
+    Región de Arica y Parinacota: n=126 | mediana 0.981 | sobre 1 46.0% | sobre 1,2 20.6% | desierta 4.8%
+    Región de Tarapacá: n=92 | mediana 0.834 | sobre 1 26.1% | sobre 1,2 9.8% | desierta 5.4%
+    Extranjero: n=15 | mediana 1.068 | sobre 1 66.7% | sobre 1,2 33.3% | desierta 0.0%
+  H6 Número de ofertas
+    4-5: n=1179 | mediana 0.982 | sobre 1 46.1% | sobre 1,2 17.5% | desierta 3.1%
+    2: n=1080 | mediana 1.002 | sobre 1 50.1% | sobre 1,2 26.3% | desierta 11.6%
+    3: n=918 | mediana 0.999 | sobre 1 48.6% | sobre 1,2 23.4% | desierta 6.2%
+    6+: n=814 | mediana 0.964 | sobre 1 41.5% | sobre 1,2 10.0% | desierta 2.2%
+  H7 Tamaño
+    100 M - 1.000 M: n=1552 | mediana 1.024 | sobre 1 54.1% | sobre 1,2 21.3% | desierta 5.8%
+    > 1.000 M: n=1271 | mediana 1.099 | sobre 1 70.1% | sobre 1,2 29.7% | desierta 6.1%
+    < 100 M: n=1168 | mediana 0.807 | sobre 1 11.8% | sobre 1,2 6.7% | desierta 5.8%
+  H8 Tipo de licitación
+    O1: n=2727 | mediana 1.069 | sobre 1 63.6% | sobre 1,2 26.0% | desierta 6.1%
+    otra (LE, LP, ...): n=1264 | mediana 0.804 | sobre 1 10.7% | sobre 1,2 6.2% | desierta 5.5%
+
+MODELO CONJUNTO: log(brecha) con todas las causas a la vez. Efecto = % de cambio en la brecha frente a la referencia
+Referencias: {'sem': '2019-S1', 'redondeado': 'detallado (3+ cifras)', 'tipo': 'conservacion vial', 'dir': 'Vialidad', 'region': 'Región Metropolitana de Santiago', 'ofertas': '2', 'tam': '100 M - 1.000 M', 'tipo_lic': 'O1'}
+  n=3991 | R2=0.338
+  Error típico que queda sin explicar: ±26% en la brecha de cada licitación
+  sem=2019-S2: +1.8% (-1.7 a +5.4)
+  sem=2020-S1: -0.2% (-3.9 a +3.6)
+  sem=2020-S2: -1.6% (-4.7 a +1.7)
+  sem=2021-S1: +2.9% (-0.9 a +6.8)
+  sem=2021-S2: +5.0% (+1.2 a +8.9)
+  sem=2022-S1: +7.3% (+3.2 a +11.6)
+  sem=2022-S2: +9.6% (+5.8 a +13.6)
+  sem=2023-S1: +7.8% (+2.9 a +12.9)
+  sem=2023-S2: +8.5% (+4.8 a +12.4)
+  sem=2024-S1: +5.1% (+1.4 a +9.0)
+  sem=2024-S2: +5.3% (+1.5 a +9.2)
+  redondeado=redondeado (1-2 cifras): -6.3% (-8.5 a -4.0)
+  tipo=aeroportuaria: -3.5% (-8.7 a +2.0)
+  tipo=agua potable / saneamiento: +9.3% (+2.3 a +16.8)
+  tipo=edificacion: +0.6% (-3.3 a +4.7)
+  tipo=emergencia: -2.0% (-12.5 a +9.8)
+  tipo=hidraulica (cauces, riego, aguas lluvia): +3.0% (-0.3 a +6.5)
+  tipo=otro: +2.2% (-0.1 a +4.5)
+  tipo=pavimentacion / camino basico: +1.9% (-0.4 a +4.3)
+  tipo=portuaria / borde costero: +6.8% (+0.6 a +13.4)
+  tipo=puente: +8.8% (+3.3 a +14.7)
+  dir=Aeropuertos: -4.3% (-7.7 a -0.7)
+  dir=Arquitectura: +2.7% (-1.1 a +6.6)
+  dir=DGA: -3.7% (-6.7 a -0.6)
+  dir=Obras Hidráulicas: -8.7% (-11.6 a -5.6)
+  dir=Obras Portuarias: +4.8% (-0.6 a +10.5)
+  dir=Otra: -6.4% (-11.0 a -1.6)
+  region=Extranjero: +2.4% (-9.4 a +15.7)
+  region=Región Aysén del General Carlos Ibáñez del Campo: +3.2% (-0.6 a +7.0)
+  region=Región de Antofagasta: +3.7% (-0.4 a +7.9)
+  region=Región de Arica y Parinacota: -2.2% (-6.9 a +2.7)
+  region=Región de Atacama: +5.4% (+0.6 a +10.4)
+  region=Región de Coquimbo: -1.8% (-5.8 a +2.3)
+  region=Región de Los Ríos: +3.4% (-0.6 a +7.5)
+  region=Región de Magallanes y de la Antártica: +3.9% (-1.1 a +9.1)
+  region=Región de Tarapacá: -2.7% (-7.8 a +2.8)
+  region=Región de Valparaíso: -4.5% (-7.8 a -1.0)
+  region=Región de la Araucanía: +7.3% (+3.0 a +11.7)
+  region=Región de los Lagos: -0.5% (-4.0 a +3.1)
+  region=Región del Biobío: +1.2% (-2.3 a +4.8)
+  region=Región del Libertador General Bernardo O´Higgins: +4.4% (-0.4 a +9.5)
+  region=Región del Maule: +6.2% (+2.0 a +10.6)
+  region=Región del Ñuble: +1.3% (-2.9 a +5.7)
+  ofertas=3: -3.0% (-5.0 a -1.0)
+  ofertas=4-5: -7.4% (-9.2 a -5.5)
+  ofertas=6+: -12.1% (-14.0 a -10.1)
+  tam=< 100 M: +0.1% (-3.5 a +3.8)
+  tam=> 1.000 M: +4.7% (+2.8 a +6.7)
+  tipo_lic=otra (LE, LP, ...): -20.9% (-24.0 a -17.6)
+
+CUANTO EXPLICA CADA CAUSA (R2): sola, y lo que se pierde al sacarla del modelo conjunto
+  H1 Semestre de publicación: sola 0.014 | aporte único 0.015
+  H2 Presupuesto redondeado: sola 0.157 | aporte único 0.005
+  H3 Tipo de obra: sola 0.050 | aporte único 0.004
+  H4 Dirección MOP: sola 0.103 | aporte único 0.008
+  H5 Región: sola 0.070 | aporte único 0.012
+  H6 Número de ofertas: sola 0.009 | aporte único 0.024
+  H7 Tamaño: sola 0.215 | aporte único 0.004
+  H8 Tipo de licitación: sola 0.245 | aporte único 0.022
+
+SENSIBILIDAD del modelo conjunto (efectos seleccionados)
+  oferta más baja en vez de mediana: n=3991 R2=0.300 | sem=2021-S2 +9% | sem=2022-S2 +13% | sem=2023-S1 +13% | sem=2023-S2 +13% | redondeado=redondeado (1-2 cifras) -6% | tipo=edificacion +4% | tipo=pavimentacion / camino basico +6% | tipo=puente +14% | ofertas=6+ -27%
+  sin licitaciones con posible mezcla de IVA: n=3472 R2=0.322 | sem=2021-S2 +5% | sem=2022-S2 +10% | sem=2023-S1 +9% | sem=2023-S2 +10% | redondeado=redondeado (1-2 cifras) -7% | tipo=edificacion +1% | tipo=pavimentacion / camino basico +2% | tipo=puente +10% | ofertas=6+ -12%
+  solo presupuestos detallados: n=2932 R2=0.306 | sem=2021-S2 +7% | sem=2022-S2 +14% | sem=2023-S1 +13% | sem=2023-S2 +15% | tipo=edificacion +1% | tipo=pavimentacion / camino basico +4% | tipo=puente +10% | ofertas=6+ -12%
+
+H4b SESGO PERSISTENTE POR UNIDAD: 21 unidades con 15+ licitaciones en 2019-2021 y en 2022-2024.
+  Correlación del sesgo de la unidad entre los dos periodos (residuo, ya descontado semestre, tipo, tamaño, ofertas): 0.71
+  DIRECCIÓN DE VIALIDAD - X REGIÓN - PROVINCIA DE OSORNO: 2019-21 +35% | 2022-24 +21%
+  DIRECCIÓN DE VIALIDAD - NIVEL CENTRAL - LICITACIÓN DE OBRAS: 2019-21 +12% | 2022-24 +31%
+  DIRECCIÓN DE VIALIDAD - VII REGIÓN - LICITACIÓN DE OBRAS: 2019-21 +5% | 2022-24 +15%
+  DIRECCIÓN DE VIALIDAD - IX REGIÓN - LICITACIÓN DE OBRAS: 2019-21 +3% | 2022-24 +14%
+  DIRECCIÓN DE OBRAS PORTUARIAS - PUERTO MONTT: 2019-21 +9% | 2022-24 +7%
+  DIRECCIÓN DE VIALIDAD - XIV REGIÓN - LICITACIÓN DE OBRAS: 2019-21 +4% | 2022-24 +7%
+  DIRECCIÓN DE OBRAS HIDRÁULICAS - XI REGIÓN: 2019-21 -3% | 2022-24 -9%
+  DIRECCIÓN DE VIALIDAD - V REGIÓN - LICITACIÓN DE OBRAS: 2019-21 -9% | 2022-24 -9%
+  DIRECCIÓN DE VIALIDAD - X REGIÓN - PROVINCIA DE LLANQUIHUE: 2019-21 -15% | 2022-24 -10%
+  DIRECCIÓN DE OBRAS HIDRÁULICAS - VII REGIÓN: 2019-21 -10% | 2022-24 -23%
+
+H1b RELICITACIONES (llamado 1 -> llamado 2 del mismo proyecto): 461
+  Presupuesto idéntico en el 2do llamado: 180 (39%)
+  Cuando cambia: mediana +11.2% | sube en 203 de 281
+  menos de 6 meses: n=269 | cambio mediano de la mediana de ofertas -0.0% | cambio mediano del presupuesto +0.0%
+  6 a 12 meses: n=82 | cambio mediano de la mediana de ofertas +6.3% | cambio mediano del presupuesto +11.1%
+  más de 12 meses: n=10 | cambio mediano de la mediana de ofertas +27.0% | cambio mediano del presupuesto +20.4%
+  1er llamado 2019-2020: n=116 | ofertas +0.1% | presupuesto +1.6% | meses 4.0
+  1er llamado 2021-2022: n=145 | ofertas +2.3% | presupuesto +0.9% | meses 2.5

@@ -1,0 +1,33 @@
+IMPACTO 1. Probabilidad de quedar desierta según la oferta más baja / presupuesto
+Licitaciones de obra MOP publicadas 2019-2024, adjudicadas o desiertas, con ofertas valoradas.
+  [todas] tramo | licitaciones | desiertas | tasa
+    menos de 0,9: 2840 | 161 | 5.7%
+    0,9 a 1: 806 | 63 | 7.8%
+    1 a 1,1: 514 | 46 | 8.9%
+    1,1 a 1,2: 305 | 36 | 11.8%
+    1,2 a 1,5: 394 | 92 | 23.4%
+    más de 1,5: 193 | 71 | 36.8%
+  [todas] tasa de desierta con oferta más baja dentro del presupuesto: 6.1% | con oferta más baja más de 20% sobre: 27.8% | razón de tasas 4.5x
+  [presupuesto no redondeado] tramo | licitaciones | desiertas | tasa
+    menos de 0,9: 1626 | 67 | 4.1%
+    0,9 a 1: 699 | 51 | 7.3%
+    1 a 1,1: 455 | 36 | 7.9%
+    1,1 a 1,2: 274 | 31 | 11.3%
+    1,2 a 1,5: 356 | 82 | 23.0%
+    más de 1,5: 138 | 47 | 34.1%
+  [presupuesto no redondeado] tasa de desierta con oferta más baja dentro del presupuesto: 5.1% | con oferta más baja más de 20% sobre: 26.1% | razón de tasas 5.1x
+
+IMPACTO 2a. Días entre publicación y adjudicación, según monto adjudicado / presupuesto
+Adjudicadas MOP publicadas 2019-2024 con ambas fechas.
+  bajo 1: n=3175 | mediana 78 días | p75 245 | promedio 179
+  entre 1 y 1,2: n=849 | mediana 266 días | p75 441 | promedio 328
+  sobre 1,2: n=533 | mediana 329 días | p75 503 | promedio 359
+
+IMPACTO 2b. Llamados y días hasta adjudicar un mismo proyecto
+  Proyectos (primer llamado publicado 2019-2024): 7425 | con más de un llamado: 479
+  adjudicado al primer llamado: 4320 proyectos | adjudicados en estos datos 4320 (100%) | llamados promedio hasta adjudicar 1.00 | días mediana 143.5
+  1er llamado cerrada: 2106 proyectos | adjudicados en estos datos 39 (2%) | llamados promedio hasta adjudicar 2.10 | días mediana 459
+  1er llamado revocada: 516 proyectos | adjudicados en estos datos 102 (20%) | llamados promedio hasta adjudicar 2.07 | días mediana 349.0
+  1er llamado desierto por otra causa o sin dato de ofertas: 271 proyectos | adjudicados en estos datos 71 (26%) | llamados promedio hasta adjudicar 2.00 | días mediana 99
+  1er llamado desierto, todas las ofertas sobre el presupuesto: 211 proyectos | adjudicados en estos datos 33 (16%) | llamados promedio hasta adjudicar 2.06 | días mediana 316.5
+  1er llamado suspendida: 1 proyectos | adjudicados en estos datos 0 (0%) | llamados promedio hasta adjudicar 0.00 | días mediana -

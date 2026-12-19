@@ -25,7 +25,7 @@ CREATE TABLE candidatos (candidato_id TEXT, caso_id TEXT, modulo TEXT, tipo TEXT
   estado TEXT DEFAULT 'abierto', motivo TEXT);
 CREATE TABLE hallazgos (hallazgo_id TEXT, caso_id TEXT, modulo TEXT, tipo TEXT, severidad TEXT, doc_id TEXT,
   pagina INTEGER, pagina_indicada INTEGER, cita_textual TEXT, explicacion TEXT, calculo_ids TEXT,
-  candidato_id TEXT, estado TEXT DEFAULT 'pendiente');
+  candidato_id TEXT, estado TEXT DEFAULT 'pendiente', citas_adicionales TEXT DEFAULT '[]');
 `)
 
 const ahora = () => Date.now() / 1000
@@ -47,7 +47,7 @@ const guion = [
   [3, 'hallazgo_registrar', 'La cita no aparece en la página indicada (ET-01 p. 5). Revisa la página.'],
   [4, 'docs_leer_pagina'], [4, 'hallazgo_registrar'],
   [5, 'docs_leer_pagina'], [5, 'hallazgo_registrar'],
-  [6, 'docs_leer_pagina'], [6, 'correcciones_consultar'],
+  [6, 'docs_leer_pagina'], [6, 'dato_validar'],
 ]
 const hallazgos = {
   4: ['H-001', 'inconsistencia_itemizado_eett', 'alta', 'ET-01', 6,
@@ -84,7 +84,7 @@ db.close()
 
 fs.mkdirSync(path.dirname(resultado_ruta), { recursive: true })
 fs.writeFileSync(resultado_ruta, JSON.stringify({
-  caso, modulo, cliente: 'simulado', estado_ciclo: 'esperando_aprobacion', motivo: null, iteraciones: 7,
+  caso, modulo, cliente: 'simulado', estado_ciclo: 'completa', motivo: null, iteraciones: 7,
   costo_usd: totales.c, tasa_acierto_cache: totales.l / (totales.l + totales.e),
   latencia_s: totales.lat / 1000, tokens: { input_tokens: totales.e, output_tokens: totales.s, cache_creation_input_tokens: 0, cache_read_input_tokens: totales.l },
 }, null, 1))

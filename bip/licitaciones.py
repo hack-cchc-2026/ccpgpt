@@ -22,6 +22,9 @@ MAX_CODIGOS, MAX_NOMBRES = 10, 2
 VECINAS = {8: [8, 16], 16: [16, 8], 10: [10, 14], 14: [14, 10], 1: [1, 15], 15: [15, 1]}
 DE_PROYECTO = b.ACCIONES | set("""OBRA OBRAS TERMINACION PAVIMENTACION ESTUDIO CONSULTORIA INGENIERIA ARQUITECTURA ANTEPROYECTO
     PREFACTIBILIDAD FACTIBILIDAD ASESORIA INSPECCION ITO AITE EQUIPAMIENTO PROYECTO DEMOLICION""".split())
+# Palabras que dicen que una licitación es obra o estudio. «ADQUISICIÓN» no: comprar medicamentos para
+# el CESFAM que nombra el proyecto no es la obra del proyecto.
+ES_OBRA = DE_PROYECTO - {"ADQUISICION"}
 
 
 def _regiones(region):
@@ -51,6 +54,10 @@ def buscar_licitaciones(codigo_bip, codigos_alternativos=(), nombres=(), institu
     rango = {"desde": "%d-01-01" % max(2003, (desde or 2003) - 1),
              "hasta": min(date(min((hasta or hoy.year) + 6, 2100), 12, 31), hoy).isoformat()}
     halladas, consultas, errores = {}, [], []
+    # El buscador quiere el código sin dígito verificador: «20064586» trae las licitaciones exactas
+    # y «20064586-0», millones.
+    codigo_bip = b.limpiar_codigo(codigo_bip) or codigo_bip
+    codigos_alternativos = [b.limpiar_codigo(c) or c for c in codigos_alternativos]
 
     def pedir(que, **filtros):
         try:
@@ -84,7 +91,7 @@ def buscar_licitaciones(codigo_bip, codigos_alternativos=(), nombres=(), institu
                            texto=" ".join(palabras), region=reg, max_resultados=30):
                 en_nombre = calce(nombres, x.get("nombre"), pesos)
                 en_todo = calce(nombres, "%s %s" % (x.get("nombre"), x.get("descripcion")), pesos)
-                obra = bool(set(b.normalizar(x.get("nombre") or "").split()) & DE_PROYECTO)
+                obra = bool(set(b.normalizar(x.get("nombre") or "").split()) & ES_OBRA)
                 if en_nombre >= POSIBLE:
                     ev = "su nombre contiene %d%% del nombre del proyecto" % round(100 * en_nombre)
                 elif en_todo >= PROBABLE and obra:

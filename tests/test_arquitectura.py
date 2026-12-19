@@ -47,3 +47,41 @@ def test_sin_claves_en_el_codigo():
 def test_env_ignorado():
     reglas = (RAIZ / ".gitignore").read_text().splitlines()
     assert ".env" in reglas
+
+
+# A10-21: agente/ no sube de capa (conector, extractor, sea, bip) ni toca la red, salvo el
+# cliente del modelo.
+RED = {"httpx", "requests", "urllib", "urllib3", "aiohttp", "socket", "smtplib", "ftplib", "http"}
+CAPAS_SUPERIORES = {"conector", "extractor", "sea", "bip"}
+
+
+def _importes_todos(ruta: Path) -> set[str]:
+    """Como _importes, pero también los imports dentro de funciones (ast.walk ya los ve)."""
+    return _importes(ruta)
+
+
+@pytest.mark.parametrize("ruta", sorted((RAIZ / "agente").rglob("*.py")),
+                         ids=lambda p: str(p.relative_to(RAIZ)))
+def test_agente_no_sube_de_capa_ni_usa_red(ruta):
+    importes = _importes_todos(ruta)
+    assert not importes & CAPAS_SUPERIORES, ruta
+    if ruta.name != "cliente.py":
+        assert not importes & RED, ruta
+
+
+def test_extras_de_pyproject_cubren_imports_de_bip_y_notebooks():
+    """A10-22: bip importa numpy y los notebooks de modelos/ usan nbformat, sklearn, scipy y statsmodels."""
+    import re
+    import tomllib
+    raiz = Path(__file__).resolve().parent.parent
+    extras = tomllib.loads((raiz / "pyproject.toml").read_text(encoding="utf-8"))["project"]["optional-dependencies"]
+    nombres = {k: {re.split(r"[<>=\[ ]", d)[0].lower() for d in v} for k, v in extras.items()}
+    paquete = {"sklearn": "scikit-learn"}
+    def usados(carpeta):
+        mods = set()
+        for py in (raiz / carpeta).rglob("*.py"):
+            mods |= set(re.findall(r"^\s*(?:import|from) (numpy|pandas|sklearn|scipy|statsmodels|nbformat)\b",
+                                   py.read_text(encoding="utf-8"), re.M))
+        return {paquete.get(m, m) for m in mods}
+    assert usados("bip") <= nombres["bip"]
+    assert usados("modelos/riesgo_desierta/notebooks") <= nombres["notebooks"]

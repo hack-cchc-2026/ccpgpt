@@ -10,7 +10,10 @@ from agente.herramientas.registro import Registro
 from agente.ingesta.indice import Indice
 from agente.reglas.riesgo_hibrido import (
     estimar_prob_ganar,
+    competencia_esperada_unidad,
+    evaluar_desierta_brecha_o1,
     evaluar_desierta_m7,
+    evaluar_desierta_mercado_o1,
     evaluar_riesgo_hibrido,
     evaluar_riesgo_hibrido_caso,
     puertos_hibridos_para_caso,
@@ -41,12 +44,22 @@ def test_m7_integrado_mapea_instituciones_y_monedas():
 
 
 def test_curva_prob_ganar_provisional_y_modelo_calibrado():
-    p_barato = estimar_prob_ganar(0.90, n_competidores=5)
-    p_base = estimar_prob_ganar(1.00, n_competidores=5)
-    p_caro = estimar_prob_ganar(1.12, n_competidores=5)
-    assert p_base["estado"] == "provisional_sin_presupuestos_api"
+    # Por defecto carga modelo_ganar.json calibrado out-of-time en obras MOP O1
+    p_barato = estimar_prob_ganar(0.90, n_competidores=5, monto_clp=500_000_000)
+    p_base = estimar_prob_ganar(1.00, n_competidores=5, monto_clp=500_000_000)
+    p_caro = estimar_prob_ganar(1.12, n_competidores=5, monto_clp=500_000_000)
+    assert p_base["estado"] == "calibrado_o1_mop"
+    assert p_base["advertencia"] is None
     assert p_barato["prob_ganar"] > p_base["prob_ganar"] > p_caro["prob_ganar"]
-    assert p_base["prob_ganar"] == pytest.approx(0.20, abs=0.01)
+    # Métrica honesta: competencia esperada causal (no los oferentes reales) y mejor que la tasa constante
+    met = p_base["metricas_prueba"]
+    assert 0.62 <= met["roc_auc"] < met["roc_auc_con_oferentes_reales_no_usar"]
+    assert met["brier_score"] < met["brier_tasa_constante"]
+
+    # Fallback provisional explícito cuando se pasa modelo_ganar vacío
+    p_prov = estimar_prob_ganar(1.00, n_competidores=5, modelo_ganar={})
+    assert p_prov["estado"] == "provisional_sin_presupuestos_api"
+    assert p_prov["prob_ganar"] == pytest.approx(0.20, abs=0.01)
 
     # Enchufe de modelo calibrado con el contrato JSON
     modelo_fake = {
@@ -113,7 +126,9 @@ def test_hibrido_sobre_caso_c01_y_puertos_router():
     res = evaluar_riesgo_hibrido_caso(
         indice, "C01", fecha_base="2021-01", fecha_destino="2026-10", n_iteraciones=1500
     )
-    assert res["presupuesto_al_presente"]["resumen"]["metodo_principal"] == "por_partida"
+    # C01 tiene itemizado ($146,5M) vs ficha ($450M): aplica freno de cuadratura usando ficha
+    assert res["presupuesto_al_presente"]["resumen"]["metodo_principal"] == "global_freno_cuadratura"
+    assert res["presupuesto_al_presente"]["resumen"]["monto_original_clp"] == 450_000_000
     assert res["desierta_m7"]["institucion_usada"] == "MOP"
     assert "grupo:95" in res["parametros_simulacion"]["canasta_ine"]
 
@@ -248,9 +263,297 @@ def test_propiedades_matematicas_cuantiles_monotonicidad_y_plazos_largos():
 
     # Plazos largos (>24m) usan composición multi-bloque: 8 años sin reajuste destruye margen,
     # pero con reajuste polinómico el P10 queda contenido.
+    # (Con triangular real hasta 13% desvío / 4m atraso + acoplamiento de cola, P10 a 48m ronda -26%.)
     r_48 = evaluar_riesgo_hibrido(**kw, plazo_meses=48)
     r_96_sin = evaluar_riesgo_hibrido(**kw, plazo_meses=96, reajuste_polinomico=False)
     r_96_con = evaluar_riesgo_hibrido(**kw, plazo_meses=96, reajuste_polinomico=True)
-    assert r_48["monte_carlo_oferta"]["margen_p10_pct"] > -25.0
+    assert r_48["monte_carlo_oferta"]["margen_p10_pct"] > -30.0
     assert r_96_con["monte_carlo_oferta"]["margen_p10_pct"] > r_96_sin["monte_carlo_oferta"]["margen_p10_pct"] + 20.0
     assert r_96_con["monte_carlo_oferta"]["margen_p10_pct"] > -20.0
+
+
+def test_matriz_riesgo_y_reduccion_incertidumbre_invariantes_completos():
+    res = evaluar_riesgo_hibrido(
+        presupuesto_actualizado_clp=500_000_000,
+        codigo="1019-86-LE24",
+        pesos_canasta={"grupo:95": 0.5, "grupo:99": 0.3, "division:42": 0.2},
+        tipo_contrato="suma_alzada",
+        reajuste_polinomico=False,
+        n_iteraciones=1500,
+        semilla=77,
+    )
+    # Serialización JSON estricta sin NaN ni Infinity
+    json.dumps(res, allow_nan=False)
+
+    mr = res["matriz_riesgo"]
+    riesgos = mr["riesgos"]
+    # 5 riesgos de erosión y calidad + desierta O1 (si hay logit) + insuficiencia de margen
+    assert {"alza_materiales", "desvio_ejecucion", "extension_plazo", "licitacion_desierta_m7",
+            "calidad_datos_presupuesto", "insuficiencia_margen"} <= {r["id"] for r in riesgos}
+    ids_celdas = [rid for fila in mr["celdas_3x3"].values() for col in fila.values() for rid in col]
+    assert sorted(ids_celdas) == sorted(r["id"] for r in riesgos)
+    assert sum(mr["resumen"]["conteo_severidad"].values()) == len(riesgos)
+    assert 0 <= mr["resumen"]["puntaje_riesgo_total_0_100"] <= 100
+    for r in riesgos:
+        assert 0 <= r["puntaje_0_100"] <= 100
+        assert 0 <= r["probabilidad_pct"] <= 100
+        assert r["impacto_p90_margen_pp"] >= 0 and r["impacto_p90_clp"] >= 0
+
+    ri = res["reduccion_incertidumbre"]
+    assert ri["linea_base"]["amplitud_p90_p10_pp"] > 0
+    assert ri["accion_mayor_reduccion"]["id"] == "reajuste_polinomico"
+    assert ri["accion_mayor_reduccion"]["reduccion_amplitud_pct"] > 30.0
+    assert any(p["id"] == "cierre_precio_insumo_critico" for p in ri["palancas"])
+
+    # Si el reajuste y precios unitarios ya están activos, no deben aparecer como acción pendiente
+    res_protegido = evaluar_riesgo_hibrido(
+        presupuesto_actualizado_clp=500_000_000,
+        codigo="1019-86-LE24",
+        pesos_canasta={"grupo:95": 0.5, "grupo:99": 0.3, "division:42": 0.2},
+        tipo_contrato="precios_unitarios",
+        reajuste_polinomico=True,
+        n_iteraciones=1500,
+        semilla=77,
+    )
+    ri_p = res_protegido["reduccion_incertidumbre"]
+    p_reaj = next(p for p in ri_p["palancas"] if p["id"] == "reajuste_polinomico")
+    p_mod = next(p for p in ri_p["palancas"] if p["id"] == "modalidad_precios_unitarios")
+    assert p_reaj["ya_aplicada"] is True and p_reaj["reduccion_amplitud_pp"] > 0
+    assert p_mod["ya_aplicada"] is True and p_mod["reduccion_amplitud_pp"] > 0
+    assert ri_p["accion_mayor_reduccion"]["id"] == "cotizaciones_y_apu_internos"
+
+    # Sin itemizado (solo division:42), NO debe ofrecer "fijar precio con proveedor" para una división genérica
+    res_global = evaluar_riesgo_hibrido(300_000_000, division="42", n_iteraciones=1000, semilla=77)
+    assert not any(p["id"] == "cierre_precio_insumo_critico" for p in res_global["reduccion_incertidumbre"]["palancas"])
+
+    # Reajuste activo con cobertura 0% no debe afirmar "80%" en la etiqueta
+    res_cob0 = evaluar_riesgo_hibrido(
+        300_000_000, reajuste_polinomico=True, cobertura_reajuste=0.0, n_iteraciones=1000, semilla=77
+    )
+    p_reaj0 = next(p for p in res_cob0["reduccion_incertidumbre"]["palancas"] if p["id"] == "reajuste_polinomico")
+    assert "0%" in p_reaj0["nombre"]
+
+
+def test_matriz_detecta_riesgo_critico_por_mezcla_iva():
+    db = sqlite3.connect(":memory:")
+    idx = Indice(db, ocr=(None, None))
+    db.execute("INSERT INTO licitaciones VALUES (?, ?)", ("IVA1", json.dumps({
+        "codigo": "1019-1-O126", "nombre": "Reposición puente", "mandante": "Dirección de Vialidad",
+        "tipo_mandante": "MOP", "tipo_licitacion": "O1", "monto_estimado_clp": 119_000_000,
+        "fechas": {"publicacion": "2026-06-01"}, "documentos": [{"doc_id": "IT-01", "tipo": "itemizado"}],
+    })))
+    db.execute("INSERT INTO partidas VALUES (?,?,?,?,?,?,?,?,?,?)",
+               ("IVA1", "IT-01", 1, "1.1", "1", "Hormigón G25 losa", "m3", "100", "1000000", 0))
+    db.commit()
+
+    res = evaluar_riesgo_hibrido_caso(idx, "IVA1", fecha_base="2025-06", n_iteraciones=800)
+    cal = next(r for r in res["matriz_riesgo"]["riesgos"] if r["id"] == "calidad_datos_presupuesto")
+    assert cal["severidad"] == "critico"
+    assert cal["impacto_p90_margen_pp"] == pytest.approx(15.97, abs=0.05)
+    assert res["semaforo_integrado"] == "alto_riesgo"
+
+
+def test_robustez_brecha_desfase_sin_inversion_de_signo_y_acoplamiento_cola():
+    # 1. Presupuesto desfasado (+30% sobre oficial) DEBE subir el riesgo de desierta, nunca bajarlo
+    al_dia = evaluar_riesgo_hibrido(
+        presupuesto_actualizado_clp=500_000_000,
+        presupuesto_oficial_clp=500_000_000,
+        codigo="1369-30-O126",
+        tipo_mandante="MOP",
+        n_iteraciones=1500,
+        semilla=99,
+    )
+    desfasado = evaluar_riesgo_hibrido(
+        presupuesto_actualizado_clp=650_000_000,
+        presupuesto_oficial_clp=500_000_000,
+        codigo="1369-30-O126",
+        tipo_mandante="MOP",
+        n_iteraciones=1500,
+        semilla=99,
+    )
+    assert desfasado["desierta_brecha_o1"]["disponible"] is True
+    assert desfasado["desierta_brecha_o1"]["probabilidad"] > al_dia["desierta_brecha_o1"]["probabilidad"]
+    # M7 recibe el monto oficial en ambos casos -> no invierte el signo al inflar por IPMIC
+    assert desfasado["desierta_m7"]["probabilidad"] == al_dia["desierta_m7"]["probabilidad"]
+
+    # 2. A lo largo de la curva VE(p), mayor precio => menor P(ganar) y mayor P(desierta)
+    curva = desfasado["curva_valor_esperado"]
+    for a, b in zip(curva, curva[1:]):
+        assert b["prob_desierta_pct"] >= a["prob_desierta_pct"]
+        assert b["prob_ganar_pct"] <= a["prob_ganar_pct"]
+
+    # 3. Acoplamiento de cola en Monte Carlo refleja mayor pérdida extrema (CVaR10 más conservador)
+    sin_cola = evaluar_riesgo_hibrido(
+        presupuesto_actualizado_clp=500_000_000,
+        presupuesto_oficial_clp=500_000_000,
+        codigo="1369-30-O126",
+        pesos_canasta={"grupo:95": 0.5, "grupo:99": 0.5},
+        n_iteraciones=2000,
+        semilla=99,
+        acoplamiento_cola=0.0,
+    )
+    con_cola = evaluar_riesgo_hibrido(
+        presupuesto_actualizado_clp=500_000_000,
+        presupuesto_oficial_clp=500_000_000,
+        codigo="1369-30-O126",
+        pesos_canasta={"grupo:95": 0.5, "grupo:99": 0.5},
+        n_iteraciones=2000,
+        semilla=99,
+        acoplamiento_cola=0.35,
+    )
+    assert con_cola["monte_carlo_oferta"]["cvar_10_pct"] < sin_cola["monte_carlo_oferta"]["cvar_10_pct"]
+    assert con_cola["monte_carlo_oferta"]["cvar_10_pct"] <= con_cola["monte_carlo_oferta"]["margen_p10_pct"]
+
+    # 4. Logit brecha O1 avisa explícitamente si el mandante está fuera del alcance MOP O1
+    fuera = evaluar_desierta_brecha_o1("1019-86-LE24", 100_000_000, 1.25, tipo_mandante="SERVIU")
+    assert fuera["confianza"] == "referencia_fuera_o1" and fuera["advertencia"] is not None
+
+
+def test_prob_ganar_sin_fuga_y_condicionada_a_no_desierta():
+    modelo = json.loads((RAIZ / "modelos" / "riesgo_ganar" / "modelo_ganar.json").read_text(encoding="utf-8"))
+    assert modelo["condicionado_a"] == "licitacion_no_desierta"
+    assert "antes" in modelo["competencia_esperada"]["definicion"]
+    # Sin parámetro, la competencia sale del historial de la unidad o de la mediana global O1, no de un 5 fijo
+    _, origen = competencia_esperada_unidad("UNIDAD-INEXISTENTE-X")
+    assert origen == "mediana_global_o1"
+    un = next(iter(modelo["competencia_esperada"]["por_unidad"]))
+    valor, origen = competencia_esperada_unidad(f"{un}-1-O124")
+    assert origen == "historial_unidad_o1" and valor == modelo["competencia_esperada"]["por_unidad"][un]
+
+
+def test_desierta_usa_oferta_minima_esperada_no_la_propia():
+    # Mercado al presupuesto: ofertar bajo baja el riesgo; ofertar sobre el mercado ya no lo cambia
+    bajo = evaluar_desierta_mercado_o1("1369-30-O126", 500_000_000, 1.0, razon_oferta_propia=0.80)
+    sobre = evaluar_desierta_mercado_o1("1369-30-O126", 500_000_000, 1.0, razon_oferta_propia=1.60)
+    muy_sobre = evaluar_desierta_mercado_o1("1369-30-O126", 500_000_000, 1.0, razon_oferta_propia=3.0)
+    solo_mercado = evaluar_desierta_mercado_o1("1369-30-O126", 500_000_000, 1.0)
+    assert bajo["probabilidad"] < sobre["probabilidad"]
+    assert muy_sobre["probabilidad"] - sobre["probabilidad"] < 0.01
+    assert muy_sobre["probabilidad"] == pytest.approx(solo_mercado["probabilidad"], abs=0.002)
+    # Mercado caro sube el riesgo aunque mi oferta sea la misma
+    caro = evaluar_desierta_mercado_o1("1369-30-O126", 500_000_000, 1.35, razon_oferta_propia=1.0)
+    assert caro["probabilidad"] > evaluar_desierta_mercado_o1("1369-30-O126", 500_000_000, 1.0, 1.0)["probabilidad"]
+
+
+def test_valor_esperado_descuenta_la_desierta_una_sola_vez():
+    res = evaluar_riesgo_hibrido(
+        presupuesto_actualizado_clp=600_000_000,
+        presupuesto_oficial_clp=500_000_000,
+        codigo="1369-30-O126",
+        tipo_mandante="MOP",
+        n_iteraciones=800,
+        semilla=7,
+    )
+    costo = res["parametros_simulacion"]["costo_ofertar_clp"]
+    assert res["parametros_simulacion"]["origen_brecha_mercado"] == "desfase_ipmic_presupuesto_actualizado"
+    for c in res["curva_valor_esperado"]:
+        ve = (1 - c["prob_desierta_pct"] / 100) * (c["prob_ganar_pct"] / 100) * c["margen_esperado_clp"] - costo
+        assert c["valor_esperado_clp"] == pytest.approx(ve, rel=0.002, abs=2_000)
+
+
+def test_mandante_con_monto_directo_usa_el_desfase_contra_el_oficial():
+    sesion = Sesion(":memory:", ocr=(None, None))
+    r = sesion.evaluar_riesgo_hibrido({"monto_clp": 800_000_000, "fecha_base": "2022-01",
+                                       "fecha_destino": "2026-10", "institucion": "MOP",
+                                       "n_iteraciones": 500})
+    ps = r["parametros_simulacion"]
+    assert ps["presupuesto_oficial_clp"] == 800_000_000
+    assert ps["brecha_desfase_actualizado_sobre_oficial"] > 1.05
+    sin_fecha = sesion.evaluar_riesgo_hibrido({"monto_clp": 800_000_000, "n_iteraciones": 500})
+    assert sin_fecha["supuesto_fecha_base"].startswith("SUPUESTO")
+    assert sin_fecha["advertencias"][0].startswith("SUPUESTO")
+
+
+def test_semaforo_no_lo_enciende_un_supuesto_y_marca_optimo_en_borde():
+    res = evaluar_riesgo_hibrido(presupuesto_actualizado_clp=650_000_000, presupuesto_oficial_clp=500_000_000,
+                                 codigo="1369-30-O126", n_iteraciones=800)
+    mr = res["matriz_riesgo"]
+    assert all(r["base"] in ("datos", "supuesto_editable") for r in mr["riesgos"])
+    assert res["motivos_semaforo"]
+    if res["semaforo_integrado"] == "alto_riesgo":
+        assert not any("supuestos editables" in m for m in res["motivos_semaforo"])
+    opt = res["recomendaciones_precio"]["optimo_valor_esperado"]
+    bordes = (res["curva_valor_esperado"][0]["oferta_clp"], res["curva_valor_esperado"][-1]["oferta_clp"])
+    assert opt["en_borde_de_grilla"] == (opt["oferta_clp"] in bordes)
+    if opt["en_borde_de_grilla"]:
+        assert any("borde de la grilla" in a for a in res["advertencias"])
+
+
+def test_presupuesto_oficial_es_el_de_la_ficha_con_itemizado_con_iva():
+    """Regresión A03-11: con ficha neta 100M e itemizado 119M (con IVA) se usaba el itemizado."""
+    import json
+    import sqlite3
+
+    from agente.ingesta.indice import Indice
+    from agente.reglas.riesgo_hibrido import evaluar_riesgo_hibrido_caso
+
+    db = sqlite3.connect(":memory:")
+    idx = Indice(db, ocr=(None, None), cache_ocr=None)
+    db.execute("INSERT INTO licitaciones VALUES (?,?)", ("IVA1", json.dumps({
+        "codigo": "IVA1", "nombre": "Reposición puente", "mandante": "MOP", "tipo_mandante": "MOP",
+        "tipo_licitacion": "O1", "monto_estimado_clp": 100_000_000,
+        "fechas": {"publicacion": "2026-06-01"}, "documentos": [{"doc_id": "IT-01", "tipo": "itemizado"}]})))
+    db.execute("INSERT INTO partidas VALUES (?,?,?,?,?,?,?,?,?,?)",
+               ("IVA1", "IT-01", 1, "1.1", "1", "Hormigón G25 losa", "m3", "119", "1000000", 0))
+    db.commit()
+    res = evaluar_riesgo_hibrido_caso(idx, "IVA1", fecha_base="2026-01", n_iteraciones=200)
+    assert res["parametros_simulacion"]["presupuesto_oficial_clp"] == 100_000_000
+
+
+def test_confianza_o1_solo_para_mop_o1():
+    """Regresión A01-04: LP y mandante desconocido salían con confianza alta_o1_mop."""
+    from agente.reglas.riesgo_hibrido import evaluar_desierta_brecha_o1
+    assert evaluar_desierta_brecha_o1("6-23-O126", 1e8, 1.1, tipo_mandante="MOP")["confianza"] == "alta_o1_mop"
+    lp = evaluar_desierta_brecha_o1("C01", 1e8, 1.1, tipo_mandante="MOP", tipo_licitacion="LP")
+    assert lp["confianza"] == "referencia_fuera_o1" and "LP" in lp["advertencia"]
+    sin = evaluar_desierta_brecha_o1("SIMULACION", 1e8, 1.1)
+    assert sin["confianza"] == "referencia_fuera_o1" and sin["advertencia"]
+    supone = evaluar_desierta_brecha_o1("SIMULACION", 1e8, 1.1, tipo_mandante="MOP")
+    assert supone["confianza"] == "media_supone_o1"
+
+
+def test_cli_monto_con_fecha_base_conserva_presupuesto_oficial(capsys):
+    """Regresión A04-02: la CLI tomaba el monto actualizado como oficial y fijaba 5 competidores."""
+    import json as _json
+
+    from agente.reglas.riesgo_hibrido import _cli
+    _cli(["--monto", "500000000", "--fecha-base", "2021-01", "--iteraciones", "200"])
+    r = _json.loads(capsys.readouterr().out)
+    assert r["parametros_simulacion"]["presupuesto_oficial_clp"] == 500_000_000
+
+
+def test_cola_estable_entre_plazos_con_bloque_de_resto():
+    """Regresión A04-03: la cola se activaba en ~50% a 47 meses y ~18% a 48."""
+    from agente.reglas.presupuesto import cargar_ipmic
+    from agente.reglas.riesgo_hibrido import _generar_escenarios_base
+    ip = cargar_ipmic()
+    c = {"grupo:95": 0.5, "grupo:99": 0.3, "division:42": 0.2}
+    tasas = []
+    for plazo in (36, 47, 48):
+        a = _generar_escenarios_base(c, plazo, "suma_alzada", False, 0.8, 0.55, 2000, 77, ip, acoplamiento_cola=0.0)[0]
+        b = _generar_escenarios_base(c, plazo, "suma_alzada", False, 0.8, 0.55, 2000, 77, ip, acoplamiento_cola=0.35)[0]
+        tasas.append(sum(y["desvio_obra"] > x["desvio_obra"] + 1e-12 for x, y in zip(a, b)) / 2000)
+    assert all(0.10 <= t <= 0.30 for t in tasas), tasas
+
+
+def test_contrafactuales_usan_el_mismo_acoplamiento_de_cola():
+    """Regresión A04-07: con cobertura 0% el reajuste debe tener efecto exactamente 0."""
+    r = evaluar_riesgo_hibrido(5e8, pesos_canasta={"grupo:95": 0.5, "grupo:99": 0.5}, reajuste_polinomico=True,
+                               cobertura_reajuste=0.0, acoplamiento_cola=0.8, n_iteraciones=600, semilla=42)
+    p = next(x for x in r["reduccion_incertidumbre"]["palancas"] if x["id"] == "reajuste_polinomico")
+    assert p["reduccion_amplitud_pp"] == 0.0 and p["mejora_p10_pp"] == 0.0
+
+
+def test_matriz_incluye_desierta_o1_y_margen_insuficiente():
+    """Regresión A04-08: 62% desierta O1 quedaba como riesgo bajo; pérdida 100% puntuaba 33/100."""
+    r1 = evaluar_riesgo_hibrido(9e8, presupuesto_oficial_clp=5e8, codigo="5268-1-O126", oferta_clp=9e8,
+                                costo_estimado_clp=7e8, tipo_contrato="precios_unitarios", reajuste_polinomico=True,
+                                cobertura_reajuste=0.9, tipo_mandante="MOP", n_iteraciones=600, semilla=42)
+    o1 = next(x for x in r1["matriz_riesgo"]["riesgos"] if x["id"] == "licitacion_desierta_o1")
+    assert o1["severidad"] in ("alto", "critico")
+    assert any("desierta O1" in m for m in r1["motivos_semaforo"]) or r1["semaforo_integrado"] == "alto_riesgo"
+    r2 = evaluar_riesgo_hibrido(5e8, presupuesto_oficial_clp=5e8, codigo="1369-30-O126", oferta_clp=5e8,
+                                costo_estimado_clp=5.6e8, tipo_contrato="precios_unitarios", reajuste_polinomico=True,
+                                cobertura_reajuste=0.9, n_iteraciones=600, semilla=42)
+    assert r2["matriz_riesgo"]["resumen"]["conteo_severidad_con_datos"]["critico"] >= 1
+    assert r2["matriz_riesgo"]["resumen"]["puntaje_riesgo_total_0_100"] >= 60

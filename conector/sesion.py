@@ -5,18 +5,25 @@ herramientas y F4. Todo queda en una base SQLite local (fuera del repositorio).
 """
 import hashlib
 import json
+import math
 import os
+import re
 import sqlite3
+import threading
 from pathlib import Path
 
 from agente.contexto.armado import SYSTEM_MODO, herramientas_disponibles
 from agente.herramientas.ejecutor import Herramientas
 from agente.herramientas.registro import Registro
 from agente.ingesta.indice import Indice
+from agente.reglas.admisibilidad import revisar_admisibilidad
 from agente.reglas.consistencia import candidatos_itemizado_eett
 from agente.reglas.presupuesto import (
     actualizar_presupuesto_caso,
+    cargar_ipmic,
     actualizar_presupuesto_global,
+    normalizar_anio_mes,
+    restar_meses,
     prueba_estres_costos,
     tabla_sensibilidad_rezago,
 )
@@ -24,7 +31,14 @@ from agente.reglas.riesgo_hibrido import (
     evaluar_riesgo_hibrido,
     evaluar_riesgo_hibrido_caso,
 )
-from agente.router import enrutar_pedido, plan_ejecucion
+from agente.reglas.validacion import validar_datos
+from agente.router import (
+    armar_salida_condicion_1,
+    clasificar_rapido,
+    enrutar_pedido,
+    normalizar_aclaraciones,
+    plan_ejecucion,
+)
 
 RAIZ = Path(__file__).resolve().parent.parent
 MODOS = ("mandante", "ofertante")
@@ -40,6 +54,85 @@ class ErrorConector(Exception):
     """Error esperado: el mensaje dice qué hacer."""
 
 
+FUENTES = {"MP": ("Mercado Público", "mercadopublico.cl"),
+           "BIP": ("el BIP", "Banco Integrado de Proyectos, Ministerio de Desarrollo Social")}
+
+
+def mensaje_sin_conexion(fuente: str, detalle: str = "") -> str:
+    """Error de la fuente externa, no del usuario: decirlo así y pedir reintentar."""
+    corto, largo = FUENTES[fuente]
+    return (f"Error de conexión con {corto} ({largo}): el servicio no respondió o falló de su "
+            f"lado. No es un problema del usuario ni de la consulta. Dile al usuario que hubo un "
+            f"error de conexión con {corto} y que vuelva a intentar en unos minutos; no cambies "
+            f"los filtros ni el código por esto." + (f" Detalle: {detalle}" if detalle else ""))
+
+
+class ErrorConexion(ErrorConector):
+    """La fuente externa (MP o BIP) no respondió."""
+
+    def __init__(self, fuente: str, detalle: str = ""):
+        self.fuente = fuente
+        super().__init__(mensaje_sin_conexion(fuente, detalle))
+
+
+# --- Argumentos MCP: un valor mal tipado es un error de la llamada, no un «error interno» --------
+def _entero(args: dict, clave: str, defecto: int | None, minimo: int | None = None,
+            maximo: int | None = None) -> int | None:
+    v = args.get(clave)
+    if v is None:
+        return defecto
+    if isinstance(v, bool) or not isinstance(v, (int, float, str)):
+        raise ErrorConector(f"«{clave}» debe ser un número entero.")
+    try:
+        f = float(v)
+    except ValueError:
+        raise ErrorConector(f"«{clave}» debe ser un número entero, no «{v}».") from None
+    if not math.isfinite(f) or f != int(f):
+        raise ErrorConector(f"«{clave}» debe ser un número entero, no «{v}».")
+    n = int(f)
+    if (minimo is not None and n < minimo) or (maximo is not None and n > maximo):
+        rango = (f"entre {minimo} y {maximo}" if minimo is not None and maximo is not None
+                 else f"al menos {minimo}" if minimo is not None else f"a lo más {maximo}")
+        raise ErrorConector(f"«{clave}» debe estar {rango}.")
+    return n
+
+
+def _numero(args: dict, clave: str, defecto: float | None, minimo: float | None = None,
+            positivo: bool = False) -> float | None:
+    v = args.get(clave)
+    if v is None:
+        return defecto
+    if isinstance(v, bool) or not isinstance(v, (int, float, str)):
+        raise ErrorConector(f"«{clave}» debe ser un número.")
+    try:
+        f = float(v)
+    except ValueError:
+        raise ErrorConector(f"«{clave}» debe ser un número, no «{v}».") from None
+    if not math.isfinite(f):
+        raise ErrorConector(f"«{clave}» debe ser un número finito.")
+    if positivo and f <= 0:
+        raise ErrorConector(f"«{clave}» debe ser mayor que cero.")
+    if minimo is not None and f < minimo:
+        raise ErrorConector(f"«{clave}» debe ser al menos {minimo:g}.")
+    return f
+
+
+def _division(args: dict) -> str:
+    d = args.get("division")
+    if d is None or d == "":
+        return "42"
+    if str(d) not in ("41", "42", "43"):
+        raise ErrorConector("«division» debe ser 41 (edificación), 42 (obras civiles) o 43 (especialidades).")
+    return str(d)
+
+
+def _texto_opcional(args: dict, clave: str) -> str | None:
+    v = args.get(clave)
+    if v is not None and not isinstance(v, str):
+        raise ErrorConector(f"«{clave}» debe ser texto.")
+    return v
+
+
 def _dir_descargas_por_defecto() -> Path:
     """Donde baja licitacion_descargar: la primera de CCPGPT_FOTOS o fotos/ del repo.
 
@@ -50,6 +143,10 @@ def _dir_descargas_por_defecto() -> Path:
     return Path(extra[0]) if extra else RAIZ / "fotos"
 
 
+_CLAVES_IDENTIFICADOR = {"codigo_bip", "bip", "codigos_bip", "codigos", "codigos_alternativos",
+                         "codigo", "codigo_mp", "codigo_licitacion"}
+
+
 def _sin_pii(obj):
     """Borra RUT, correos, teléfonos y nombres de personas de los textos, sin tocar códigos ni enlaces."""
     from agente.ingesta.pii import TablaPII, borrar_pii
@@ -57,7 +154,9 @@ def _sin_pii(obj):
 
     def ir(x):
         if isinstance(x, dict):
-            return {k: ir(v) for k, v in x.items()}
+            # Identificadores de obra (BIP, código MP) se dejan tal cual: aislados no tienen el
+            # prefijo "BIP" que los distingue de un RUT.
+            return {k: (v if k in _CLAVES_IDENTIFICADOR else ir(v)) for k, v in x.items()}
         if isinstance(x, (list, tuple)):
             return [ir(v) for v in x]
         return borrar_pii(x, tabla) if isinstance(x, str) and not x.startswith("http") else x
@@ -79,6 +178,24 @@ def _resumir_proyecto(r: dict) -> dict:
                      "mercado_publico": r["mercado_publico"], "seia": seia, "linea_de_tiempo": r["linea_de_tiempo"]})
 
 
+def _fecha_base_supuesta(fecha_destino: str | None, rezago_meses: int) -> str:
+    """Mes de precios supuesto cuando el usuario no lo da: rezago meses antes del destino.
+
+    El destino se normaliza («marzo 2026», 15-03-2026) y se acota al último mes del INE: con un
+    destino futuro, la base supuesta también sería futura y el delta quedaría en 0%."""
+    ultimo = cargar_ipmic()["metadata"]["ultimo_mes"]
+    try:
+        destino = normalizar_anio_mes(fecha_destino)[0] if fecha_destino else ultimo
+    except ValueError as e:
+        raise ErrorConector(str(e)) from e
+    return restar_meses(min(destino, ultimo), int(rezago_meses))
+
+
+def _aviso_rezago(fecha_base: str, rezago_meses: int) -> str:
+    return (f"SUPUESTO: no se indicó el mes de los precios; se asumió {fecha_base} (rezago de "
+            f"{rezago_meses} meses). Pregunta al usuario el mes real y muestra la sensibilidad por rezago.")
+
+
 class Sesion:
     def __init__(self, db_ruta: Path | str | None = None, ocr=None, get=None, post=None,
                  dir_descargas: Path | None = None):
@@ -86,6 +203,10 @@ class Sesion:
         if str(ruta) != ":memory:":
             Path(ruta).parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(str(ruta), check_same_thread=False)
+        # Una sola conexión compartida por los hilos de asyncio.to_thread: toda llamada de
+        # herramienta pasa por este candado (ver servidor.ejecutar). Sin él, llamadas MCP en
+        # paralelo cruzan cursores y SQLite responde "bad parameter or other API misuse".
+        self.candado = threading.RLock()
         self.indice, self.registro = Indice(self.db, ocr=ocr), Registro(self.db)
         from extractor.red import get as get_real, post_buscador
         self._get, self._post = get or get_real, post or post_buscador
@@ -129,9 +250,14 @@ class Sesion:
         f = self.db.execute("SELECT valor FROM conector WHERE clave=?", (clave,)).fetchone()
         return f[0] if f else None
 
-    def abrir(self, codigo: str, modo: str) -> dict:
+    def abrir(self, codigo: str, modo: str | None = None) -> dict:
+        if not isinstance(codigo, str):
+            raise ErrorConector("«codigo» debe ser el código de la licitación, como texto.")
+        if modo is not None and not isinstance(modo, str):
+            raise ErrorConector("«modo» debe ser texto: ofertante.")
+        modo = (modo or "ofertante").strip()
         if modo not in MODOS:
-            raise ErrorConector(f"modo debe ser mandante u ofertante, no {modo}.")
+            raise ErrorConector(f"modo debe ser ofertante (o mandante por compatibilidad), no {modo}.")
         fotos = self.fotos()
         if codigo not in fotos:
             raise ErrorConector(
@@ -144,11 +270,21 @@ class Sesion:
             resumen_f0 = self.indice.ingerir_foto(codigo, carpeta)
             self.registro.guardar_candidatos(codigo, candidatos_itemizado_eett(self.indice, codigo))
             self._guardar(f"firma:{codigo}", firma)
+        previo = {k: self._leer(k) for k in ("caso", "modo", f"modo:{codigo}")}
         self._guardar("caso", codigo)
         self._guardar("modo", modo)
         self._guardar(f"modo:{codigo}", modo)
-        h = self.herramientas()
-        ficha = json.loads(h("licitacion_ver", {"seccion": "resumen"}))
+        try:
+            ficha = json.loads(self.herramientas()("licitacion_ver", {"seccion": "resumen"}))
+        except Exception:
+            # No dejar el caso abierto a medias si la ficha no se puede leer.
+            for k, v in previo.items():
+                if v is None:
+                    self.db.execute("DELETE FROM conector WHERE clave=?", (k,))
+                else:
+                    self._guardar(k, v)
+            self.db.commit()
+            raise
         candidatos = self._candidatos(codigo)
         return {
             "caso": codigo, "modo": modo, "ficha": ficha,
@@ -167,12 +303,15 @@ class Sesion:
     # --- Mercado Público (red, solo lectura, vía extractor/red.py) ---------------------
     def buscar(self, args: dict) -> dict:
         from extractor.busqueda import ErrorBusqueda, buscar
+        from extractor.red import ErrorRed
         campos = ("palabras", "texto", "region", "comunas", "zona", "estado", "tipo", "categoria",
                   "rubros", "comprador", "garantias", "presupuesto_publicado", "cierre", "desde",
                   "hasta", "monto_min_clp", "monto_max_clp", "orden", "max_resultados")
         kwargs = {k: args[k] for k in campos if args.get(k) not in (None, "", [])}
         try:
             r = buscar(**kwargs, obtener=self._post, obtener_get=self._get)
+        except ErrorRed as e:
+            raise ErrorConexion("MP", str(e)) from e
         except ErrorBusqueda as e:
             raise ErrorConector(str(e)) from e
         descargadas = set(self.fotos())
@@ -180,7 +319,7 @@ class Sesion:
             x["ya_descargada"] = x["codigo"] in descargadas
         r["siguiente_paso"] = ("Muestra al usuario las candidatas (código, nombre, organismo, monto, "
                                "cierre). Para revisar una: licitacion_descargar y luego caso_abrir.")
-        return r
+        return _sin_pii(r)
 
     def descargar(self, codigo: str) -> dict:
         from extractor.foto import ErrorExtraccion, extraer
@@ -190,6 +329,8 @@ class Sesion:
         try:
             foto = extraer(codigo, self.dir_descargas, obtener=self._get)
         except ErrorExtraccion as e:
+            if e.sin_conexion:
+                raise ErrorConexion("MP", str(e)) from e
             raise ErrorConector(f"No se pudo descargar {codigo}: {e}") from e
         return {"codigo": codigo, "nombre": foto.get("nombre"), "estado": foto.get("estado"),
                 "mandante": foto.get("mandante"), "monto_estimado_clp": foto.get("monto_estimado_clp"),
@@ -202,18 +343,61 @@ class Sesion:
                     f"«python -m extractor adjuntos {codigo}» con la extensión ccpgpt de Chrome.")}
 
     # --- Proyectos de inversión: BIP + Mercado Público + SEIA ---------------------------
-    def proyecto(self, consulta: str) -> dict:
+    def _consulta_de_licitacion_abierta(self) -> str:
+        codigo = self._leer("caso")
+        lic = (self.indice.licitacion(codigo) or {}) if codigo else {}
+        # La ficha no trae un campo BIP: se busca «BIP 40077951-0» en nombre y descripción.
+        texto = f"{lic.get('nombre') or ''} {lic.get('descripcion') or ''}"
+        m = re.search(r"\bbip\D{0,15}(\d{7,8}(?:-[\dkK])?)", texto, re.I)
+        consulta = (m.group(1) if m else None) or lic.get("nombre")
+        if not consulta:
+            raise ErrorConector("Indica en «consulta» el código BIP o el nombre de la obra (no hay "
+                                "una licitación abierta de donde tomarlo).")
+        return str(consulta)
+
+    def proyecto(self, consulta: str | None) -> dict:
+        if consulta is not None and not isinstance(consulta, str):
+            raise ErrorConector("«consulta» debe ser texto (o null para usar la licitación abierta).")
+        if not (consulta or "").strip():
+            consulta = self._consulta_de_licitacion_abierta()
         try:
+            import requests
             from bip import bip_tool
         except ImportError as e:
             raise ErrorConector("Falta instalar el tool del BIP: pip install -e \".[bip]\"") from e
-        if not (bip_tool.DATOS / "bip" / "bip.parquet").exists():      # son ~335 MB: no se bajan sin avisar
-            raise ErrorConector("Falta la base del BIP (~335 MB, una vez al mes). Pide al usuario que corra "
-                                "«python -m bip --actualizar» en la carpeta del repositorio.")
-        r = bip_tool.rastrear(consulta)
+        # rastrear trae del CKAN el último corte oficial si falta o si hay uno nuevo (~336 MB la primera vez)
+        from functools import partial
+
+        from extractor.busqueda import buscar
+        try:
+            r = bip_tool.rastrear(consulta, buscar_mp=partial(buscar, obtener=self._post, obtener_get=self._get))
+        except requests.RequestException as e:
+            raise ErrorConexion("BIP", str(e)) from e
+        try:
+            base = bip_tool.revisar_corte()      # ya revisado hoy: no vuelve a preguntar al portal
+        except Exception as e:                   # el aviso del corte nunca tumba la consulta ya resuelta
+            base = {"corte_local": None, "corte_publicado": None, "al_dia": None, "edad_dias": None,
+                    "aviso": f"No se pudo revisar el corte de la base BIP ({type(e).__name__})."}
         if r["estado"] != "ok":
-            return {k: r.get(k) for k in ("estado", "mensaje", "interpretacion", "coincidencias", "obras", "candidatos")}
-        return _resumir_proyecto(r)
+            out = {k: r.get(k) for k in ("estado", "mensaje", "interpretacion", "coincidencias", "obras", "candidatos")}
+        else:
+            out = _resumir_proyecto(r)
+        out["base_bip"] = {**{k: base[k] for k in ("corte_local", "corte_publicado", "al_dia", "edad_dias")},
+                           "fuente": bip_tool.FUENTE_CKAN,
+                           "actualizado_ahora": (r.get("fuente") or {}).get("actualizado_ahora", False),
+                           "aviso": " ".join([*((r.get("fuente") or {}).get("avisos") or []),
+                                              *([base["aviso"]] if base.get("aviso") else [])]) or None}
+        errores_mp = (r.get("mercado_publico") or {}).get("errores") or []
+        if errores_mp:     # el BIP respondió, pero la parte de Mercado Público quedó incompleta
+            out["avisos"] = [mensaje_sin_conexion("MP", "; ".join(errores_mp[:3]))]
+        self._guardar_antecedente("proyecto_historial", {"consulta": consulta}, out, "bip")
+        return out
+
+    def _guardar_antecedente(self, herramienta: str, entrada: dict, resultado: dict, prefijo: str):
+        """Con un caso abierto, deja el antecedente (BIP, SEIA) para que diagnostico_armar lo use."""
+        codigo = self._leer("caso")
+        if codigo:
+            self.registro.guardar_calculo(codigo, herramienta, entrada, resultado, prefijo)
 
     def expediente_seia(self, expediente: str) -> dict:
         from sea import almacen
@@ -228,7 +412,43 @@ class Sesion:
                 f"El expediente {ide} no está guardado. El SEIA bloquea consultas automáticas, así que lo guarda la "
                 f"persona: 1) «python -m sea abrir {ide}» abre sus dos páginas; 2) guardarlas con Ctrl+S; 3) «python -m "
                 f"sea importar {ide} ficha.html documentos.html».")
-        return _sin_pii(e)
+        salida = _sin_pii(e)
+        self._guardar_antecedente("seia_expediente", {"expediente": ide}, salida, "seia")
+        return salida
+
+    def _antecedentes_bip_seia(self, codigo: str) -> dict:
+        """Antecedentes BIP y SEIA ya consultados en el caso, con avisos para el Output 1."""
+        fuentes, avisos, preguntas, bloque = ["MP"], [], [], {}
+        bip = self.registro.ultimo_resultado(codigo, "proyecto_historial")
+        if bip:
+            cid, r = bip
+            fuentes.append("BIP")
+            lics = ((r.get("mercado_publico") or {}).get("licitaciones")) or []
+            estados = [str(x.get("estado") or "").lower() for x in lics]
+            fallidas = [e for e in estados if "desiert" in e or "revocad" in e or "suspend" in e]
+            terminacion = [x for x in lics if "termin" in str(x.get("nombre") or "").lower()]
+            bloque["bip"] = {"calculo_id": cid, "codigo_bip": (r.get("proyecto") or {}).get("codigo_bip"),
+                             "licitaciones": len(lics), "desiertas_o_revocadas": len(fallidas),
+                             "terminacion_de_obra": len(terminacion), "base_bip": r.get("base_bip")}
+            if fallidas or terminacion:
+                avisos.append(f"BIP: la obra tiene {len(fallidas)} licitación(es) desierta(s) o revocada(s) "
+                              f"y {len(terminacion)} de terminación: riesgo de que vuelva a fallar.")
+                preguntas.append("Consultar qué cambió respecto de los procesos anteriores de la misma obra "
+                                 "(desiertas o término anticipado).")
+            aviso_corte = (r.get("base_bip") or {}).get("aviso")
+            if aviso_corte:
+                avisos.append(f"BIP: {aviso_corte}")
+        seia = self.registro.ultimo_resultado(codigo, "seia_expediente")
+        if seia:
+            cid, e = seia
+            fuentes.append("SEIA")
+            estado = str((e.get("ficha") or e).get("estado") or "")
+            bloque["seia"] = {"calculo_id": cid, "expediente": e.get("id") or e.get("expediente"),
+                              "estado": estado or None}
+            if re.search(r"rechaz|calificaci[oó]n|desist|caduc", estado, re.I):
+                avisos.append(f"SEIA: el expediente está «{estado}»; sin RCA favorable la obra no puede ejecutarse.")
+                preguntas.append("Confirmar el estado de la Resolución de Calificación Ambiental antes de ofertar.")
+        return {"fuentes": fuentes, "avisos": avisos, "preguntas": preguntas, "bloque": bloque}
 
     def _candidatos(self, codigo: str) -> list[dict]:
         filas = self.db.execute("SELECT datos_json, estado FROM candidatos WHERE caso_id=?",
@@ -254,27 +474,26 @@ class Sesion:
                                for e in ("abierto", "hallazgo", "descartado")},
                 "nota": "Todos los hallazgos están pendientes: una persona los aprueba o descarta."}
 
-    def enrutar(self, consulta: str, aclaraciones: list[str] | None = None) -> dict:
-        if not (consulta or "").strip():
-            raise ErrorConector("Indica el pedido del usuario en «consulta».")
-        ruta = enrutar_pedido(consulta, cliente=None, aclaraciones=aclaraciones)
+    def enrutar(self, consulta, aclaraciones=None) -> dict:
+        if not isinstance(consulta, str) or not consulta.strip():
+            raise ErrorConector("Indica en «consulta» el pedido del usuario, como texto y tal cual lo escribió.")
+        ruta = enrutar_pedido(consulta, cliente=None, aclaraciones=normalizar_aclaraciones(aclaraciones))
         return plan_ejecucion(ruta)
 
     def actualizar_presupuesto(self, args: dict) -> dict:
         """Trae al presente el presupuesto del caso abierto o de un monto entregado."""
-        monto_clp = args.get("monto_clp")
-        fecha_base = args.get("fecha_base")
-        fecha_destino = args.get("fecha_destino")
-        plazo_meses = 12 if args.get("plazo_meses") is None else int(args["plazo_meses"])
-        rezago_meses = 12 if args.get("rezago_meses") is None else int(args["rezago_meses"])
-        division = args.get("division") or "42"
+        monto_clp = _numero(args, "monto_clp", None, positivo=True)
+        fecha_base = _texto_opcional(args, "fecha_base")
+        fecha_destino = _texto_opcional(args, "fecha_destino")
+        plazo_meses = _entero(args, "plazo_meses", 12, 1, 120)
+        rezago_meses = _entero(args, "rezago_meses", 12, 0, 120)
+        division = _division(args)
 
         if monto_clp is not None:
-            if not fecha_base:
-                raise ErrorConector(
-                    "Cuando indicas monto_clp directo debes entregar también fecha_base "
-                    "(ej. '2024-03' o 'marzo 2024')."
-                )
+            supuesto = None
+            if not fecha_base or str(fecha_base).startswith("<"):
+                fecha_base = _fecha_base_supuesta(fecha_destino, rezago_meses)
+                supuesto = _aviso_rezago(fecha_base, rezago_meses)
             try:
                 act = actualizar_presupuesto_global(
                     monto_clp, fecha_base, fecha_destino=fecha_destino, division=division
@@ -287,12 +506,14 @@ class Sesion:
                 )
             except ValueError as e:
                 raise ErrorConector(str(e)) from e
-            return {
+            salida = {
                 "modo_consulta": "monto_directo",
+                "supuesto_fecha_base": supuesto,
                 "resumen": act,
                 "sensibilidad_rezago": sens,
                 "prueba_estres": estres,
             }
+            return self._con_calculo_id("presupuesto_actualizar", args, salida, "pres")
 
         codigo, _ = self.caso()
         try:
@@ -319,25 +540,48 @@ class Sesion:
             ),
         }
 
+    def _con_calculo_id(self, herramienta: str, args: dict, salida: dict, prefijo: str) -> dict:
+        """Con una licitación abierta, el cálculo con monto directo también queda citable (F4)."""
+        codigo = self._leer("caso")
+        if not codigo:
+            return salida
+        cid = self.registro.guardar_calculo(codigo, herramienta, args, salida, prefijo)
+        return {"calculo_id": cid, **salida}
+
+    def revisar_admisibilidad(self, args: dict) -> dict:
+        """Checklist de admisibilidad (ficha + bases) y contraste con la oferta, si viene."""
+        codigo, _ = self.caso()
+        oferta = args.get("oferta")
+        if oferta is not None and not isinstance(oferta, dict):
+            raise ErrorConector("«oferta» debe ser un objeto (ver el esquema de la herramienta).")
+        if oferta:
+            if oferta.get("garantia_seriedad") is not None and not isinstance(oferta["garantia_seriedad"], dict):
+                raise ErrorConector("«oferta.garantia_seriedad» debe ser un objeto con monto_clp, vencimiento, etc.")
+            if oferta.get("anexos_incluidos") is not None and not isinstance(oferta["anexos_incluidos"], list):
+                raise ErrorConector("«oferta.anexos_incluidos» debe ser una lista.")
+        resultado = revisar_admisibilidad(self.indice, codigo, oferta)
+        cid = self.registro.guardar_calculo(codigo, "oferta_revisar_admisibilidad", args, resultado, "adm")
+        return {"calculo_id": cid, **resultado}
+
     def evaluar_riesgo_hibrido(self, args: dict) -> dict:
         """Ejecuta Presupuesto al Presente + M7 (desierta) + Monte Carlo correlacionado + VE."""
-        monto_clp = args.get("monto_clp")
-        fecha_base = args.get("fecha_base")
-        fecha_destino = args.get("fecha_destino")
-        rezago_meses = 12 if args.get("rezago_meses") is None else int(args["rezago_meses"])
-        plazo_meses = 12 if args.get("plazo_meses") is None else int(args["plazo_meses"])
-        oferta_clp = args.get("oferta_clp")
-        costo_estimado_clp = args.get("costo_estimado_clp")
-        costo_ofertar_clp = args.get("costo_ofertar_clp")
-        tipo_contrato = args.get("tipo_contrato") or "suma_alzada"
+        monto_clp = _numero(args, "monto_clp", None, positivo=True)
+        fecha_base = _texto_opcional(args, "fecha_base")
+        fecha_destino = _texto_opcional(args, "fecha_destino")
+        rezago_meses = _entero(args, "rezago_meses", 12, 0, 120)
+        plazo_meses = _entero(args, "plazo_meses", 12, 1, 120)
+        oferta_clp = _numero(args, "oferta_clp", None, positivo=True)
+        costo_estimado_clp = _numero(args, "costo_estimado_clp", None, positivo=True)
+        costo_ofertar_clp = _numero(args, "costo_ofertar_clp", None, minimo=0)
+        tipo_contrato = _texto_opcional(args, "tipo_contrato") or "suma_alzada"
         reajuste = bool(args.get("reajuste_polinomico", False))
-        n_comp = int(args["n_competidores"]) if args.get("n_competidores") is not None else None
-        margen_meta = 8.0 if args.get("margen_meta_pct") is None else float(args["margen_meta_pct"])
-        division = args.get("division") or "42"
-        n_iter = 3000 if args.get("n_iteraciones") is None else int(args["n_iteraciones"])
+        n_comp = _entero(args, "n_competidores", None, 1, 200)
+        margen_meta = _numero(args, "margen_meta_pct", 8.0)
+        division = _division(args)
+        n_iter = _entero(args, "n_iteraciones", 3000, 100, 20_000)
         usar_mercado_vivo = bool(args.get("usar_mercado_vivo", False))
         refrescar_ine = bool(args.get("refrescar_ine", False))
-        max_comp = 5 if args.get("max_comparables") is None else int(args["max_comparables"])
+        max_comp = _entero(args, "max_comparables", 5, 1, 50)
 
         if monto_clp is not None:
             datos_mercado = None
@@ -352,16 +596,18 @@ class Sesion:
                     obtener=self._get,
                     obtener_post=self._post,
                 )
+            supuesto = None
+            if not fecha_base or str(fecha_base).startswith("<"):
+                fecha_base = _fecha_base_supuesta(fecha_destino, rezago_meses)
+                supuesto = _aviso_rezago(fecha_base, rezago_meses)
             try:
-                pres_act = float(monto_clp)
-                act = None
-                if fecha_base:
-                    act = actualizar_presupuesto_global(
-                        monto_clp, fecha_base, fecha_destino=fecha_destino, division=division
-                    )
-                    pres_act = act["monto_actualizado_clp"]
+                act = actualizar_presupuesto_global(
+                    monto_clp, fecha_base, fecha_destino=fecha_destino, division=division
+                )
+                pres_act = act["monto_actualizado_clp"]
                 res = evaluar_riesgo_hibrido(
                     presupuesto_actualizado_clp=pres_act,
+                    presupuesto_oficial_clp=float(monto_clp),
                     codigo=args.get("codigo") or "SIMULACION",
                     division=division,
                     oferta_clp=oferta_clp,
@@ -378,7 +624,11 @@ class Sesion:
                 )
             except ValueError as e:
                 raise ErrorConector(str(e)) from e
-            return {"modo_consulta": "monto_directo", "presupuesto_al_presente": act, **res}
+            if supuesto:
+                res.setdefault("advertencias", []).insert(0, supuesto)
+            salida = {"modo_consulta": "monto_directo", "supuesto_fecha_base": supuesto,
+                      "presupuesto_al_presente": act, **res}
+            return self._con_calculo_id("riesgo_hibrido_evaluar", args, salida, "hib")
 
         codigo, _ = self.caso()
         datos_mercado = None
@@ -472,6 +722,164 @@ class Sesion:
                 "nota": "Datos de mercado en vivo. Cita este calculo_id si usas estas cifras en un hallazgo.",
             }
         return res
+
+    def diagnostico_armar(self, args: dict) -> dict:
+        """Consolida Output 1 (SalidaCondicion1) para la constructora con supuestos a la vista."""
+        from agente.reglas.riesgo_hibrido import evaluar_riesgo_hibrido_caso, puertos_hibridos_para_caso
+
+        codigo, _ = self.caso()
+        fecha_base = _texto_opcional(args, "fecha_base")
+        fecha_destino = _texto_opcional(args, "fecha_destino")
+        rezago_meses = _entero(args, "rezago_meses", 12, 0, 120)
+        plazo_meses = _entero(args, "plazo_meses", 12, 1, 120)
+        oferta_clp = _numero(args, "oferta_clp", None, positivo=True)
+        costo_estimado_clp = _numero(args, "costo_estimado_clp", None, positivo=True)
+        costo_ofertar_clp = _numero(args, "costo_ofertar_clp", None, minimo=0)
+        tipo_contrato = _texto_opcional(args, "tipo_contrato") or "suma_alzada"
+        reajuste = bool(args.get("reajuste_polinomico", False))
+        n_comp = _entero(args, "n_competidores", None, 1, 200)
+        margen_meta = _numero(args, "margen_meta_pct", 8.0)
+        n_iter = _entero(args, "n_iteraciones", 3000, 100, 20_000)
+        oferta_adm = args.get("oferta")
+        if oferta_adm is not None and not isinstance(oferta_adm, dict):
+            raise ErrorConector("«oferta» debe ser un objeto (ver el esquema de la herramienta).")
+        if oferta_adm is None:
+            # Reutiliza la última oferta revisada con oferta_revisar_admisibilidad en este caso.
+            previa = self.registro.ultima_entrada(codigo, "oferta_revisar_admisibilidad") or {}
+            oferta_adm = previa.get("oferta") if isinstance(previa.get("oferta"), dict) else None
+
+        kwargs_hib = dict(
+            fecha_base=fecha_base,
+            fecha_destino=fecha_destino,
+            rezago_meses_defecto=rezago_meses,
+            plazo_meses=plazo_meses,
+            oferta_clp=oferta_clp,
+            costo_estimado_clp=costo_estimado_clp,
+            costo_ofertar_clp=costo_ofertar_clp,
+            tipo_contrato=tipo_contrato,
+            reajuste_polinomico=reajuste,
+            n_competidores=n_comp,
+            margen_meta_pct=margen_meta,
+            n_iteraciones=n_iter,
+        )
+        try:
+            pres = actualizar_presupuesto_caso(
+                self.indice,
+                codigo,
+                fecha_base=fecha_base,
+                fecha_destino=fecha_destino,
+                rezago_meses_defecto=rezago_meses,
+                plazo_meses=plazo_meses,
+            )
+            hib = evaluar_riesgo_hibrido_caso(self.indice, codigo, presupuesto=pres, **kwargs_hib)
+        except ValueError as e:
+            raise ErrorConector(str(e)) from e
+
+        adm = revisar_admisibilidad(self.indice, codigo, oferta_adm)
+        validacion = validar_datos(self.indice.licitacion(codigo) or {}, "todo")
+        banderas_datos = [b for b in validacion["banderas"] if b.get("severidad") in ("alta", "critica")]
+        fallas_adm = [c for c in adm["chequeos_oferta"] if c["estado"] == "falla"]
+        avisos_adm = [f"ADMISIBILIDAD: {c['detalle']}" for c in fallas_adm]
+        avisos_adm += [f"DATOS ({b['campo']}): {b['mensaje']}" for b in banderas_datos]
+        semaforo = hib["semaforo_integrado"]
+        motivos_semaforo = list(hib.get("motivos_semaforo") or [])
+        if fallas_adm:
+            # Una oferta inadmisible no se adjudica: el VE del Monte Carlo no aplica.
+            semaforo = "alto_riesgo"
+            motivos_semaforo.insert(0, f"oferta inadmisible: {len(fallas_adm)} chequeo(s) de "
+                                       "admisibilidad con falla")
+        hallazgos = self.registro.hallazgos(codigo)
+        # Ruta fija de Condición 1: el diagnóstico siempre es la decisión de ofertar sobre el caso
+        # abierto (el nombre del caso, ej. «C01», no es un código MP que el clasificador reconozca).
+        codigo_mp = pres.get("codigo") or (self.indice.licitacion(codigo) or {}).get("codigo") or codigo
+        ruta = clasificar_rapido(f"Diagnóstico integral y decisión de ofertar para la licitación {codigo_mp}")
+        ruta = ruta.model_copy(update={
+            "condicion": "condicion_1_vida_proyecto", "necesita_aclaracion": False, "pregunta_usuario": None,
+            "codigo_mp": ruta.codigo_mp or codigo_mp, "consulta_proyecto": None, "dato_solicitado": None,
+            "intenciones": ["vida", "riesgo", "presupuesto", "revision"],
+            "motivo": "Diagnóstico integral y decisión de ofertar sobre la licitación abierta."})
+        # El híbrido ya corrió: se registra con la entrada de la herramienta y los puertos lo
+        # reutilizan (antes se recalculaba el Monte Carlo con otro calculo_id, A01-08).
+        entrada_hib = {k: v for k, v in args.items() if k != "oferta"}
+        cid_hib = self.registro.guardar_calculo(codigo, "riesgo_hibrido_evaluar", entrada_hib, hib, "hib")
+        puertos = puertos_hibridos_para_caso(self.indice, codigo, registro=self.registro,
+                                             resultado=hib, calculo_id=cid_hib, **kwargs_hib)
+
+        origen_fb = pres["origen_fecha_base"]
+        cuad = pres.get("cuadratura_ficha_itemizado") or {}
+        params = hib["parametros_simulacion"]
+        supuestos_activos = {
+            "fecha_base_es_supuesto": origen_fb.get("tipo") == "supuesto_rezago",
+            "fecha_base_detalle": origen_fb.get("detalle") or f"Detectada en {origen_fb.get('tipo')}",
+            "costo_base_es_supuesto": costo_estimado_clp is None,
+            "costo_base_detalle": (
+                "Entregado por la constructora."
+                if costo_estimado_clp is not None
+                else "Supuesto por defecto: 88% del presupuesto actualizado (pedir costo propio a la constructora)."
+            ),
+            "competidores_es_supuesto": n_comp is None,
+            "competidores_esperados": params["n_competidores_esperados"],
+            "modelo_ganar_estado": hib["probabilidad_ganar"]["estado"],
+            "modelo_desierta_brecha_confianza": (hib.get("desierta_brecha_o1") or {}).get("confianza"),
+            "freno_cuadratura_aplicado": bool(pres["resumen"].get("freno_cuadratura_aplicado")),
+        }
+
+        antecedentes = self._antecedentes_bip_seia(codigo)
+        preguntas_foro: list[str] = list(antecedentes["preguntas"])
+        if cuad.get("freno_aplicado"):
+            preguntas_foro.append(
+                "Aclarar la discrepancia entre el monto oficial publicado en la ficha y la suma del itemizado."
+            )
+        if cuad.get("nota_iva"):
+            preguntas_foro.append("Confirmar si el presupuesto oficial publicado y el itemizado incluyen IVA.")
+        if origen_fb.get("tipo") == "supuesto_rezago":
+            preguntas_foro.append("Confirmar el mes y año base de los precios del presupuesto oficial.")
+
+        resumen_txt = (
+            f"Diagnóstico constructora ({codigo}): semáforo {semaforo}, "
+            f"presupuesto {pres['resumen']['monto_original_clp']:,} → "
+            f"{pres['resumen']['monto_actualizado_clp']:,} CLP ({pres['resumen']['delta_pct']:+.2f}%), "
+            f"VE oferta evaluada {hib['valor_esperado_oferta']['valor_esperado_clp']:,} CLP, "
+            f"hallazgos pendientes {len(hallazgos)}."
+            + (f" Admisibilidad: {len(fallas_adm)} falla(s); corregir antes de ofertar." if fallas_adm else "")
+        )
+        salida1 = armar_salida_condicion_1(
+            ruta,
+            resumen=resumen_txt,
+            fuentes_consultadas=antecedentes["fuentes"],
+            hallazgos_pendientes=len(hallazgos),
+            avisos=list(dict.fromkeys([*avisos_adm, *antecedentes["avisos"], *pres.get("avisos", []),
+                                       *hib.get("advertencias", [])])),
+            puertos=puertos,
+        )
+        resultado = {
+            "caso": codigo,
+            "salida_condicion_1": salida1.model_dump(mode="json"),
+            "semaforo_integrado": semaforo,
+            "motivos_semaforo": motivos_semaforo,
+            "supuestos_activos": supuestos_activos,
+            "sensibilidad_rezago": pres["sensibilidad_rezago"],
+            "definiciones_desierta": hib.get("definiciones_desierta"),
+            "cuadratura_ficha_itemizado": cuad or None,
+            "recomendaciones_precio": hib["recomendaciones_precio"],
+            "matriz_riesgo_resumen": hib["matriz_riesgo"]["resumen"],
+            "reduccion_incertidumbre_top": hib["reduccion_incertidumbre"]["accion_mayor_reduccion"],
+            "admisibilidad_resumen": adm.get("resumen"),
+            "chequeos_oferta": adm["chequeos_oferta"],
+            "validacion_datos": {"ok": validacion["ok"], "banderas": validacion["banderas"]},
+            "preguntas_foro_sugeridas": preguntas_foro,
+            "antecedentes_bip_seia": antecedentes["bloque"] or None,
+            "hallazgos_pendientes": len(hallazgos),
+        }
+        cid = self.registro.guardar_calculo(codigo, "diagnostico_armar", args, resultado, "diag")
+        return {
+            "calculo_id": cid,
+            **resultado,
+            "nota": (
+                "Output 1 consolidado para la constructora. Presenta explícitamente supuestos_activos "
+                "y sensibilidad_rezago junto al resumen, y cita este calculo_id."
+            ),
+        }
 
 
 HERRAMIENTAS_CASO = [h["name"] for h in herramientas_disponibles()]

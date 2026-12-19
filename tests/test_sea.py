@@ -131,3 +131,92 @@ def test_linea_de_tiempo_con_las_tres_fuentes(tmp_path):
     t = linea_de_tiempo(p, [lic], [e])
     assert [h["fuente"] for h in t] == ["SEIA"] * 5 + ["BIP", "Mercado Público"]
     assert len(linea_de_tiempo(p, [lic], [{**e, "confianza": "posible"}])) == 2
+
+
+# --- Regresiones de la auditoría 10×10 (A09-02, A09-04) ------------------------------------------
+@pytest.mark.parametrize("ruta", ["@127.0.0.1/secret", ".evil.com/phish", "//evil.com/x", "/x\r\nY: 1"])
+def test_pedir_rechaza_rutas_que_cambian_el_host(ruta, tmp_path, monkeypatch):
+    from sea import red
+    monkeypatch.setenv("SEIA_EN_LINEA", "1")
+    monkeypatch.setattr(red, "en_linea", lambda: True)
+    monkeypatch.setattr(red._abridor, "open", lambda *a, **k: (_ for _ in ()).throw(AssertionError("salió a la red")))
+    with pytest.raises(red.ErrorSeia):
+        red.pedir(ruta, None, tmp_path)
+
+
+def test_bloqueo_corrupto_no_rompe(tmp_path, monkeypatch):
+    from sea import red
+    (tmp_path / "bloqueo.json").write_text("{corrupto")
+    monkeypatch.setattr(red, "en_linea", lambda: True)
+    monkeypatch.setattr(red.time, "sleep", lambda s: None)
+
+    class R:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self, n=-1):
+            return b"ok"
+
+        headers = {}
+
+    monkeypatch.setattr(red._abridor, "open", lambda *a, **k: R())
+    try:
+        red.pedir("/x", None, tmp_path)
+    except red.ErrorSeia:
+        pass                                  # cualquier ErrorSeia vale; JSONDecodeError no
+
+
+def test_expediente_corrupto_no_tumba_listados(tmp_path):
+    from sea import almacen, vinculos
+    from sea.red import ErrorSeia
+    (tmp_path / "8888.json").write_text("{corrupto")
+    (tmp_path / "vinculos.json").write_text("{corrupto")
+    assert almacen.guardados(tmp_path) == []
+    assert vinculos._leer(tmp_path) == {}
+    with pytest.raises(ErrorSeia):
+        almacen.leer("8888", tmp_path)
+
+
+# --- Regresiones de hallazgos medios (auditoría 10×10) -------------------------------------
+def test_ficha_y_documentos_en_un_solo_html(tmp_path):
+    """A09-06: un HTML con ficha y documentos guarda los dos."""
+    from pathlib import Path as _P
+
+    from sea import almacen as _alm
+    fx = _P(__file__).parent / "fixtures" / "seia"
+    combinado = tmp_path / "combinado.html"
+    combinado.write_bytes((fx / "5157_ficha.html").read_bytes() + (fx / "5157_documentos.html").read_bytes())
+    r = _alm.importar("5157", [combinado], dir_=tmp_path / "d")
+    assert r["nombre"] and r["hitos"]
+
+
+def test_parser_seia_tablas_anidadas_fechas_cortas_y_entidades():
+    """A09-09."""
+    from sea.expediente import leer_documentos, leer_ficha
+    d = leer_documentos('<table id="documentos_publicados"><tr><td>Ingreso</td><td><table><tr><td>sub</td></tr>'
+                        '</table></td><td>01/02/2024</td><td>Res 1</td></tr><tr><td>Calificacion</td>'
+                        '<td>Aprobado</td><td>02/03/2024</td><td>RCA 2</td></tr></table>')
+    assert [h["fecha"] for h in d["hitos"]] == ["2024-02-01", "2024-03-02"]
+    d = leer_documentos('<table id="documentos_publicados"><tr><td>Ingreso</td><td>DIA</td><td>23/5/2002</td>'
+                        '<td>Res 1</td></tr></table>')
+    assert d["hitos"][0]["fecha"] == "2002-05-23"
+    assert leer_ficha("<h2>Forma de Presentaci&oacute;n: Declaraci&oacute;n de Impacto Ambiental</h2>")["forma"] \
+        == "Declaración de Impacto Ambiental"
+
+
+@pytest.mark.parametrize("codigo", ["1000087", "900062", "20090165-0", "20.090.165-0"])
+def test_vincular_acepta_bip_de_6_a_8_digitos_y_busca_con_dv(tmp_path, codigo):
+    """A09-07."""
+    from pathlib import Path as _P
+
+    from sea import almacen as _alm
+    from sea import vinculos
+    fx = _P(__file__).parent / "fixtures" / "seia"
+    _alm.importar("5157", [fx / "5157_ficha.html", fx / "5157_documentos.html"], dir_=tmp_path)
+    vinculos.vincular(codigo, "5157", dir_=tmp_path)
+    r = vinculos.buscar_expedientes(codigo, lambda n, t: 0.0, dir_=tmp_path)
+    assert [e["id_expediente"] for e in r["expedientes"]] == ["5157"]
+    assert r["expedientes"][0]["confianza"] == "confirmada"

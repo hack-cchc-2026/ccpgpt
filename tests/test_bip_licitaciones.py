@@ -74,3 +74,14 @@ def test_linea_de_tiempo_une_varios_codigos():
 def test_avisa_los_codigos_que_no_consulto():
     r = buscar_licitaciones(**CESFAM, codigos_alternativos=[str(i) for i in range(12)], buscar=simulado({}, []))
     assert r["codigos_sin_consultar"] == ["9", "10", "11"]
+
+
+def test_codigo_con_digito_verificador_se_limpia_y_adquisicion_no_es_obra():
+    """A09-08."""
+    pedidos = []
+    buscar_licitaciones(**{**CESFAM, "codigo_bip": "20064586-0"}, codigos_alternativos=["20159456-K"],
+                        buscar=simulado({}, [], pedidos))
+    assert pedidos[0]["palabras"] == ["20064586"]
+    r = buscar_licitaciones(**CESFAM, buscar=simulado({}, [
+        lic("9-9-LE20", "ADQUISICION MEDICAMENTOS Y GUANTES CESFAM RURAL PAN DE AZUCAR")]))
+    assert r["licitaciones"][0]["confianza"] == "posible"

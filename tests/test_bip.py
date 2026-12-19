@@ -176,3 +176,14 @@ def test_intento_anterior_y_vehiculos_se_distinguen(bip):
 @con_base
 def test_un_error_del_bip_no_gana_a_la_palabra_bien_escrita():
     assert b.rastrear("actualizacion plan de desarorllo comunal", mercado_publico=False)["estado"] == "ambiguo"
+
+
+@con_base
+def test_codigos_cortos_con_contexto_y_basura_repetitiva(bip):
+    """A09-07 / A09-10."""
+    cortos = sorted(c for c in bip.codigos if len(c) in (6, 7))
+    if cortos:
+        c = cortos[0]
+        assert c in bip.interpretar(f"dame info del bip {c}")["codigos"]
+        assert c in bip.interpretar(f"código IDI {c}-0 por favor")["codigos"]
+    assert bip._parecidas("A" * 200) == ()

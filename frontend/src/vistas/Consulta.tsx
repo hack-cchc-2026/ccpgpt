@@ -36,11 +36,19 @@ const HERRAMIENTA: Record<string, string> = {
   proyecto_historial: 'Reconstruir la historia (BIP + Mercado Público + SEIA)',
   licitaciones_buscar: 'Buscar licitaciones relacionadas',
   hallazgos_ver: 'Reunir los hallazgos para tu aprobación',
+  seia_expediente: 'Revisar la evaluación ambiental (SEIA)',
+  docs_buscar: 'Revisar bases, EETT, itemizado y láminas',
+  presupuesto_actualizar: 'Traer el presupuesto al presente (IPMIC)',
+  riesgo_hibrido_evaluar: 'Evaluar riesgo, margen y precio de oferta',
+  oferta_revisar_admisibilidad: 'Revisar la admisibilidad de tu oferta',
+  diagnostico_armar: 'Armar el diagnóstico para decidir si ofertar',
+  mercado_consultar: 'Comparar con obras parecidas adjudicadas',
 }
 
 const DATO: Record<string, string> = {
   fechas: 'Fechas', monto: 'Monto', estado: 'Estado', garantias: 'Garantías',
   evaluacion: 'Criterios de evaluación', documentos: 'Documentos', licitacion: 'Ficha de la licitación',
+  admisibilidad: 'Admisibilidad de la oferta',
 }
 
 interface Obra {
@@ -287,9 +295,11 @@ export function Consulta() {
 }
 
 function Resultado({ plan, ruta, elegida, onElegir, pregunta, ia }: { plan: PlanConsulta; ruta: DecisionRuta; elegida: string | null; onElegir: (c: string) => void; pregunta: string; ia?: CliIA }) {
+  // Simulación directa: la constructora dio un monto sin licitación; no se busca obra.
+  const simulacion = plan.plan.accion === 'output_1_simulacion_ofertante' && !!ruta.monto_clp
   // Cualquier código de Mercado Público: si no está entre las licitaciones cargadas en el panel, se baja la
   // ficha pública en vivo (la misma que usa la revisión de bases, compartida en la memoria de la sesión).
-  const codigoMP = ruta.codigo_mp ?? null
+  const codigoMP = simulacion ? null : ruta.codigo_mp ?? null
   const [ficha, setFicha] = useMemoria<PreparacionRevision | null>(`revision:${codigoMP}:prep`, null)
   const [errorFicha, setErrorFicha] = useMemoria<string | null>(`ficha-error:${codigoMP}`, null, { volatil: true })
   useEffect(() => {
@@ -298,6 +308,7 @@ function Resultado({ plan, ruta, elegida, onElegir, pregunta, ia }: { plan: Plan
   }, [codigoMP, ficha, setFicha, setErrorFicha])
   const buscandoFicha = !!codigoMP && !ficha && !errorFicha
   const candidatas = useMemo(() => {
+    if (simulacion) return []
     const base = buscarObras(ruta)
     if (base.length || !codigoMP || !ficha) return base
     return [{
@@ -305,8 +316,8 @@ function Resultado({ plan, ruta, elegida, onElegir, pregunta, ia }: { plan: Plan
       estado: ficha.estado ?? '', publicacion: ficha.publicacion ?? null, cierre: ficha.cierre, preguntas: ficha.cierre_foro ?? null,
       visita: null, ruta: `/caso/${ficha.codigo}`, ficticia: false,
     } satisfies Obra]
-  }, [ruta, codigoMP, ficha])
-  const obra = (elegida ? OBRAS.find((o) => o.codigo === elegida) : null) ?? (candidatas.length === 1 || ruta.codigo_mp ? candidatas[0] : null) ?? null
+  }, [ruta, codigoMP, ficha, simulacion])
+  const obra = simulacion ? null : (elegida ? OBRAS.find((o) => o.codigo === elegida) : null) ?? (candidatas.length === 1 || ruta.codigo_mp ? candidatas[0] : null) ?? null
   const c1 = ruta.condicion === 'condicion_1_vida_proyecto'
   // ¿Revisar a fondo o responder un dato? Lo decide la IA de la empresa al interpretar el pedido
   // (plan.intencion); las palabras clave solo quedan de respaldo para respuestas guardadas sin ese campo.
@@ -319,8 +330,8 @@ function Resultado({ plan, ruta, elegida, onElegir, pregunta, ia }: { plan: Plan
   // El primer cálculo de riesgo (con los supuestos por defecto); mover los controles no reescribe la respuesta.
   const [riesgo, setRiesgo] = useState<ResultadoRiesgo | null | undefined>(undefined)
   const guardarRiesgo = useCallback((r: ResultadoRiesgo | null) => setRiesgo((previo) => (previo === undefined ? r : previo)), [])
-  const esperaHistoria = c1 && (!!obra || candidatas.length === 0)
-  const esperaRiesgo = c1 && !!obra
+  const esperaHistoria = c1 && !simulacion && (!!obra || candidatas.length === 0)
+  const esperaRiesgo = c1 && (!!obra || simulacion)
   const listo = !buscandoFicha && (!!obra || candidatas.length === 0) && (!esperaHistoria || historia !== undefined) && (!esperaRiesgo || riesgo !== undefined)
   const contexto = useMemo(() => JSON.stringify({
     interpretacion: { condicion: ruta.condicion, dato_solicitado: ruta.dato_solicitado, obra_buscada: ruta.consulta_proyecto, codigo_mp: ruta.codigo_mp, codigo_bip: ruta.codigo_bip },
@@ -428,13 +439,14 @@ function Resultado({ plan, ruta, elegida, onElegir, pregunta, ia }: { plan: Plan
         </section>
       )}
 
+      {simulacion && <Simulacion ruta={ruta} onRiesgo={guardarRiesgo} />}
       {!pideRevision && buscandoFicha && (
         <section className="tarjeta vidrio" aria-busy="true">
           <h2 className="tarjeta__t">Buscando <span className="mono">{codigoMP}</span> en Mercado Público…</h2>
           <p className="tenue">Bajando la ficha pública: monto, fechas, garantías y criterios.</p>
         </section>
       )}
-      {!pideRevision && !buscandoFicha && !obra && candidatas.length === 0 && (c1
+      {!simulacion && !pideRevision && !buscandoFicha && !obra && candidatas.length === 0 && (c1
         ? (
           <>
             <HistoriaProyecto consulta={ruta.codigo_bip ?? limpiarConsulta(ruta.consulta_proyecto ?? '')} onCargada={setHistoria} />
@@ -444,6 +456,35 @@ function Resultado({ plan, ruta, elegida, onElegir, pregunta, ia }: { plan: Plan
         : <PideleATuIA ruta={ruta} motivo={errorFicha ? `Mercado Público no devolvió la licitación ${codigoMP}: ${errorFicha}` : 'No encontré la obra en las licitaciones guardadas en este equipo.'} />)}
 
       {!pideRevision && obra && (c1 ? <Output1 obra={obra} ruta={ruta} onHistoria={setHistoria} onRiesgo={guardarRiesgo} /> : <Output2 obra={obra} dato={ruta.dato_solicitado} ruta={ruta} />)}
+    </>
+  )
+}
+
+/** Meses entre «AAAA-MM» y hoy (mínimo 0). */
+function mesesHastaHoy(fecha: string | null | undefined): number | null {
+  const m = /^(\d{4})-(\d{2})$/.exec(fecha ?? '')
+  if (!m) return null
+  const hoy = new Date()
+  return Math.max(0, (hoy.getFullYear() - Number(m[1])) * 12 + hoy.getMonth() + 1 - Number(m[2]))
+}
+
+/** Output 1 sin licitación: presupuesto al presente y riesgo con el monto que dio la constructora. */
+function Simulacion({ ruta, onRiesgo }: { ruta: DecisionRuta; onRiesgo?: (r: ResultadoRiesgo | null) => void }) {
+  const base = useMemo<EntradaRiesgo>(() => ({
+    codigo: 'SIMULACION', monto: ruta.monto_clp ?? null, moneda: 'CLP', organismo: ruta.institucion ?? null,
+    nombre: ruta.consulta_proyecto ?? 'Obra simulada', publicacion: null, rezago_meses: mesesHastaHoy(ruta.fecha_base) ?? undefined,
+  }), [ruta])
+  return (
+    <>
+      <section className="tarjeta vidrio output" data-tour="output">
+        <span className="output__etiqueta">Output 1 · Simulación para tu oferta</span>
+        <h2 className="tarjeta__t">Obra de {montoCorto(ruta.monto_clp ?? null)}</h2>
+        <p className="texto">
+          {ruta.fecha_base ? `Precios de ${ruta.fecha_base}` : 'Sin fecha de los precios: se supone un rezago de 12 meses'}
+          {ruta.institucion && ` · ${ruta.institucion}`} · sin licitación abierta
+        </p>
+      </section>
+      <AnalisisRiesgo base={base} onResultado={onRiesgo} />
     </>
   )
 }

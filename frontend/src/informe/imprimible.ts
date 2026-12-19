@@ -18,6 +18,11 @@ export interface DatosInforme {
   ficticia: boolean
 }
 
+// Texto dentro de una cadena CSS (@page content): sin comillas, barras ni saltos de línea.
+const escCss = (s: string | null | undefined) => (s ?? '').replace(/[\\"\n\r<>]/g, ' ')
+const SEVERIDADES = new Set(['alta', 'media', 'baja'])
+const sev = (s: string) => (SEVERIDADES.has(s) ? s : 'baja') as 'alta' | 'media' | 'baja'
+
 const esc = (s: string | null | undefined) =>
   (s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
     .replace(/(\d) (%|UF|mm|m3|m2)/g, '$1\u00a0$2') // el número no se separa de su unidad
@@ -30,23 +35,23 @@ const fechaLarga = (iso?: string) =>
   iso ? new Date(iso.length <= 10 ? `${iso}T12:00` : iso).toLocaleDateString('es-CL', { day: 'numeric', month: 'long', year: 'numeric' }) : '—'
 
 function nombreDoc(l: Licitacion, docId: string) {
-  const d = l.documentos.find((x) => x.doc_id === docId)
+  const d = (l.documentos ?? []).find((x) => x.doc_id === docId)
   return (d && ETIQUETA_DOC[d.tipo]) ?? PREFIJO_DOC[docId.slice(0, 2)] ?? 'Documento'
 }
 
 export function htmlInforme({ licitacion: l, aprobados, descartados, pendientes, de, verificadas, ficticia }: DatosInforme) {
   const obs = [...aprobados].sort((a, b) => ORDEN[a.severidad] - ORDEN[b.severidad] || a.doc_id.localeCompare(b.doc_id) || a.pagina - b.pagina)
   const n = { alta: 0, media: 0, baja: 0 }
-  obs.forEach((h) => { n[h.severidad]++ })
+  obs.forEach((h) => { n[sev(h.severidad)]++ })
   const total = obs.length
   const hoy = new Date().toISOString()
   const revisor = obs.map((h) => de(h.hallazgo_id)?.rol).find(Boolean) ?? 'Revisor técnico'
 
   const veredicto = n.alta
-    ? `Antes de publicar, corrige ${n.alta === 1 ? 'la observación' : `las ${n.alta} observaciones`} de severidad alta.`
+    ? `Antes de ofertar, aclara en el foro ${n.alta === 1 ? 'la observación' : `las ${n.alta} observaciones`} de severidad alta.`
     : n.media
-      ? 'No hay observaciones de severidad alta. Conviene resolver las de severidad media antes de publicar.'
-      : 'Solo hay observaciones menores. La licitación puede publicarse tras revisarlas.'
+      ? 'No hay observaciones de severidad alta. Conviene aclarar las de severidad media en el foro antes de ofertar.'
+      : 'Solo hay observaciones menores. Revísalas antes de preparar la oferta.'
 
   const barra = (['alta', 'media', 'baja'] as const).filter((s) => n[s])
     .map((s) => `<span class="seg seg--${s}" style="flex:${n[s]}"></span>`).join('')
@@ -55,9 +60,9 @@ export function htmlInforme({ licitacion: l, aprobados, descartados, pendientes,
     <tr>
       <td class="mono">${String(i + 1).padStart(2, '0')}</td>
       <td>${esc(ETIQUETA_TIPO[h.tipo] ?? h.tipo)}</td>
-      <td><span class="sev sev--${h.severidad}">${ICONO_SEV[h.severidad]} ${NOMBRE_SEV[h.severidad]}</span></td>
+      <td><span class="sev sev--${sev(h.severidad)}">${ICONO_SEV[sev(h.severidad)]} ${NOMBRE_SEV[sev(h.severidad)]}</span></td>
       <td>${esc(nombreDoc(l, h.doc_id))}</td>
-      <td class="mono der">${h.doc_id} · p. ${h.pagina}</td>
+      <td class="mono der">${esc(h.doc_id)} · p. ${esc(String(h.pagina))}</td>
     </tr>`).join('')
 
   const fichas = obs.map((h, i) => {
@@ -68,7 +73,7 @@ export function htmlInforme({ licitacion: l, aprobados, descartados, pendientes,
       <div class="obs__num mono">${String(i + 1).padStart(2, '0')}</div>
       <div class="obs__cuerpo">
         <div class="obs__cab">
-          <span class="sev sev--${h.severidad}">${ICONO_SEV[h.severidad]} Severidad ${h.severidad}</span>
+          <span class="sev sev--${sev(h.severidad)}">${ICONO_SEV[sev(h.severidad)]} Severidad ${sev(h.severidad)}</span>
           <span class="obs__lugar mono">${esc(h.doc_id)} · página ${h.pagina}</span>
         </div>
         <h3>${esc(ETIQUETA_TIPO[h.tipo] ?? h.tipo)}</h3>
@@ -104,7 +109,7 @@ export function htmlInforme({ licitacion: l, aprobados, descartados, pendientes,
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400..700&family=JetBrains+Mono:wght@400..500&display=swap" rel="stylesheet">
 <style>
-  @page { size: A4; margin: 18mm 17mm 20mm; @bottom-left { content: "${esc(l.codigo)} · Informe de revisión"; font: 8pt Onest, sans-serif; color: #8a8d94; } @bottom-right { content: "Página " counter(page) " de " counter(pages); font: 8pt Onest, sans-serif; color: #8a8d94; } }
+  @page { size: A4; margin: 18mm 17mm 20mm; @bottom-left { content: "${escCss(l.codigo)} · Informe de revisión"; font: 8pt Onest, sans-serif; color: #8a8d94; } @bottom-right { content: "Página " counter(page) " de " counter(pages); font: 8pt Onest, sans-serif; color: #8a8d94; } }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   :root { --tinta: #16171a; --suave: #5f626a; --tenue: #8a8d94; --linea: #e2e3e6; --fondo: #f6f6f7; --acento: #34507a;
     --alta: #b8402c; --media: #9a6c0b; --baja: #6b6e76; }
@@ -181,7 +186,7 @@ export function htmlInforme({ licitacion: l, aprobados, descartados, pendientes,
       <div><dt>Código</dt><dd class="mono">${esc(l.codigo)}</dd></div>
       <div><dt>Mandante</dt><dd>${esc(l.mandante)}</dd></div>
       <div><dt>Presupuesto oficial</dt><dd>${l.monto_estimado_clp ? formatoCLP(l.monto_estimado_clp) : '—'}</dd></div>
-      <div><dt>Cierre de ofertas</dt><dd>${fechaLarga(l.fechas.cierre_ofertas)}</dd></div>
+      <div><dt>Cierre de ofertas</dt><dd>${fechaLarga(l.fechas?.cierre_ofertas)}</dd></div>
     </dl>
     ${ficticia ? '<p class="ficticia">Documento de demostración: la licitación y sus hallazgos son ficticios.</p>' : ''}
   </header>
