@@ -62,29 +62,76 @@ button { font: inherit; color: inherit; }
   box-shadow: 0 6px 16px -6px rgb(0 0 0 / .8);
 }
 .marca__signo svg { display: block; }
-/* «Trazando»: la regla baja por la hoja, la cota crece y la B se dibuja; luego se borra y vuelve a empezar. */
-.marca__signo--trazando .signo__b { stroke-dasharray: 100; animation: signo-b 2.6s var(--ease-ui) infinite; }
-.marca__signo--trazando .signo__cota { transform-box: view-box; transform-origin: 30px 30px; animation: signo-cota 2.6s var(--ease-ui) infinite; }
-.marca__signo--trazando .signo__regla { animation: signo-regla 2.6s var(--ease-ui) infinite; }
-@keyframes signo-b {
-  0%, 8% { stroke-dashoffset: 100; opacity: 1; }
-  62%, 84% { stroke-dashoffset: 0; opacity: 1; }
-  96%, 100% { stroke-dashoffset: 0; opacity: 0; }
+/* «Pensando» (ui/trazo.tsx): puntos y rectas que forman la B, sueltos sobre el fondo (sin caja). Cada ciclo
+   (4,8 s) toca una de tres secuencias al azar: recta, salto o anillo. Trazos en plata y puntos con brillo. */
+.trazo-vidrio { width: 20px; height: 20px; flex: none; display: grid; place-items: center; }
+.trazo { position: relative; width: 20px; height: 20px; display: block; overflow: visible; --t: 4.8s; --e: cubic-bezier(.65, 0, .35, 1); }
+/* Hueco más largo que el trazo y desfase apenas mayor que 1: así una línea sin dibujar no deja un punto
+   (la punta redonda de un trazo de largo cero se ve). */
+.trazo__linea { fill: none; stroke: var(--plata); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1 2; stroke-dashoffset: 1.01; }
+.trazo circle { fill: var(--brillo); }
+
+/* recta: se dibuja la B → se encoge a un punto → el punto se estira en una recta → tres puntos dan una vuelta */
+.trazo--recta .trazo__b, .trazo__puntos { transform-box: view-box; transform-origin: 12px 12px; }
+.trazo--recta .trazo__b { animation: trazo-b var(--t) var(--e) both; }
+.trazo--recta .trazo__b-linea { animation: trazo-b-dibujar var(--t) cubic-bezier(.45, 0, .3, 1) both; }
+.trazo__recta { fill: none; stroke: var(--plata); stroke-width: 2.4; stroke-linecap: round; opacity: 0; animation: trazo-recta var(--t) var(--e) both; }
+.trazo__puntos { opacity: 0; animation: trazo-puntos var(--t) var(--e) both; }
+@keyframes trazo-b-dibujar { 0% { stroke-dashoffset: 1.01; } 30%, 100% { stroke-dashoffset: 0; } }
+@keyframes trazo-b { 0%, 38% { transform: scale(1); opacity: 1; } 47%, 100% { transform: scale(.1); opacity: 0; } }
+@keyframes trazo-recta {
+  0%, 43% { opacity: 0; stroke-dasharray: 0 1; }
+  47% { opacity: 1; stroke-dasharray: 0 1; }
+  57% { opacity: 1; stroke-dasharray: 1 1; }
+  63% { opacity: 1; stroke-dasharray: .71 1; }
+  66%, 100% { opacity: 0; stroke-dasharray: .71 1; }
 }
-@keyframes signo-cota {
-  0%, 8% { transform: scaleY(0); opacity: 1; }
-  62%, 84% { transform: scaleY(1); opacity: 1; }
-  96%, 100% { transform: scaleY(1); opacity: 0; }
+@keyframes trazo-puntos {
+  0%, 61% { opacity: 0; transform: rotate(0) scale(1); }
+  65% { opacity: 1; transform: rotate(0) scale(1); }
+  86% { opacity: 1; transform: rotate(360deg) scale(1); }
+  94%, 100% { opacity: 0; transform: rotate(450deg) scale(0); }
 }
-@keyframes signo-regla {
-  0% { transform: translateY(0); opacity: 0; }
-  8% { transform: translateY(0); opacity: 1; }
-  62% { transform: translateY(70px); opacity: 1; }
-  72%, 100% { transform: translateY(70px); opacity: 0; }
+
+/* salto: tres puntos saltan en ola → se juntan en un punto → crece el palo de la B → se abren sus curvas */
+.trazo__salto {
+  animation: trazo-ola 600ms ease-in-out calc(var(--i) * 110ms) 3 both, trazo-juntar var(--t) var(--e) both;
 }
+.trazo__palo { animation: trazo-palo var(--t) var(--e) both; }
+.trazo__curvas { animation: trazo-curvas var(--t) var(--e) both; }
+@keyframes trazo-ola { 0%, 100% { translate: 0 0; } 50% { translate: 0 -3.5px; } }
+@keyframes trazo-juntar {
+  0%, 44% { transform: none; opacity: 1; }
+  54% { transform: translateX(var(--dx)); opacity: 1; }
+  60%, 100% { transform: translateX(var(--dx)); opacity: 0; }
+}
+@keyframes trazo-palo { 0%, 54% { stroke-dashoffset: 1.01; opacity: 1; } 66%, 88% { stroke-dashoffset: 0; opacity: 1; } 98%, 100% { stroke-dashoffset: 0; opacity: 0; } }
+@keyframes trazo-curvas { 0%, 64% { stroke-dashoffset: 1.01; opacity: 1; } 82%, 88% { stroke-dashoffset: 0; opacity: 1; } 98%, 100% { stroke-dashoffset: 0; opacity: 0; } }
+
+/* anillo: cuatro puntos en las esquinas giran → se juntan al centro → un anillo se expande → se dibuja la B */
+.trazo__esquinas, .trazo .trazo__anillo { transform-box: view-box; transform-origin: 12px 12px; }
+.trazo__esquinas { animation: trazo-esquinas var(--t) var(--e) both; }
+.trazo .trazo__anillo { fill: none; stroke: var(--plata); stroke-width: 1.3; vector-effect: non-scaling-stroke; opacity: 0; animation: trazo-anillo var(--t) var(--e) both; }
+.trazo__b-anillo { animation: trazo-b-anillo var(--t) var(--e) both; }
+@keyframes trazo-esquinas {
+  0% { opacity: 0; transform: rotate(0) scale(1); }
+  6% { opacity: 1; transform: rotate(0) scale(1); }
+  24% { opacity: 1; transform: rotate(90deg) scale(1); }
+  34% { opacity: 1; transform: rotate(135deg) scale(0); }
+  35%, 100% { opacity: 0; transform: rotate(135deg) scale(0); }
+}
+@keyframes trazo-anillo {
+  0%, 32% { opacity: 0; transform: scale(0); }
+  34% { opacity: 1; transform: scale(.05); }
+  50% { opacity: 1; transform: scale(1); }
+  64%, 100% { opacity: 0; transform: scale(1.25); }
+}
+@keyframes trazo-b-anillo { 0%, 50% { stroke-dashoffset: 1.01; opacity: 1; } 76%, 88% { stroke-dashoffset: 0; opacity: 1; } 98%, 100% { stroke-dashoffset: 0; opacity: 0; } }
+
 @media (prefers-reduced-motion: reduce) {
-  .marca__signo--trazando .signo__b, .marca__signo--trazando .signo__cota { animation: none; }
-  .marca__signo--trazando .signo__regla { display: none; }
+  .trazo * { animation: none !important; }
+  .trazo .trazo__linea { stroke-dashoffset: 0; }
+  .trazo circle, .trazo__recta { display: none; }
 }
 .marca__nombre { font-family: "Antonio", var(--font-display); font-size: 20px; font-weight: 300; line-height: 1.1; letter-spacing: .01em; }
 .lateral__nav { display: flex; flex-direction: column; gap: 2px; }
@@ -1189,8 +1236,8 @@ button.ranking__fila:hover, button.ranking__fila.activo { background: color-mix(
 .msg--asistente:last-child { border-bottom: 0; }
 
 .msg__cab { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); }
-.msg__cab .marca__signo { width: 22px; height: 22px; border-radius: 6px; box-shadow: none; }
-.msg__nombre { font-family: "Antonio", var(--font-display); font-weight: 300; font-size: 16px; line-height: 1; letter-spacing: .01em; color: var(--ink); }
+.msg__pensando { display: flex; padding: 6px 0 6px 8px; }
+.msg__pensando .trazo-vidrio, .msg__pensando .trazo { width: 34px; height: 34px; }
 .msg__meta { font-size: 11.5px; color: var(--muted); }
 
 /* Bloque de herramientas en vivo (estilo Claude Code / Antigravity) */

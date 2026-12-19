@@ -6,7 +6,7 @@ import { escribirMemoria, unaVez, useMemoria } from '../ui/memoria.ts'
 import { alAbrirChat, avisarChatActual, avisarChats, useChatsRecientes } from '../ui/chats.ts'
 import { extraerTextoYOpciones, MarkdownChat } from './MarkdownChat.tsx'
 import { derivarEstadoPanel, PanelHallazgos } from './PanelHallazgos.tsx'
-import { Signo } from '../ui/signo.tsx'
+import { TrazoPensando } from '../ui/trazo.tsx'
 import { detalleHerramienta, etiquetaHerramienta, resultadoHerramienta } from '../ui/herramientas.ts'
 
 interface MensajeUsuario {
@@ -518,13 +518,11 @@ export function Consulta() {
 
                 return (
                   <article key={m.id} className="msg msg--asistente">
-                    <div className="msg__cab">
-                      <Signo trazando={corriendo} />
-                      <span className="msg__nombre">Blueprint</span>
-                      {m.duracionMs != null && (
-                        <span className="mono msg__meta">{(m.duracionMs / 1000).toFixed(1)}s</span>
-                      )}
-                    </div>
+                    {corriendo ? (
+                      <div className="msg__pensando"><TrazoPensando /></div>
+                    ) : m.duracionMs != null && (
+                      <div className="msg__cab"><span className="mono msg__meta">{(m.duracionMs / 1000).toFixed(1)}s</span></div>
+                    )}
 
                     {m.herramientas.length > 0 && (
                       <BloqueHerramientas
@@ -539,7 +537,6 @@ export function Consulta() {
 
                     {m.estado === 'pensando' && !textoVisible && m.herramientas.length === 0 && (
                       <div className="chat-pensando">
-                        <span className="punto punto--trabajando" />
                         <span>Entendiendo tu pregunta…</span>
                       </div>
                     )}
