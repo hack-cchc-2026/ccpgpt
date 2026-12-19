@@ -1,7 +1,8 @@
 import { Link, useParams } from 'react-router-dom'
-import { buscarFicha, estadisticas, mercado, type FichaMP } from '../datos/mercado.ts'
+import { buscarFicha, distribucionOferentes, estadisticas, mercado, type FichaMP } from '../datos/mercado.ts'
 import { capitalizar, diasHasta, nombrePropio, fechaCorta, montoCorto, signoPct, TIPO_LICITACION } from '../formato.ts'
 import { Histograma } from '../ui/comunes.tsx'
+import { Columnas, Tira } from '../ui/graficos.tsx'
 
 const urlMercado = (codigo: string) =>
   `https://www.mercadopublico.cl/Procurement/Modules/RFB/DetailsAcquisition.aspx?idlicitacion=${encodeURIComponent(codigo)}`
@@ -29,6 +30,7 @@ export function FichaLicitacion() {
       <div className="ficha-grid">
         <div className="columna">
           <Calendario f={f} />
+          <Competencia f={f} />
           {f.descripcion && (
             <section className="tarjeta vidrio">
               <h2 className="tarjeta__t">Qué se contrata</h2>
@@ -81,6 +83,37 @@ function Calendario({ f }: { f: FichaMP }) {
           )
         })}
       </ol>
+    </section>
+  )
+}
+
+/** Qué tan grande es esta obra entre las abiertas y cuánta competencia suele haber. */
+function Competencia({ f }: { f: FichaMP }) {
+  const monto = f.moneda === 'CLP' ? f.monto_estimado : null
+  const otras = mercado.abiertas.filter((o) => o.codigo !== f.codigo && o.moneda === 'CLP' && o.monto_estimado)
+  const bajo = monto ? otras.filter((o) => o.monto_estimado! < monto).length : 0
+  const pct = otras.length ? Math.round((bajo / otras.length) * 100) : 0
+  const { oferentesMediana, unOferente } = estadisticas
+  const iMediana = distribucionOferentes.findIndex((d) => d.etiqueta === String(oferentesMediana))
+  return (
+    <section className="tarjeta vidrio">
+      <h2 className="tarjeta__t">Tamaño y competencia</h2>
+      {monto && otras.length >= 5 && (
+        <>
+          <p className="texto">
+            {pct >= 50 ? <>Es más grande que <b>{pct} %</b> de las obras abiertas de la muestra.</> : <>Es más chica que <b>{100 - pct} %</b> de las obras abiertas de la muestra.</>}
+          </p>
+          <Tira contexto={otras.map((o) => ({ valor: o.monto_estimado!, nombre: capitalizar(o.nombre) }))}
+            destacados={[{ valor: monto, nombre: capitalizar(f.nombre), etiqueta: `esta obra · ${montoCorto(monto)}` }]} formato={montoCorto} />
+        </>
+      )}
+      <p className="texto">
+        En las obras adjudicadas hace poco, la mitad recibió <b>{oferentesMediana} ofertas o menos</b>
+        {unOferente > 0 && <> y {Math.round(unOferente * 100)} % recibió una sola</>}. Espera competir con unas {Math.max(1, oferentesMediana - 1)} o {oferentesMediana} empresas.
+      </p>
+      <Columnas datos={distribucionOferentes} destacada={iMediana >= 0 ? iMediana : undefined}
+        unidad={(d) => `${d.n} obras recibieron ${d.etiqueta === '10+' ? '10 o más' : d.etiqueta} ${d.etiqueta === '1' ? 'oferta' : 'ofertas'}`} />
+      <p className="nota">Ofertas recibidas por obra · {distribucionOferentes.reduce((s, d) => s + d.n, 0)} obras adjudicadas</p>
     </section>
   )
 }

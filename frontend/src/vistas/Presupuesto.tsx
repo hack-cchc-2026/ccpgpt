@@ -1,6 +1,7 @@
-import { estadisticas, mercado } from '../datos/mercado.ts'
-import { fechaCorta, montoCorto, signoPct } from '../formato.ts'
+import { comparables, estadisticas, mercado, porCompetencia } from '../datos/mercado.ts'
+import { capitalizar, fechaCorta, montoCorto, signoPct } from '../formato.ts'
 import { Histograma } from '../ui/comunes.tsx'
+import { Dispersion, Paletas } from '../ui/graficos.tsx'
 import { useCaso } from '../ui/contexto.ts'
 
 /** Presupuesto del caso frente a obras REALES adjudicadas en Mercado Público. */
@@ -10,6 +11,12 @@ export function Presupuesto() {
   const monto = licitacion.monto_estimado_clp
   const tipico = monto ? monto * (1 + mediana / 100) : null
   const unaDeCada = tasaDesierta > 0 ? Math.round(1 / tasaDesierta) : null
+
+  const banda: [number, number] | undefined = monto ? [monto / 2, monto * 2] : undefined
+  const parecidas = banda ? comparables.filter((c) => c.monto_estimado! >= banda[0] && c.monto_estimado! <= banda[1]) : []
+  const medParecidas = parecidas.length ? [...parecidas.map((c) => c.brecha)].sort((a, b) => a - b)[Math.floor(parecidas.length / 2)] : null
+  const [pocas, , muchas] = porCompetencia
+  const salto = Math.abs(Math.round(muchas.valor) - Math.round(pocas.valor))
 
   if (n < 8) {
     return <p className="aviso">Todavía no hay suficientes obras adjudicadas en la muestra para comparar este presupuesto.</p>
@@ -62,6 +69,33 @@ export function Presupuesto() {
           Se excluyen diferencias mayores a 70 %, que casi siempre son errores de carga. Muchos montos adjudicados se publican sin IVA y los estimados con IVA, así que la diferencia real puede ser menor.
         </p>
       </div>
+
+      <section className="tarjeta vidrio">
+        <h2 className="tarjeta__t">Obras de tamaño parecido</h2>
+        <p className="texto">
+          {parecidas.length >= 3 && banda
+            ? <>Entre {montoCorto(banda[0])} y {montoCorto(banda[1])} se adjudicaron <b>{parecidas.length} obras</b>; su diferencia mediana fue <b>{signoPct(medParecidas!)}</b>{Math.abs(medParecidas! - mediana) >= 4 ? <>, {medParecidas! < mediana ? 'más' : 'menos'} que el {signoPct(mediana)} general</> : ', parecida a la general'}.</>
+            : <>Hay pocas obras de este tamaño en la muestra; usa la referencia general de {signoPct(mediana)}.</>}
+        </p>
+        <Dispersion banda={banda} formatoX={montoCorto} puntos={comparables.map((c) => ({
+          x: c.monto_estimado!, y: c.brecha, nombre: capitalizar(c.nombre),
+          detalle: `${montoCorto(c.monto_estimado)} estimado → ${montoCorto(c.monto_adjudicado)} adjudicado`,
+          destacado: !!banda && c.monto_estimado! >= banda[0] && c.monto_estimado! <= banda[1],
+        }))} />
+        <p className="nota">Cada punto es una obra: a la derecha las más caras, abajo las que se adjudicaron más bajo su estimado. La franja es la mitad y el doble de este presupuesto.</p>
+      </section>
+
+      <section className="tarjeta vidrio">
+        <h2 className="tarjeta__t">Más competencia, precio más bajo</h2>
+        <p className="texto">
+          Las obras con 5 o más ofertas cerraron <b>{salto} puntos más abajo</b> que las que recibieron 1 o 2.{' '}
+          {perfil === 'mandante'
+            ? 'Cada requisito que deja empresas fuera, como una experiencia exigida de más, se paga en el precio.'
+            : 'Si esperas muchos competidores, el margen para ganar se estrecha.'}
+        </p>
+        <Paletas filas={porCompetencia.map((g) => ({ etiqueta: g.etiqueta, valor: g.valor, nota: `${g.n} obras` }))} />
+        <p className="nota">Diferencia mediana entre lo adjudicado y lo estimado. Muestra chica: tómalo como tendencia, no como regla.</p>
+      </section>
     </div>
   )
 }

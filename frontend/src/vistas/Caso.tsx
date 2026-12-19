@@ -1,4 +1,4 @@
-import { Link, Navigate, Outlet, useOutletContext, useParams } from 'react-router-dom'
+import { Link, Navigate, Outlet, useLocation, useOutletContext, useParams } from 'react-router-dom'
 import { api, useCorrida, usePeticion, type Hallazgo, type Licitacion } from '../api.ts'
 import { casosIlustrativos } from '../datos/ilustrativos.ts'
 import { useDecisiones } from '../decisiones.ts'
@@ -25,6 +25,7 @@ export function CasoLayout() {
 
 function Marco({ caso, licitacion, ilustrativos }: { caso: string; licitacion: Licitacion; ilustrativos?: Hallazgo[] }) {
   const { perfil } = useOutletContext<Ctx>()
+  const { pathname } = useLocation()
   const corrida = useCorrida(caso)
   const decisiones = useDecisiones(caso)
   const esReal = !ilustrativos
@@ -48,7 +49,7 @@ function Marco({ caso, licitacion, ilustrativos }: { caso: string; licitacion: L
         {hallazgos.length > 0 && (
           <div className="progreso" aria-label={`${revisados} de ${hallazgos.length} hallazgos revisados`}>
             <span>{revisados} de {hallazgos.length} revisados</span>
-            <span className="progreso__barra"><span style={{ width: `${(revisados / hallazgos.length) * 100}%` }} /></span>
+            <span className="progreso__barra"><span style={{ transform: `scaleX(${revisados / hallazgos.length})` }} /></span>
           </div>
         )}
       </section>
@@ -61,7 +62,9 @@ function Marco({ caso, licitacion, ilustrativos }: { caso: string; licitacion: L
           : { to: `${base}/oferta`, texto: 'Oferta y foro' },
       ]} />
 
-      <Outlet context={ctx} />
+      <div className="pagina" key={pathname}>
+        <Outlet context={ctx} />
+      </div>
     </>
   )
 }
