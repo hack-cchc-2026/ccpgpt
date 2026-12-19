@@ -420,6 +420,490 @@ def evaluar_escenarios_para_oferta(
     return salida
 
 
+# --- Matriz de riesgo cuantitativa (Probabilidad × Impacto) -----------------------------
+
+def _nivel_prob(prob_pct: float) -> tuple[str, int]:
+    if prob_pct >= 40.0:
+        return "alta", 3
+    if prob_pct >= 15.0:
+        return "media", 2
+    return "baja", 1
+
+
+def _nivel_impacto(impacto_pp: float) -> tuple[str, int]:
+    if impacto_pp >= 6.0:
+        return "alto", 3
+    if impacto_pp >= 2.0:
+        return "medio", 2
+    return "bajo", 1
+
+
+def _severidad_celda(p_score: int, i_score: int) -> str:
+    prod = p_score * i_score
+    if prod >= 9:
+        return "critico"
+    if prod >= 6:
+        return "alto"
+    if prod >= 3:
+        return "medio"
+    return "bajo"
+
+
+def _puntaje_riesgo(prob_norm: float, imp_pp: float) -> int:
+    p = max(0.0, min(1.0, prob_norm))
+    i = max(0.0, min(1.0, imp_pp / 10.0))
+    return int(round(p * i * 100.0))
+
+
+def construir_matriz_riesgo(
+    *,
+    escenarios: list[dict],
+    oferta_clp: float,
+    costo_base: float,
+    costo_ofertar_clp: float,
+    desierta_m7: dict,
+    tornado: list[dict],
+    tipo_contrato: str,
+    reajuste_polinomico: bool,
+    contexto_presupuesto: dict | None = None,
+) -> dict:
+    """Construye una matriz de riesgo 3x3 cuantitativa (Probabilidad × Impacto en margen/CLP)."""
+    n = len(escenarios)
+    escala_pp = (costo_base / oferta_clp) * 100.0
+
+    # 1. Alza de materiales (INE IPMIC)
+    erosion_mat = sorted(sc["alza_mat_total"] * escala_pp for sc in escenarios)
+    p_mat_pct = round(100.0 * sum(1 for x in erosion_mat if x > 2.0) / n, 2)
+    imp_mat_pp = round(max(0.0, _percentil(erosion_mat, 0.90)), 2)
+    imp_mat_clp = round(oferta_clp * imp_mat_pp / 100.0)
+    pn_mat, ps_mat = _nivel_prob(p_mat_pct)
+    in_mat, is_mat = _nivel_impacto(imp_mat_pp)
+    mat_top = next((t for t in tornado if t["factor"].startswith(("grupo:", "division:"))), None)
+    mat_desc = mat_top["descripcion"] if mat_top else "Canasta de materiales de obra"
+
+    # 2. Desvío de ejecución / productividad
+    erosion_obra = sorted(sc["desvio_obra"] * escala_pp for sc in escenarios)
+    p_obra_pct = round(100.0 * sum(1 for x in erosion_obra if x > 2.0) / n, 2)
+    imp_obra_pp = round(max(0.0, _percentil(erosion_obra, 0.90)), 2)
+    imp_obra_clp = round(oferta_clp * imp_obra_pp / 100.0)
+    pn_obra, ps_obra = _nivel_prob(p_obra_pct)
+    in_obra, is_obra = _nivel_impacto(imp_obra_pp)
+
+    # 3. Extensión de plazo y costo financiero
+    erosion_plazo = sorted(sc["impacto_atraso"] * escala_pp for sc in escenarios)
+    p_plazo_pct = round(100.0 * sum(1 for x in erosion_plazo if x > 1.5) / n, 2)
+    imp_plazo_pp = round(max(0.0, _percentil(erosion_plazo, 0.90)), 2)
+    imp_plazo_clp = round(oferta_clp * imp_plazo_pp / 100.0)
+    pn_plazo, ps_plazo = _nivel_prob(p_plazo_pct)
+    in_plazo, is_plazo = _nivel_impacto(imp_plazo_pp)
+
+    # 4. Licitación desierta (Logit M7: nivel relativo a tasa base ~1,08%)
+    p_m7_pct = round(desierta_m7["probabilidad"] * 100.0, 2)
+    mapa_m7 = {"bajo": ("baja", 1), "medio": ("media", 2), "alto": ("alta", 3)}
+    pn_m7, ps_m7 = mapa_m7.get(desierta_m7["nivel"], ("baja", 1))
+    imp_m7_clp = round(costo_ofertar_clp)
+    imp_m7_pp = round((costo_ofertar_clp / oferta_clp) * 100.0, 2)
+    in_m7, is_m7 = _nivel_impacto(imp_m7_pp)
+
+    riesgos: list[dict] = [
+        {
+            "id": "alza_materiales",
+            "nombre": "Alza de materiales e insumos (INE IPMIC)",
+            "categoria": "mercado_costos",
+            "probabilidad_pct": p_mat_pct,
+            "probabilidad_nivel": pn_mat,
+            "impacto_p90_margen_pp": imp_mat_pp,
+            "impacto_p90_clp": imp_mat_clp,
+            "impacto_nivel": in_mat,
+            "severidad": _severidad_celda(ps_mat, is_mat),
+            "puntaje_0_100": _puntaje_riesgo(p_mat_pct / 60.0, imp_mat_pp),
+            "factor_dominante": mat_desc,
+            "criterio_probabilidad": "Escenarios Monte Carlo donde el alza de materiales erosiona >2,0 pp de margen.",
+            "mitigacion": (
+                "Exigir o verificar reajuste polinómico y cerrar precios anticipados del insumo principal."
+                if not reajuste_polinomico
+                else "Revisar rezago de publicación INE y partidas fuera de la fórmula polinómica."
+            ),
+        },
+        {
+            "id": "desvio_ejecucion",
+            "nombre": "Desvío de ejecución, cubicaciones y productividad",
+            "categoria": "ejecucion",
+            "probabilidad_pct": p_obra_pct,
+            "probabilidad_nivel": pn_obra,
+            "impacto_p90_margen_pp": imp_obra_pp,
+            "impacto_p90_clp": imp_obra_clp,
+            "impacto_nivel": in_obra,
+            "severidad": _severidad_celda(ps_obra, is_obra),
+            "puntaje_0_100": _puntaje_riesgo(p_obra_pct / 60.0, imp_obra_pp),
+            "factor_dominante": f"Modalidad contractual: {tipo_contrato}",
+            "criterio_probabilidad": "Escenarios Monte Carlo con sobrecosto de ejecución >2,0 pp de margen.",
+            "mitigacion": (
+                "Auditar cubicaciones vs EETT/láminas y cerrar cotizaciones de subcontratos críticos antes de ofertar."
+                if tipo_contrato == "suma_alzada"
+                else "Controlar rendimientos en obra y respaldo de estados de pago por partida."
+            ),
+        },
+        {
+            "id": "extension_plazo",
+            "nombre": "Extensión de plazo y costo financiero de capital de trabajo",
+            "categoria": "plazo_financiero",
+            "probabilidad_pct": p_plazo_pct,
+            "probabilidad_nivel": pn_plazo,
+            "impacto_p90_margen_pp": imp_plazo_pp,
+            "impacto_p90_clp": imp_plazo_clp,
+            "impacto_nivel": in_plazo,
+            "severidad": _severidad_celda(ps_plazo, is_plazo),
+            "puntaje_0_100": _puntaje_riesgo(p_plazo_pct / 60.0, imp_plazo_pp),
+            "factor_dominante": "Gastos generales extendidos + financiamiento de obra",
+            "criterio_probabilidad": "Escenarios Monte Carlo con sobrecosto de plazo/financiamiento >1,5 pp de margen.",
+            "mitigacion": "Asegurar línea de capital de trabajo y documentar oportunamente causas de aumento de plazo.",
+        },
+        {
+            "id": "licitacion_desierta_m7",
+            "nombre": "Riesgo de licitación desierta (pérdida de costo de estudio)",
+            "categoria": "proceso_licitacion",
+            "probabilidad_pct": p_m7_pct,
+            "probabilidad_nivel": pn_m7,
+            "impacto_p90_margen_pp": imp_m7_pp,
+            "impacto_p90_clp": imp_m7_clp,
+            "impacto_nivel": in_m7,
+            "severidad": _severidad_celda(ps_m7, is_m7),
+            "puntaje_0_100": _puntaje_riesgo(desierta_m7["veces_tasa_base"] / 3.0, imp_m7_pp),
+            "factor_dominante": f"Unidad {desierta_m7['unidad']} ({desierta_m7['veces_tasa_base']}x tasa base M7)",
+            "criterio_probabilidad": "Nivel relativo M7 frente a tasa base histórica (~1,08%).",
+            "mitigacion": "Dosificar horas de estudio inicial hasta confirmar presupuesto actualizado y consultas en foro.",
+        },
+    ]
+
+    # 5. Calidad y desfase de datos del presupuesto oficial
+    ctx = contexto_presupuesto or {}
+    banderas = ctx.get("banderas_calidad") or []
+    codigos_bandera = {b.get("codigo") for b in banderas}
+    origen_fb = (ctx.get("origen_fecha_base") or {}).get("tipo")
+    cuad = ctx.get("cuadratura_ficha_itemizado") or {}
+    sens = ctx.get("sensibilidad_rezago") or []
+
+    causas_calidad: list[str] = []
+    imp_cal_pp = 0.5
+    p_cal_pct = 10.0
+    if "posible_mezcla_iva" in codigos_bandera or cuad.get("nota_iva"):
+        causas_calidad.append("posible mezcla neto/IVA (~19%)")
+        imp_cal_pp = max(imp_cal_pp, 15.97)
+        p_cal_pct = max(p_cal_pct, 50.0)
+    if cuad.get("nota_brecha"):
+        causas_calidad.append("brecha >25% entre ficha e itemizado")
+        imp_cal_pp = max(imp_cal_pp, 8.0)
+        p_cal_pct = max(p_cal_pct, 45.0)
+    if origen_fb == "supuesto_rezago":
+        rango_rez = 3.5
+        if len(sens) >= 2:
+            deltas = [float(x["delta_pct"]) for x in sens]
+            rango_rez = max(1.5, round((max(deltas) - min(deltas)) / 2.0, 2))
+        causas_calidad.append("fecha base del presupuesto no publicada (supuesto de rezago)")
+        imp_cal_pp = max(imp_cal_pp, rango_rez)
+        p_cal_pct = max(p_cal_pct, 35.0)
+    if "monto_redondeado" in codigos_bandera:
+        causas_calidad.append("monto estimado redondeado en ficha")
+        imp_cal_pp = max(imp_cal_pp, 3.0)
+        p_cal_pct = max(p_cal_pct, 25.0)
+    if "discrepancia_fuentes" in codigos_bandera:
+        causas_calidad.append("discrepancia entre ficha y OCDS")
+        imp_cal_pp = max(imp_cal_pp, 2.5)
+        p_cal_pct = max(p_cal_pct, 25.0)
+
+    imp_cal_pp = round(imp_cal_pp, 2)
+    imp_cal_clp = round(oferta_clp * imp_cal_pp / 100.0)
+    pn_cal, ps_cal = _nivel_prob(p_cal_pct)
+    in_cal, is_cal = _nivel_impacto(imp_cal_pp)
+    riesgos.append({
+        "id": "calidad_datos_presupuesto",
+        "nombre": "Incertidumbre en presupuesto base (fecha, IVA o cuadratura)",
+        "categoria": "calidad_datos",
+        "probabilidad_pct": round(p_cal_pct, 2),
+        "probabilidad_nivel": pn_cal,
+        "impacto_p90_margen_pp": imp_cal_pp,
+        "impacto_p90_clp": imp_cal_clp,
+        "impacto_nivel": in_cal,
+        "severidad": _severidad_celda(ps_cal, is_cal),
+        "puntaje_0_100": _puntaje_riesgo(p_cal_pct / 60.0, imp_cal_pp),
+        "factor_dominante": "; ".join(causas_calidad) if causas_calidad else "Sin alertas de calidad detectadas",
+        "criterio_probabilidad": "Evaluación determinista de banderas de calidad, fecha base y cuadratura.",
+        "mitigacion": (
+            "Aclarar en el foro de Mercado Público fecha base, inclusión de IVA y partidas del itemizado."
+            if causas_calidad
+            else "Mantener verificación documental al cierre del foro de preguntas."
+        ),
+    })
+
+    orden_sev = {"critico": 4, "alto": 3, "medio": 2, "bajo": 1}
+    riesgos.sort(key=lambda r: (orden_sev[r["severidad"]], r["puntaje_0_100"], r["impacto_p90_clp"]), reverse=True)
+
+    celdas: dict[str, dict[str, list[str]]] = {
+        p: {i: [] for i in ("bajo", "medio", "alto")}
+        for p in ("alta", "media", "baja")
+    }
+    conteo = {"critico": 0, "alto": 0, "medio": 0, "bajo": 0}
+    for r in riesgos:
+        celdas[r["probabilidad_nivel"]][r["impacto_nivel"]].append(r["id"])
+        conteo[r["severidad"]] += 1
+
+    # Puntaje global ponderado: 60% riesgo más severo + 40% promedio de los 3 principales (acotado 0-100)
+    top3 = [r["puntaje_0_100"] for r in riesgos[:3]]
+    puntaje_global = int(round(min(100.0, max(0.0, 0.6 * top3[0] + 0.4 * (sum(top3) / len(top3))))))
+    principal = riesgos[0]
+
+    return {
+        "escala": {
+            "probabilidad": {"baja": "<15%", "media": "15%-40%", "alta": ">=40% (o M7 alto)"},
+            "impacto_margen": {"bajo": "<2 pp", "medio": "2-6 pp", "alto": ">=6 pp"},
+        },
+        "resumen": {
+            "puntaje_riesgo_total_0_100": puntaje_global,
+            "conteo_severidad": conteo,
+            "riesgo_principal": {
+                "id": principal["id"],
+                "nombre": principal["nombre"],
+                "severidad": principal["severidad"],
+                "puntaje_0_100": principal["puntaje_0_100"],
+                "impacto_p90_margen_pp": principal["impacto_p90_margen_pp"],
+                "impacto_p90_clp": principal["impacto_p90_clp"],
+            },
+        },
+        "celdas_3x3": celdas,
+        "riesgos": riesgos,
+    }
+
+
+# --- Reducción de incertidumbre (contrafactuales con Common Random Numbers) -------------
+
+def _evaluar_amplitud_escenarios(
+    escenarios: list[dict],
+    oferta_clp: float,
+    costo_base: float,
+) -> dict:
+    """Calcula amplitud P90-P10, P10, P90 y P(pérdida) para una lista de escenarios."""
+    n = len(escenarios)
+    m_pct = sorted(((oferta_clp - costo_base * sc["factor_costo"]) / oferta_clp) * 100.0 for sc in escenarios)
+    p10 = _percentil(m_pct, 0.10)
+    p90 = _percentil(m_pct, 0.90)
+    p_perd = 100.0 * sum(1 for x in m_pct if x < 0.0) / n
+    return {
+        "amplitud_p90_p10_pp": round(max(0.0, p90 - p10), 2),
+        "margen_p10_pct": round(p10, 2),
+        "margen_p90_pct": round(p90, 2),
+        "prob_perdida_pct": round(p_perd, 2),
+    }
+
+
+def _reconstruir_factor(alza_mat: float, desvio: float, atraso: float) -> float:
+    return max(0.5, 1.0 + alza_mat + desvio + atraso)
+
+
+def construir_reduccion_incertidumbre(
+    *,
+    escenarios: list[dict],
+    glosas: dict[str, str],
+    mc_objetivo: dict,
+    tornado: list[dict],
+    oferta_clp: float,
+    costo_base: float,
+    canasta: dict[str, float],
+    plazo_meses: int,
+    tipo_contrato: str,
+    reajuste_polinomico: bool,
+    cobertura_reajuste: float,
+    peso_materiales: float,
+    n_iteraciones: int,
+    semilla: int,
+    ipmic: dict,
+    tasa_fin_anual: float | None,
+    datos_mercado: dict | None,
+    ganar_obj: dict,
+    contexto_presupuesto: dict | None = None,
+) -> dict:
+    """Cuantifica cuánto se achica el rango de incertidumbre (P90-P10) y P(pérdida) por palanca."""
+    base_amp = round(max(0.0, mc_objetivo["margen_p90_pct"] - mc_objetivo["margen_p10_pct"]), 2)
+    base_p10 = mc_objetivo["margen_p10_pct"]
+    base_perd = mc_objetivo["prob_perdida_pct"]
+
+    def _delta_palanca(nuevo: dict, ya_aplicada: bool) -> dict:
+        if ya_aplicada:
+            # Compara el contrafactual SIN esta palanca vs la línea base actual (que SÍ la tiene)
+            amp_sin = nuevo["amplitud_p90_p10_pp"]
+            ahorro_pp = round(amp_sin - base_amp, 2)
+            ahorro_pct = round((ahorro_pp / amp_sin) * 100.0, 1) if amp_sin > 1e-6 else 0.0
+            return {
+                "ya_aplicada": True,
+                "escenario_alternativo": nuevo,
+                "reduccion_amplitud_pp": ahorro_pp,
+                "reduccion_amplitud_pct": ahorro_pct,
+                "mejora_p10_pp": round(base_p10 - nuevo["margen_p10_pct"], 2),
+                "reduccion_prob_perdida_pp": round(nuevo["prob_perdida_pct"] - base_perd, 2),
+            }
+        red_pp = round(base_amp - nuevo["amplitud_p90_p10_pp"], 2)
+        red_pct = round((red_pp / base_amp) * 100.0, 1) if base_amp > 1e-6 else 0.0
+        return {
+            "ya_aplicada": False,
+            "escenario_objetivo": nuevo,
+            "reduccion_amplitud_pp": red_pp,
+            "reduccion_amplitud_pct": red_pct,
+            "mejora_p10_pp": round(nuevo["margen_p10_pct"] - base_p10, 2),
+            "reduccion_prob_perdida_pp": round(base_perd - nuevo["prob_perdida_pct"], 2),
+        }
+
+    palancas: list[dict] = []
+
+    # Palanca 1: Mejor información interna de obra (cotizaciones firmes + cubicaciones -> 50% menos desvío)
+    esc_apu = [
+        {"factor_costo": _reconstruir_factor(sc["alza_mat_total"], sc["desvio_obra"] * 0.5, sc["impacto_atraso"])}
+        for sc in escenarios
+    ]
+    res_apu = _evaluar_amplitud_escenarios(esc_apu, oferta_clp, costo_base)
+    palancas.append({
+        "id": "cotizaciones_y_apu_internos",
+        "nombre": "Cerrar cotizaciones firmes y auditar cubicaciones (reduce desvío de obra al 50%)",
+        "tipo": "informacion_interna",
+        **_delta_palanca(res_apu, ya_aplicada=False),
+    })
+
+    # Palanca 2: Cobertura por reajuste polinómico (misma semilla, sin ruido)
+    cob_ref = cobertura_reajuste if (reajuste_polinomico or cobertura_reajuste > 0) else 0.80
+    esc_reaj_alt, _ = _generar_escenarios_base(
+        pesos_canasta=canasta,
+        plazo_meses=plazo_meses,
+        tipo_contrato=tipo_contrato,
+        reajuste_polinomico=not reajuste_polinomico,
+        cobertura_reajuste=cob_ref,
+        peso_materiales=peso_materiales,
+        n_iteraciones=n_iteraciones,
+        semilla=semilla,
+        ipmic=ipmic,
+        tasa_financiera_anual_pct=tasa_fin_anual,
+    )
+    res_reaj_alt = _evaluar_amplitud_escenarios(esc_reaj_alt, oferta_clp, costo_base)
+    if reajuste_polinomico and cob_ref <= 0:
+        nombre_reaj = "Reajuste polinómico activo sin cobertura efectiva (0%)"
+    elif reajuste_polinomico:
+        nombre_reaj = f"Reajuste polinómico activo (cobertura {int(round(cob_ref * 100))}% de materiales)"
+    else:
+        nombre_reaj = f"Activar cobertura por reajuste polinómico ({int(round(cob_ref * 100))}% de materiales)"
+    palancas.append({
+        "id": "reajuste_polinomico",
+        "nombre": nombre_reaj,
+        "tipo": "condicion_contractual",
+        **_delta_palanca(res_reaj_alt, ya_aplicada=reajuste_polinomico),
+    })
+
+    # Palanca 3: Modalidad precios unitarios vs suma alzada (misma semilla)
+    es_pu = tipo_contrato == "precios_unitarios"
+    esc_mod_alt, _ = _generar_escenarios_base(
+        pesos_canasta=canasta,
+        plazo_meses=plazo_meses,
+        tipo_contrato="suma_alzada" if es_pu else "precios_unitarios",
+        reajuste_polinomico=reajuste_polinomico,
+        cobertura_reajuste=cobertura_reajuste,
+        peso_materiales=peso_materiales,
+        n_iteraciones=n_iteraciones,
+        semilla=semilla,
+        ipmic=ipmic,
+        tasa_financiera_anual_pct=tasa_fin_anual,
+    )
+    res_mod_alt = _evaluar_amplitud_escenarios(esc_mod_alt, oferta_clp, costo_base)
+    palancas.append({
+        "id": "modalidad_precios_unitarios",
+        "nombre": (
+            "Modalidad precios unitarios ya activa (menor riesgo de cubicaciones que suma alzada)"
+            if es_pu
+            else "Cambiar o preferir licitación a precios unitarios (reduce riesgo de cubicaciones)"
+        ),
+        "tipo": "condicion_contractual",
+        **_delta_palanca(res_mod_alt, ya_aplicada=es_pu),
+    })
+
+    # Palanca 4: Fijar precio del insumo material #1 del Tornado con proveedor
+    # Solo aplica a grupos específicos de material (ej. hormigón, acero, asfalto), no a divisiones genéricas.
+    top_mat = next(
+        (t for t in tornado if t["factor"].startswith("grupo:") and t["factor"] in glosas),
+        None,
+    )
+    if top_mat is not None and peso_materiales > 0:
+        clave_top = top_mat["factor"]
+        esc_fijar = [
+            {
+                "factor_costo": _reconstruir_factor(
+                    sc["alza_mat_total"] - sc["contrib_mat"][clave_top],
+                    sc["desvio_obra"],
+                    sc["impacto_atraso"],
+                )
+            }
+            for sc in escenarios
+        ]
+        res_fijar = _evaluar_amplitud_escenarios(esc_fijar, oferta_clp, costo_base)
+        palancas.append({
+            "id": "cierre_precio_insumo_critico",
+            "nombre": f"Fijar precio con proveedor para insumo crítico: {glosas[clave_top]}",
+            "tipo": "cobertura_insumo",
+            "insumo_objetivo": clave_top,
+            **_delta_palanca(res_fijar, ya_aplicada=False),
+        })
+
+    # Palanca 5: Cobertura de datos reales (incertidumbre epistémica)
+    ctx = contexto_presupuesto or {}
+    tiene_itemizado = (ctx.get("resumen") or {}).get("metodo_principal") == "por_partida"
+    tiene_fecha_real = (ctx.get("origen_fecha_base") or {}).get("tipo") in ("documento", "usuario")
+    tiene_mercado_vivo = bool(datos_mercado and (datos_mercado.get("macro") or {}).get("estado") == "ok")
+    tiene_logit_api = ganar_obj.get("estado") == "calibrado_api"
+
+    checklist = {
+        "itemizado_por_partida": tiene_itemizado,
+        "fecha_base_confirmada": tiene_fecha_real,
+        "mercado_vivo_tpm_y_comparables": tiene_mercado_vivo,
+        "modelo_ganar_calibrado_api": tiene_logit_api,
+    }
+    completitud_pct = round(100.0 * sum(checklist.values()) / len(checklist), 1)
+    faltantes = [k for k, ok in checklist.items() if not ok]
+
+    pendientes_accion = [p for p in palancas if not p["ya_aplicada"]]
+    mejor_accion = (
+        max(pendientes_accion, key=lambda p: (p["reduccion_amplitud_pp"], p["mejora_p10_pp"]))
+        if pendientes_accion
+        else None
+    )
+
+    return {
+        "principio": (
+            "Monte Carlo mide la incertidumbre, no la reduce. La incertidumbre se reduce "
+            "con mejor información de entrada (APU, cotizaciones, mercado vivo) o cobertura contractual."
+        ),
+        "linea_base": {
+            "amplitud_p90_p10_pp": base_amp,
+            "margen_p10_pct": base_p10,
+            "margen_p90_pct": mc_objetivo["margen_p90_pct"],
+            "prob_perdida_pct": base_perd,
+            "cvar_10_pct": mc_objetivo["cvar_10_pct"],
+        },
+        "accion_mayor_reduccion": (
+            {
+                "id": mejor_accion["id"],
+                "nombre": mejor_accion["nombre"],
+                "reduccion_amplitud_pp": mejor_accion["reduccion_amplitud_pp"],
+                "reduccion_amplitud_pct": mejor_accion["reduccion_amplitud_pct"],
+                "mejora_p10_pp": mejor_accion["mejora_p10_pp"],
+                "reduccion_prob_perdida_pp": mejor_accion["reduccion_prob_perdida_pp"],
+            }
+            if mejor_accion
+            else None
+        ),
+        "palancas": palancas,
+        "completitud_informacion": {
+            "indice_pct": completitud_pct,
+            "fuentes_activas": checklist,
+            "datos_faltantes_para_reducir_error": faltantes,
+        },
+    }
+
+
 # --- Orquestador híbrido principal ------------------------------------------------------
 
 def evaluar_riesgo_hibrido(
@@ -445,6 +929,7 @@ def evaluar_riesgo_hibrido(
     semilla: int = 20261219,
     ipmic: dict | None = None,
     datos_mercado: dict | None = None,
+    contexto_presupuesto: dict | None = None,
 ) -> dict:
     """Combina M7 (desierta) + Monte Carlo correlacionado (INE) + P(ganar) -> Valor Esperado."""
     presupuesto_actualizado_clp = _validar_finito("presupuesto_actualizado_clp", presupuesto_actualizado_clp)
@@ -510,7 +995,10 @@ def evaluar_riesgo_hibrido(
     costo_estudiar = (
         float(costo_ofertar_clp)
         if costo_ofertar_clp is not None
-        else max(150_000.0, min(15_000_000.0, float(presupuesto_actualizado_clp) * 0.005))
+        else min(
+            float(presupuesto_actualizado_clp) * 0.05,
+            max(150_000.0, min(15_000_000.0, float(presupuesto_actualizado_clp) * 0.005)),
+        )
     )
 
     # 1. Semáforo de desierta (M7 real)
@@ -583,11 +1071,45 @@ def evaluar_riesgo_hibrido(
         curva, key=lambda x: x["margen_p10_pct"]
     )
 
-    # 5. Semáforo integrado para la oferta evaluada
+    # 5. Matriz de riesgo (Probabilidad × Impacto) y Reducción de incertidumbre
+    matriz_riesgo = construir_matriz_riesgo(
+        escenarios=escenarios,
+        oferta_clp=oferta_eval,
+        costo_base=costo_base,
+        costo_ofertar_clp=costo_estudiar,
+        desierta_m7=desierta_m7,
+        tornado=mc_objetivo["tornado_spearman"],
+        tipo_contrato=tipo_contrato,
+        reajuste_polinomico=reajuste_polinomico,
+        contexto_presupuesto=contexto_presupuesto,
+    )
+    reduccion_incertidumbre = construir_reduccion_incertidumbre(
+        escenarios=escenarios,
+        glosas=glosas,
+        mc_objetivo=mc_objetivo,
+        tornado=mc_objetivo["tornado_spearman"],
+        oferta_clp=oferta_eval,
+        costo_base=costo_base,
+        canasta=canasta,
+        plazo_meses=plazo_meses,
+        tipo_contrato=tipo_contrato,
+        reajuste_polinomico=reajuste_polinomico,
+        cobertura_reajuste=cobertura_reajuste,
+        peso_materiales=peso_materiales,
+        n_iteraciones=n_iteraciones,
+        semilla=semilla,
+        ipmic=datos_ipmic,
+        tasa_fin_anual=tasa_fin_anual,
+        datos_mercado=datos_mercado,
+        ganar_obj=ganar_obj,
+        contexto_presupuesto=contexto_presupuesto,
+    )
+
+    # 6. Semáforo integrado para la oferta evaluada
     p_perd = mc_objetivo["prob_perdida_pct"]
-    if ve_obj <= 0 or p_perd >= 30.0:
+    if ve_obj <= 0 or p_perd >= 30.0 or matriz_riesgo["resumen"]["conteo_severidad"]["critico"] > 0:
         nivel_global = "alto_riesgo"
-    elif p_perd >= 15.0 or desierta_m7["nivel"] == "alto":
+    elif p_perd >= 15.0 or desierta_m7["nivel"] == "alto" or matriz_riesgo["resumen"]["conteo_severidad"]["alto"] >= 2:
         nivel_global = "cautela"
     else:
         nivel_global = "favorable"
@@ -632,6 +1154,8 @@ def evaluar_riesgo_hibrido(
         "desierta_m7": desierta_m7,
         "probabilidad_ganar": ganar_obj,
         "monte_carlo_oferta": mc_objetivo,
+        "matriz_riesgo": matriz_riesgo,
+        "reduccion_incertidumbre": reduccion_incertidumbre,
         "valor_esperado_oferta": {
             "valor_esperado_clp": round(ve_obj),
             "formula": "P(ganar) * (1 - P(desierta_M7)) * E[Margen] - Costo_ofertar",
@@ -706,6 +1230,7 @@ def evaluar_riesgo_hibrido_caso(
         n_iteraciones=n_iteraciones,
         semilla=semilla,
         datos_mercado=datos_mercado,
+        contexto_presupuesto=pres,
     )
 
     return {
@@ -790,16 +1315,25 @@ def puertos_hibridos_para_caso(
         res, cid = _correr()
         ve = res["valor_esperado_oferta"]
         opt = res["recomendaciones_precio"]["optimo_valor_esperado"]
+        mr = res["matriz_riesgo"]["resumen"]
+        ri = res["reduccion_incertidumbre"]
+        accion = ri["accion_mayor_reduccion"]
+        accion_txt = (
+            f" Mayor reducción de incertidumbre: {accion['nombre']} "
+            f"(-{accion['reduccion_amplitud_pct']}% amplitud P90-P10)."
+            if accion else ""
+        )
         return ModuloDesconectado(
             estado="conectado",
             calculo_id=cid,
             resumen=(
-                f"Semáforo integrado: {res['semaforo_integrado']}. "
+                f"Semáforo integrado: {res['semaforo_integrado']} "
+                f"(puntaje matriz {mr['puntaje_riesgo_total_0_100']}/100, riesgo principal: "
+                f"{mr['riesgo_principal']['nombre']} [{mr['riesgo_principal']['severidad']}]). "
                 f"VE oferta evaluada: {ve['valor_esperado_clp']:,} CLP. "
-                f"Óptimo VE en {opt['razon_sobre_presupuesto_actualizado']}x presupuesto actualizado "
-                f"(P(pérdida) {opt['prob_perdida_si_gana_pct']}%)."
+                f"Óptimo VE en {opt['razon_sobre_presupuesto_actualizado']}x presupuesto actualizado.{accion_txt}"
             ),
-            nota="Curva P(ganar) provisional hasta cargar presupuestos_api_obras.csv.",
+            nota="Matriz 3x3 y contrafactuales de reducción de incertidumbre generados con Common Random Numbers.",
         )
 
     return PuertosCondicion1(

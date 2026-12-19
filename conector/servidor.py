@@ -225,9 +225,12 @@ PROPIAS = [
          "(1) presupuesto traído al presente con INE IPMIC, (2) semáforo Logit M7 de desierta "
          "(con historial real de 247 unidades de compra), (3) simulación de Monte Carlo "
          "correlacionada por partida usando ventanas históricas reales del INE (margen esperado, "
-         "P10, CVaR10, probabilidad de pérdida y Tornado Spearman), y (4) curva de Valor Esperado "
-         "según precio ofertado. Funciona sobre la licitación abierta (devuelve calculo_id citable "
-         "en F4) o con monto_clp directo. Sin red."),
+         "P10, CVaR10, probabilidad de pérdida y Tornado Spearman), (4) matriz de riesgo 3x3 "
+         "cuantitativa (Probabilidad × Impacto en CLP y pp de margen con mitigaciones), "
+         "(5) bloque de reducción de incertidumbre con palancas contrafactuales (APU/cotizaciones, "
+         "reajuste polinómico, precios unitarios, cierre de insumo crítico y completitud de datos) "
+         "y (6) curva de Valor Esperado según precio ofertado. Funciona sobre la licitación abierta "
+         "(devuelve calculo_id citable en F4) o con monto_clp directo. Sin red salvo usar_mercado_vivo=true."),
      "inputSchema": {**_OBJ, "properties": {
          "fecha_base": {"type": ["string", "null"],
                         "description": "Mes base del presupuesto (ej. '2024-03'). Si es null, busca en documentos o usa rezago_meses."},

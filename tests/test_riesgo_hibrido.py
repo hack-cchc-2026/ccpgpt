@@ -254,3 +254,82 @@ def test_propiedades_matematicas_cuantiles_monotonicidad_y_plazos_largos():
     assert r_48["monte_carlo_oferta"]["margen_p10_pct"] > -25.0
     assert r_96_con["monte_carlo_oferta"]["margen_p10_pct"] > r_96_sin["monte_carlo_oferta"]["margen_p10_pct"] + 20.0
     assert r_96_con["monte_carlo_oferta"]["margen_p10_pct"] > -20.0
+
+
+def test_matriz_riesgo_y_reduccion_incertidumbre_invariantes_completos():
+    res = evaluar_riesgo_hibrido(
+        presupuesto_actualizado_clp=500_000_000,
+        codigo="1019-86-LE24",
+        pesos_canasta={"grupo:95": 0.5, "grupo:99": 0.3, "division:42": 0.2},
+        tipo_contrato="suma_alzada",
+        reajuste_polinomico=False,
+        n_iteraciones=1500,
+        semilla=77,
+    )
+    # Serialización JSON estricta sin NaN ni Infinity
+    json.dumps(res, allow_nan=False)
+
+    mr = res["matriz_riesgo"]
+    riesgos = mr["riesgos"]
+    assert len(riesgos) == 5
+    ids_celdas = [rid for fila in mr["celdas_3x3"].values() for col in fila.values() for rid in col]
+    assert sorted(ids_celdas) == sorted(r["id"] for r in riesgos)
+    assert sum(mr["resumen"]["conteo_severidad"].values()) == len(riesgos)
+    assert 0 <= mr["resumen"]["puntaje_riesgo_total_0_100"] <= 100
+    for r in riesgos:
+        assert 0 <= r["puntaje_0_100"] <= 100
+        assert 0 <= r["probabilidad_pct"] <= 100
+        assert r["impacto_p90_margen_pp"] >= 0 and r["impacto_p90_clp"] >= 0
+
+    ri = res["reduccion_incertidumbre"]
+    assert ri["linea_base"]["amplitud_p90_p10_pp"] > 0
+    assert ri["accion_mayor_reduccion"]["id"] == "reajuste_polinomico"
+    assert ri["accion_mayor_reduccion"]["reduccion_amplitud_pct"] > 30.0
+    assert any(p["id"] == "cierre_precio_insumo_critico" for p in ri["palancas"])
+
+    # Si el reajuste y precios unitarios ya están activos, no deben aparecer como acción pendiente
+    res_protegido = evaluar_riesgo_hibrido(
+        presupuesto_actualizado_clp=500_000_000,
+        codigo="1019-86-LE24",
+        pesos_canasta={"grupo:95": 0.5, "grupo:99": 0.3, "division:42": 0.2},
+        tipo_contrato="precios_unitarios",
+        reajuste_polinomico=True,
+        n_iteraciones=1500,
+        semilla=77,
+    )
+    ri_p = res_protegido["reduccion_incertidumbre"]
+    p_reaj = next(p for p in ri_p["palancas"] if p["id"] == "reajuste_polinomico")
+    p_mod = next(p for p in ri_p["palancas"] if p["id"] == "modalidad_precios_unitarios")
+    assert p_reaj["ya_aplicada"] is True and p_reaj["reduccion_amplitud_pp"] > 0
+    assert p_mod["ya_aplicada"] is True and p_mod["reduccion_amplitud_pp"] > 0
+    assert ri_p["accion_mayor_reduccion"]["id"] == "cotizaciones_y_apu_internos"
+
+    # Sin itemizado (solo division:42), NO debe ofrecer "fijar precio con proveedor" para una división genérica
+    res_global = evaluar_riesgo_hibrido(300_000_000, division="42", n_iteraciones=1000, semilla=77)
+    assert not any(p["id"] == "cierre_precio_insumo_critico" for p in res_global["reduccion_incertidumbre"]["palancas"])
+
+    # Reajuste activo con cobertura 0% no debe afirmar "80%" en la etiqueta
+    res_cob0 = evaluar_riesgo_hibrido(
+        300_000_000, reajuste_polinomico=True, cobertura_reajuste=0.0, n_iteraciones=1000, semilla=77
+    )
+    p_reaj0 = next(p for p in res_cob0["reduccion_incertidumbre"]["palancas"] if p["id"] == "reajuste_polinomico")
+    assert "0%" in p_reaj0["nombre"]
+
+
+def test_matriz_detecta_riesgo_critico_por_mezcla_iva():
+    db = sqlite3.connect(":memory:")
+    idx = Indice(db, ocr=(None, None))
+    db.execute("INSERT INTO licitaciones VALUES (?, ?)", ("IVA1", json.dumps({
+        "codigo": "1019-1-O126", "nombre": "Reposición puente", "mandante": "Dirección de Vialidad",
+        "tipo_mandante": "MOP", "tipo_licitacion": "O1", "monto_estimado_clp": 119_000_000,
+        "fechas": {"publicacion": "2026-06-01"}, "documentos": [{"doc_id": "IT-01", "tipo": "itemizado"}],
+    })))
+    db.execute("INSERT INTO partidas VALUES (?,?,?,?,?,?,?,?,?,?)",
+               ("IVA1", "IT-01", 1, "1.1", "1", "Hormigón G25 losa", "m3", "100", "1000000", 0))
+    db.commit()
+
+    res = evaluar_riesgo_hibrido_caso(idx, "IVA1", fecha_base="2025-06", n_iteraciones=800)
+    cal = next(r for r in res["matriz_riesgo"]["riesgos"] if r["id"] == "calidad_datos_presupuesto")
+    assert cal["severidad"] == "critico"
+    assert cal["impacto_p90_margen_pp"] == pytest.approx(15.97, abs=0.05)
+    assert res["semaforo_integrado"] == "alto_riesgo"
