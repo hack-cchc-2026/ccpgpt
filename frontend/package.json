@@ -1,28 +1,86 @@
 {
   "name": "frontend",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "pitch": "vite --open /pitch.html",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
-  },
-  "dependencies": {
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "react-pdf": "^11.1.0",
-    "react-router-dom": "^7.18.8"
+    "preview": "vite preview",
+    "servir": "node servidor/servidor.ts",
+    "app": "npm run build && electron .",
+    "app:empaquetar": "npm run build && npm run app:python && electron-builder --dir",
+    "app:instalador": "npm run build && npm run app:python && electron-builder",
+    "app:python": "node scripts/preparar_python.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "oxlint": "^1.97.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-pdf": "^11.1.0",
+    "react-router-dom": "^7.18.8",
     "typescript": "~7.0.2",
     "vite": "^8.4.3"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "main": "electron/main.mjs",
+  "productName": "Blueprint",
+  "description": "Blueprint: revisión de licitaciones de obra para constructoras",
+  "build": {
+    "appId": "cl.blueprint.escritorio",
+    "productName": "Blueprint",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "asar": false,
+    "files": [
+      "package.json",
+      "electron/**",
+      "dist/**",
+      "servidor/**",
+      "!servidor/__pycache__/**",
+      "src/ui/herramientas.ts"
+    ],
+    "mac": {
+      "category": "public.app-category.business",
+      "target": [
+        "dmg"
+      ],
+      "identity": null
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "extraResources": [
+      {
+        "from": "empaquetado/blueprint",
+        "to": "blueprint",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ]
   }
 }
