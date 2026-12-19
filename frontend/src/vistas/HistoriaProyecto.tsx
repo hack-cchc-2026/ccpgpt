@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { api, type HistoriaBIP } from '../api.ts'
 import { capitalizar, montoCorto } from '../formato.ts'
+import { escribirMemoria, leerMemoria, unaVez, useMemoria } from '../ui/memoria.ts'
 
 /**
  * Toda la vida del proyecto (Condición 1): historial en el BIP, sus otros códigos,
@@ -8,20 +9,19 @@ import { capitalizar, montoCorto } from '../formato.ts'
  * Usa la tool del BIP del equipo con el corte mensual descargado en este equipo.
  */
 export function HistoriaProyecto({ consulta, onCargada }: { consulta: string; onCargada?: (h: HistoriaBIP | null) => void }) {
-  const [q, setQ] = useState(consulta)
-  const [res, setRes] = useState<HistoriaBIP | null>(null)
-  const [error, setError] = useState<string | null>(null)
-
-  // Si cambia la consulta de afuera, se vuelve a partir desde ella.
-  const [previa, setPrevia] = useState(consulta)
-  if (previa !== consulta) { setPrevia(consulta); setQ(consulta) }
+  // La búsqueda elegida y su resultado quedan en la memoria de la sesión (tarda ~20 s: no se repite al volver).
+  const [q, setQ] = useMemoria(`historia:q:${consulta}`, consulta)
+  const [res] = useMemoria<HistoriaBIP | null>(`historia:res:${q}`, null)
+  const [error] = useMemoria<string | null>(`historia:error:${q}`, null, { volatil: true })
 
   useEffect(() => {
     let vigente = true
-    api.historiaBIP(q)
-      .then((r) => { if (vigente) { setRes(r); setError(null); onCargada?.(r) } })
-      .catch((e: Error) => { if (vigente) { setError(e.message); setRes(null); onCargada?.(null) } })
-    return () => { vigente = false; setRes(null); setError(null) }
+    const ya = leerMemoria<HistoriaBIP>(`historia:res:${q}`)
+    if (ya) { onCargada?.(ya); return }
+    unaVez(`historia:${q}`, () => api.historiaBIP(q))
+      .then((r) => { escribirMemoria(`historia:res:${q}`, r); if (vigente) onCargada?.(r) })
+      .catch((e: Error) => { escribirMemoria(`historia:error:${q}`, e.message); if (vigente) onCargada?.(null) })
+    return () => { vigente = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q])
 

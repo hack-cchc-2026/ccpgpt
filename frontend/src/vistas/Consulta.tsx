@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { api, type CliIA, type DecisionRuta, type HistoriaBIP, type ResultadoRiesgo, type EntradaRiesgo, type PlanConsulta } from '../api.ts'
+import { api, type CliIA, type DecisionRuta, type HistoriaBIP, type PreparacionRevision, type ResultadoRiesgo, type TrabajoRevision, type EntradaRiesgo, type PlanConsulta } from '../api.ts'
 import { casosIlustrativos } from '../datos/ilustrativos.ts'
 import { mercado } from '../datos/mercado.ts'
 import { capitalizar, fechaCorta, montoCorto, nombrePropio } from '../formato.ts'
 import { AnalisisRiesgo } from './Riesgo.tsx'
 import { HistoriaProyecto } from './HistoriaProyecto.tsx'
+import { escribirMemoria, leerMemoria, unaVez, useMemoria } from '../ui/memoria.ts'
 
 /**
  * Input del usuario, según el flujo del agente:
@@ -93,31 +94,39 @@ function buscarObras(ruta: DecisionRuta): Obra[] {
     .map((x) => x.o)
 }
 
+// Pedido de revisión: «revisa las bases de…», «analiza la licitación…» o «revisa 558836-7-LP26».
+const PIDE_REVISION = new RegExp([
+  String.raw`\b(revis\w*|analiz\w*|le[eé]\w*|estudi\w*)\b[\s\S]*\b(bases|anexos|eett|especificaciones|documentos|itemizado)\b`,
+  String.raw`\b(revis\w*|analiz\w*|audit\w*|chequea\w*)\b[\s\S]{0,40}(\blicitaci[oó]n\b|\b\d{1,7}-\d{1,4}-[a-z]{1,2}\d{2}\b)`,
+  String.raw`\bhallazgos?\b`,
+].join('|'), 'i')
+
 export function Consulta() {
-  const [texto, setTexto] = useState('')
-  const [pedido, setPedido] = useState<string | null>(null)
-  const [aclaraciones, setAclaraciones] = useState<string[]>([])
-  const [respuesta, setRespuesta] = useState('')
-  const [plan, setPlan] = useState<PlanConsulta | null>(null)
-  const [elegida, setElegida] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [pensando, setPensando] = useState(false)
-  const [clis, setClis] = useState<CliIA[] | null>(null)
+  // Todo vive en la memoria de la sesión: cambiar de menú o recargar no borra la consulta.
+  const [texto, setTexto] = useMemoria('consulta:texto', '')
+  const [pedido, setPedido] = useMemoria<string | null>('consulta:pedido', null)
+  const [aclaraciones, setAclaraciones] = useMemoria<string[]>('consulta:aclaraciones', [])
+  const [respuesta, setRespuesta] = useMemoria('consulta:aclaracion', '')
+  const [plan, setPlan] = useMemoria<PlanConsulta | null>('consulta:plan', null)
+  const [elegida, setElegida] = useMemoria<string | null>('consulta:elegida', null)
+  const [error, setError] = useMemoria<string | null>('consulta:error', null)
+  const [pensando, setPensando] = useMemoria('consulta:pensando', false, { volatil: true })
+  const [clis, setClis] = useMemoria<CliIA[] | null>('ia:clis', null, { volatil: true })
   const [errorClis, setErrorClis] = useState<string | null>(null)
   const recargarClis = useCallback(() => {
     api.clisIA().then((c) => { setClis(c); setErrorClis(null) }).catch((e) => setErrorClis(String(e.message ?? e)))
-  }, [])
+  }, [setClis])
   useEffect(() => { recargarClis() }, [recargarClis])
   const sinSesion = (clis ?? []).filter((c) => c.instalado && !c.sesion)
   const listas = (clis ?? []).filter((c) => c.sesion)
-  const [preferida, setPreferida] = useState<string | null>(null)
+  const [preferida, setPreferida] = useMemoria<string | null>('ia:preferida', null)
   const ia = listas.find((c) => c.id === preferida) ?? listas[0]
 
   async function interpretar(p: string, acl: string[]) {
     setPensando(true)
     setError(null)
     try {
-      const r = await api.consultar(p, acl, ia?.id)
+      const r = await unaVez(`consulta:${p}|${acl.join('|')}`, () => api.consultar(p, acl, ia?.id))
       setPlan(r)
       setElegida(null)
     } catch (e) {
@@ -149,6 +158,12 @@ export function Consulta() {
   function reiniciar() {
     setPedido(null); setPlan(null); setAclaraciones([]); setTexto(''); setElegida(null); setError(null)
   }
+
+  // Si se recargó la pestaña a mitad de una interpretación, se retoma.
+  useEffect(() => {
+    if (pedido && !plan && !pensando && !error && ia) interpretar(pedido, aclaraciones)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ia?.id])
 
   const ruta = plan?.plan.ruta
   const preguntando = plan?.plan.accion === 'preguntar_usuario'
@@ -272,9 +287,33 @@ export function Consulta() {
 }
 
 function Resultado({ plan, ruta, elegida, onElegir, pregunta, ia }: { plan: PlanConsulta; ruta: DecisionRuta; elegida: string | null; onElegir: (c: string) => void; pregunta: string; ia?: CliIA }) {
-  const candidatas = useMemo(() => buscarObras(ruta), [ruta])
+  // Cualquier código de Mercado Público: si no está entre las licitaciones cargadas en el panel, se baja la
+  // ficha pública en vivo (la misma que usa la revisión de bases, compartida en la memoria de la sesión).
+  const codigoMP = ruta.codigo_mp ?? null
+  const [ficha, setFicha] = useMemoria<PreparacionRevision | null>(`revision:${codigoMP}:prep`, null)
+  const [errorFicha, setErrorFicha] = useMemoria<string | null>(`ficha-error:${codigoMP}`, null, { volatil: true })
+  useEffect(() => {
+    if (!codigoMP || ficha) return
+    unaVez(`revision:${codigoMP}:prep`, () => api.prepararRevision(codigoMP)).then(setFicha).catch((e: Error) => setErrorFicha(e.message))
+  }, [codigoMP, ficha, setFicha, setErrorFicha])
+  const buscandoFicha = !!codigoMP && !ficha && !errorFicha
+  const candidatas = useMemo(() => {
+    const base = buscarObras(ruta)
+    if (base.length || !codigoMP || !ficha) return base
+    return [{
+      codigo: ficha.codigo, nombre: ficha.nombre ?? ficha.codigo, organismo: ficha.mandante, monto: ficha.monto_clp ?? null, moneda: 'CLP',
+      estado: ficha.estado ?? '', publicacion: ficha.publicacion ?? null, cierre: ficha.cierre, preguntas: ficha.cierre_foro ?? null,
+      visita: null, ruta: `/caso/${ficha.codigo}`, ficticia: false,
+    } satisfies Obra]
+  }, [ruta, codigoMP, ficha])
   const obra = (elegida ? OBRAS.find((o) => o.codigo === elegida) : null) ?? (candidatas.length === 1 || ruta.codigo_mp ? candidatas[0] : null) ?? null
   const c1 = ruta.condicion === 'condicion_1_vida_proyecto'
+  // ¿Revisar a fondo o responder un dato? Lo decide la IA de la empresa al interpretar el pedido
+  // (plan.intencion); las palabras clave solo quedan de respaldo para respuestas guardadas sin ese campo.
+  // Y desde cualquier respuesta sobre una licitación se puede pasar a la revisión con un botón.
+  const codigoRevision = ruta.codigo_mp ?? obra?.codigo ?? null
+  const [aRevision, setARevision] = useMemoria(`revision-pedida:${pregunta}`, false)
+  const pideRevision = aRevision || (plan.intencion ? plan.intencion === 'revisar' : PIDE_REVISION.test(pregunta))
   // undefined = aún cargando; null = sin historia
   const [historia, setHistoria] = useState<HistoriaBIP | null | undefined>(undefined)
   // El primer cálculo de riesgo (con los supuestos por defecto); mover los controles no reescribe la respuesta.
@@ -282,10 +321,11 @@ function Resultado({ plan, ruta, elegida, onElegir, pregunta, ia }: { plan: Plan
   const guardarRiesgo = useCallback((r: ResultadoRiesgo | null) => setRiesgo((previo) => (previo === undefined ? r : previo)), [])
   const esperaHistoria = c1 && (!!obra || candidatas.length === 0)
   const esperaRiesgo = c1 && !!obra
-  const listo = (!!obra || candidatas.length === 0) && (!esperaHistoria || historia !== undefined) && (!esperaRiesgo || riesgo !== undefined)
+  const listo = !buscandoFicha && (!!obra || candidatas.length === 0) && (!esperaHistoria || historia !== undefined) && (!esperaRiesgo || riesgo !== undefined)
   const contexto = useMemo(() => JSON.stringify({
     interpretacion: { condicion: ruta.condicion, dato_solicitado: ruta.dato_solicitado, obra_buscada: ruta.consulta_proyecto, codigo_mp: ruta.codigo_mp, codigo_bip: ruta.codigo_bip },
     licitacion_en_panel: obra ?? null,
+    ficha_publica_mercado_publico: ficha?.ficha ? JSON.stringify(ficha.ficha).slice(0, 12000) : null,
     analisis_de_riesgo: riesgo ? {
       veredicto: riesgo.semaforo_integrado,
       presupuesto_al_presente: riesgo.presupuesto_al_presente && {
@@ -316,11 +356,21 @@ function Resultado({ plan, ruta, elegida, onElegir, pregunta, ia }: { plan: Plan
       otros_codigos_de_la_obra: historia.obra?.codigos,
       linea_de_tiempo: historia.linea_de_tiempo?.slice(-30),
     } : historia ? { estado: historia.estado, mensaje: historia.mensaje, candidatos: historia.candidatos.slice(0, 5) } : null,
-  }), [ruta, obra, historia, riesgo])
+  }), [ruta, obra, ficha, historia, riesgo])
+  const claveRespuesta = `${ia?.id}|${pregunta}|${obra?.codigo ?? ruta.codigo_bip ?? ruta.consulta_proyecto ?? ''}`
 
   return (
     <>
-      {ia && listo && <Respuesta key={contexto} ia={ia} pregunta={pregunta} contexto={contexto} />}
+      {ia && !pideRevision && (listo || leerMemoria(`respuesta:${claveRespuesta}`) != null) && (
+        <Respuesta clave={claveRespuesta} ia={ia} pregunta={pregunta} contexto={contexto} />
+      )}
+      {ia && !pideRevision && codigoRevision && (
+        <div className="revision-oferta">
+          <span className="tenue">¿Quieres que {ia.nombre} revise a fondo esta licitación: bases, garantías, multas y requisitos, con la página de cada hallazgo?</span>
+          <button className="btn btn--secondary btn--sm" onClick={() => setARevision(true)}>Revisar las bases</button>
+        </div>
+      )}
+      {pideRevision && codigoRevision && ia && <RevisionBases key={codigoRevision} codigo={codigoRevision} ia={ia} pedido={pregunta} />}
 
       <section className="tarjeta vidrio entendi">
         <div className="riesgo__cabeza">
@@ -378,16 +428,22 @@ function Resultado({ plan, ruta, elegida, onElegir, pregunta, ia }: { plan: Plan
         </section>
       )}
 
-      {!obra && candidatas.length === 0 && (c1
+      {!pideRevision && buscandoFicha && (
+        <section className="tarjeta vidrio" aria-busy="true">
+          <h2 className="tarjeta__t">Buscando <span className="mono">{codigoMP}</span> en Mercado Público…</h2>
+          <p className="tenue">Bajando la ficha pública: monto, fechas, garantías y criterios.</p>
+        </section>
+      )}
+      {!pideRevision && !buscandoFicha && !obra && candidatas.length === 0 && (c1
         ? (
           <>
             <HistoriaProyecto consulta={ruta.codigo_bip ?? limpiarConsulta(ruta.consulta_proyecto ?? '')} onCargada={setHistoria} />
             <p className="nota nota--fuente">El análisis de presupuesto y riesgo se activa cuando el proyecto tiene una licitación abierta con monto publicado.</p>
           </>
         )
-        : <PideleATuIA ruta={ruta} motivo="No encontré la obra en las licitaciones guardadas en este equipo." />)}
+        : <PideleATuIA ruta={ruta} motivo={errorFicha ? `Mercado Público no devolvió la licitación ${codigoMP}: ${errorFicha}` : 'No encontré la obra en las licitaciones guardadas en este equipo.'} />)}
 
-      {obra && (c1 ? <Output1 obra={obra} ruta={ruta} onHistoria={setHistoria} onRiesgo={guardarRiesgo} /> : <Output2 obra={obra} dato={ruta.dato_solicitado} ruta={ruta} />)}
+      {!pideRevision && obra && (c1 ? <Output1 obra={obra} ruta={ruta} onHistoria={setHistoria} onRiesgo={guardarRiesgo} /> : <Output2 obra={obra} dato={ruta.dato_solicitado} ruta={ruta} />)}
     </>
   )
 }
@@ -564,16 +620,17 @@ function LoginIA({ cli, onListo, compacto }: { cli: CliIA; onListo: () => void; 
 }
 
 /** La IA de la empresa redacta la respuesta a la pregunta con los datos que encontró el agente. */
-function Respuesta({ ia, pregunta, contexto }: { ia: CliIA; pregunta: string; contexto: string }) {
-  const [texto, setTexto] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
+function Respuesta({ clave, ia, pregunta, contexto }: { clave: string; ia: CliIA; pregunta: string; contexto: string }) {
+  // La respuesta queda en la memoria: si cambias de menú mientras se escribe, al volver sigue ahí.
+  const [texto] = useMemoria<string | null>(`respuesta:${clave}`, null)
+  const [error] = useMemoria<string | null>(`respuesta-error:${clave}`, null, { volatil: true })
   useEffect(() => {
-    let vigente = true
-    api.responderIA(ia.id, pregunta, contexto)
-      .then((r) => { if (vigente) setTexto(r.respuesta) })
-      .catch((e: Error) => { if (vigente) setError(e.message) })
-    return () => { vigente = false }
-  }, [ia.id, pregunta, contexto])
+    if (texto != null) return
+    unaVez(`respuesta:${clave}`, () => api.responderIA(ia.id, pregunta, contexto))
+      .then((r) => escribirMemoria(`respuesta:${clave}`, r.respuesta))
+      .catch((e: Error) => escribirMemoria(`respuesta-error:${clave}`, e.message))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clave])
   return (
     <section className="tarjeta vidrio respuesta-ia" aria-live="polite">
       <div className="riesgo__cabeza">
@@ -584,6 +641,140 @@ function Respuesta({ ia, pregunta, contexto }: { ia: CliIA; pregunta: string; co
         : texto == null ? <p className="tenue">{ia.nombre} está escribiendo la respuesta con lo que encontró el agente…</p>
         : texto.split(/\n{2,}/).map((p, i) => <p key={i} className="texto respuesta-ia__p">{p}</p>)}
       {texto && <p className="nota">Redactada solo con los datos de abajo, con los supuestos por defecto del análisis de riesgo. La decisión de postular es de tu empresa.</p>}
+    </section>
+  )
+}
+
+const PASO_REVISION: Record<string, string> = {
+  casos_listar: 'Revisa qué licitaciones ya tiene', licitacion_descargar: 'Descarga la ficha de Mercado Público',
+  caso_abrir: 'Abre la licitación y prepara sus documentos', licitacion_ver: 'Lee la ficha', dato_validar: 'Cruza montos, fechas e IVA',
+  docs_buscar: 'Busca en las bases', docs_leer_pagina: 'Lee una página', itemizado_ver: 'Revisa el itemizado',
+  hallazgo_registrar: 'Registra un hallazgo con su cita', candidato_descartar: 'Descarta una sospecha', hallazgos_ver: 'Repasa los hallazgos',
+}
+
+/** Revisión de bases: ficha → la persona trae las bases (CAPTCHA) → la IA de la empresa revisa con el conector. */
+function RevisionBases({ codigo, ia, pedido }: { codigo: string; ia: CliIA; pedido: string }) {
+  const [prep, setPrep] = useMemoria<PreparacionRevision | null>(`revision:${codigo}:prep`, null)
+  const [error, setError] = useMemoria<string | null>(`revision:${codigo}:error`, null, { volatil: true })
+  const [anexos, setAnexos] = useMemoria<TrabajoRevision | null>(`revision:${codigo}:anexos`, null)
+  const [revId, setRevId] = useMemoria<string | null>(`revision:${codigo}:id`, null)
+  const [rev, setRev] = useMemoria<TrabajoRevision | null>(`revision:${codigo}:estado`, null)
+
+  const preparar = useCallback(() => {
+    unaVez(`revision:${codigo}:prep`, () => api.prepararRevision(codigo)).then((p) => { setPrep(p); setError(null) }).catch((e: Error) => setError(e.message))
+  }, [codigo, setPrep, setError])
+  useEffect(() => { if (!prep) preparar() }, [prep, preparar])
+
+  // Sigue la descarga de anexos mientras la persona pasa el CAPTCHA.
+  const esperandoAnexos = anexos?.estado === 'corriendo'
+  useEffect(() => {
+    if (!esperandoAnexos) return
+    const id = setInterval(() => {
+      api.estadoAnexos(codigo).then((a) => { setAnexos(a); if (a.estado !== 'corriendo') preparar() })
+        .catch(() => setAnexos((a) => a && { ...a, estado: 'error', lineas: [...a.lineas, 'Se perdió la descarga (el panel se reinició). Vuelve a pulsar «Traer las bases».'] }))
+    }, 2000)
+    return () => clearInterval(id)
+  }, [esperandoAnexos, codigo, preparar, setAnexos])
+
+  // Sigue la revisión del agente.
+  const revisando = !!revId && rev?.estado !== 'listo' && rev?.estado !== 'error'
+  useEffect(() => {
+    if (!revisando || !revId) return
+    const id = setInterval(() => {
+      api.estadoRevision(revId).then(setRev)
+        .catch(() => setRev({ estado: 'error', lineas: ['Se perdió la revisión (el panel se reinició). Vuelve a lanzarla.'], pasos: rev?.pasos ?? [], resumen: null, segundos: rev?.segundos ?? 0 }))
+    }, 2500)
+    return () => clearInterval(id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [revisando, revId, setRev])
+
+  const docs = prep?.documentos ?? []
+  const conBases = docs.length > 0
+
+  async function revisar() {
+    setRev(null)
+    try { const r = await api.lanzarRevision(ia.id, codigo, pedido, conBases); setRevId(r.id) }
+    catch (e) { setError((e as Error).message) }
+  }
+
+  if (error && !prep) return <section className="tarjeta vidrio"><h2 className="tarjeta__t">Revisión de bases</h2><p className="aviso--caja">{error}</p></section>
+  if (!prep) return <section className="tarjeta vidrio"><h2 className="tarjeta__t">Revisión de bases</h2><p className="tenue">Descargando la ficha de {codigo} desde Mercado Público…</p></section>
+
+  return (
+    <section className="tarjeta vidrio revision" aria-live="polite">
+      <div className="riesgo__cabeza">
+        <h2 className="tarjeta__t">Revisión de bases</h2>
+        <span className="nota">{ia.nombre} · {ia.cuenta}</span>
+      </div>
+      <p className="texto"><b>{capitalizar(prep.nombre ?? codigo)}</b> <span className="tenue">· <span className="mono">{codigo}</span> · {nombrePropio(prep.mandante ?? '')}{prep.cierre && ` · cierra ${fechaCorta(prep.cierre, true)}`}</span></p>
+
+      <ol className="revision__pasos">
+        <li className="hecho"><b>Ficha pública</b><span className="nota">Descargada: garantías, requisitos, criterios y fechas.</span></li>
+        <li className={conBases ? 'hecho' : 'actual'}>
+          <b>Bases y anexos</b>
+          {conBases ? (
+            <span className="nota">{docs.length} documento{docs.length === 1 ? '' : 's'}: {[...new Set(docs.map((d) => d.tipo ?? 'otro'))].join(', ').replaceAll('_', ' ')}.</span>
+          ) : esperandoAnexos ? (
+            <>
+              <span className="nota">Se abrió el listado de anexos en tu navegador. Marca «Seleccionar todos», escribe el CAPTCHA y pulsa «Descargar seleccionados». El panel toma los archivos de tu carpeta Descargas.</span>
+              {anexos.lineas.filter((l) => l.includes('llegó')).map((l) => <span key={l} className="nota mono">{l.trim()}</span>)}
+            </>
+          ) : (
+            <>
+              <span className="nota">
+                Mercado Público pide un CAPTCHA para bajar las bases, así que este paso lo haces tú: se abre el listado en tu navegador,
+                eliges los archivos y escribes el CAPTCHA. El resto lo hace el panel.
+              </span>
+              {anexos?.estado === 'error' && <span className="nota">{anexos.lineas.at(-1) ?? 'No llegó ninguna descarga.'}</span>}
+              <span className="output__acciones">
+                <button type="button" className="btn btn--secondary btn--sm" onClick={() => api.traerAnexos(codigo).then(setAnexos).catch((e: Error) => setError(e.message))}>Traer las bases</button>
+              </span>
+            </>
+          )}
+        </li>
+        <li className={rev?.estado === 'listo' ? 'hecho' : revId ? 'actual' : ''}>
+          <b>Revisión del agente</b>
+          {!revId ? (
+            <>
+              <span className="nota">
+                {conBases
+                  ? `${ia.nombre} lee las bases, registra cada riesgo con su página y el panel comprueba cada cita.`
+                  : `Sin bases, ${ia.nombre} solo puede revisar la ficha: no habrá hallazgos con cita de página.`}
+              </span>
+              <span className="output__acciones">
+                <button type="button" className={conBases ? 'btn btn--primary btn--sm' : 'btn btn--secondary btn--sm'} onClick={revisar} disabled={esperandoAnexos}>
+                  {conBases ? `Revisar las bases con ${ia.nombre}` : 'Revisar solo con la ficha'}
+                </button>
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="nota">{rev?.estado === 'listo' ? `Terminó en ${rev.segundos} s.` : `${ia.nombre} está trabajando${rev ? ` · ${rev.segundos} s` : '…'}`}</span>
+              <ul className="revision__log">
+                {(rev?.pasos ?? []).map((p, i) => (
+                  <li key={i}>{PASO_REVISION[p.herramienta] ?? p.herramienta}{p.detalle && <span className="tenue"> · {String(p.detalle).slice(0, 60)}</span>}</li>
+                ))}
+              </ul>
+            </>
+          )}
+        </li>
+      </ol>
+
+      {rev?.estado === 'error' && (
+        <div className="aviso--caja">
+          <p>La revisión no terminó bien. {rev.lineas.at(-1)}</p>
+          <button type="button" className="btn btn--secondary btn--sm" onClick={revisar}>Reintentar</button>
+        </div>
+      )}
+      {rev?.estado === 'listo' && rev.resumen && (
+        <div className="revision__resumen">
+          {rev.resumen.split(/\n{2,}/).map((p, i) => <p key={i} className="texto respuesta-ia__p">{p}</p>)}
+          <div className="output__acciones">
+            <Link to={`/caso/${codigo}`} className="btn btn--primary btn--sm">{conBases ? 'Ver hallazgos y aprobarlos' : 'Abrir la licitación'}</Link>
+            {!conBases && <span className="nota">Cuando traigas las bases, vuelve a revisar para obtener hallazgos con cita.</span>}
+          </div>
+        </div>
+      )}
     </section>
   )
 }

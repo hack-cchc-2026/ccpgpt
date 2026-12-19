@@ -9,6 +9,7 @@
  */
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -385,6 +386,106 @@ export function crearPuente(opciones: Opciones) {
   }
 
   /** Llama al motor de riesgo (M7 + Monte Carlo) por stdin/stdout, sin tocar el harness. */
+  // --- Revisión de bases desde el panel -------------------------------------------------
+  // 1) Anexos: «python -m extractor adjuntos» abre el listado en el navegador de la persona; ella
+  //    resuelve el CAPTCHA y descarga; el extractor importa los archivos. Nadie más toca el CAPTCHA.
+  // 2) Agente: la IA de la empresa (Claude Code o Codex, con su sesión) trabaja solo con las
+  //    herramientas del conector MCP; los hallazgos quedan en estado/conector.sqlite.
+  type Trabajo = { estado: 'corriendo' | 'listo' | 'error'; lineas: string[]; pasos: { herramienta: string; detalle?: string }[]; resumen: string | null; inicio: number; proceso: ChildProcess }
+  const anexos = new Map<string, Trabajo>()
+  const revisiones = new Map<string, Trabajo>()
+
+  function traerAnexos(codigo: string): Trabajo {
+    anexos.get(codigo)?.proceso.kill()
+    const proceso = spawn(opciones.python, ['-m', 'extractor', 'adjuntos', codigo, '--timeout', '600'], {
+      cwd: opciones.raiz, env: { ...process.env, PYTHONPATH: opciones.raiz }, stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    const tr: Trabajo = { estado: 'corriendo', lineas: [], pasos: [], resumen: null, inicio: Date.now(), proceso }
+    anexos.set(codigo, tr)
+    const leer = (b: Buffer) => tr.lineas.push(...b.toString().split('\n').map((l) => l.trimEnd()).filter(Boolean))
+    proceso.stdout?.on('data', leer)
+    proceso.stderr?.on('data', leer)
+    proceso.on('error', (e) => { tr.estado = 'error'; tr.lineas.push(e.message) })
+    proceso.on('close', (c) => { if (tr.estado === 'corriendo') tr.estado = c === 0 ? 'listo' : 'error' })
+    return tr
+  }
+
+  function promptRevision(codigo: string, pedido: string, conBases: boolean) {
+    return [
+      `Revisa la licitación ${codigo} de Mercado Público como constructora (ofertante) que evalúa postular.`,
+      pedido ? `Lo que pidió la persona: «${pedido.slice(0, 600)}».` : '',
+      'Pasos:',
+      `1) licitacion_descargar con ${codigo} solo si casos_listar no la muestra.`,
+      `2) caso_abrir con codigo ${codigo} y modo ofertante (no preguntes el modo: es ofertante).`,
+      conBases
+        ? '3) Lee las bases, EETT e itemizado con docs_buscar y docs_leer_pagina. Busca: garantías (seriedad, fiel cumplimiento, montos y vigencias), multas y sus topes, plazo de ejecución, experiencia y requisitos técnicos o financieros exigidos, visita a terreno obligatoria, causales de inadmisibilidad, forma de pago, anticipos, retenciones y reajuste, y discrepancias entre documentos o con la ficha (usa dato_validar).'
+        : '3) No hay bases descargadas: revisa solo la ficha con licitacion_ver y dato_validar (garantías, requisitos, criterios, cláusulas, fechas y montos). No registres hallazgos que necesiten citar documentos que no existen.',
+      '4) Registra cada riesgo real con hallazgo_registrar, con la cita textual exacta y su página. Si una cita es rechazada, vuelve a leer la página y corrige; nunca inventes una cita ni una cifra.',
+      '5) Termina con hallazgos_ver y escribe el resumen final en español de Chile, de tú: 2 o 3 párrafos cortos separados por una línea en blanco, máximo 180 palabras. Lo más grave primero, qué puede dejar a la empresa fuera o hacerla perder plata, y qué revisar antes del cierre. Si faltaron las bases, dile que las traiga con el botón «Traer las bases» del panel; nunca menciones comandos ni herramientas. Sin markdown.',
+      'No le hagas preguntas a la persona: trabaja con lo que hay y di lo que faltó.',
+    ].filter(Boolean).join('\n')
+  }
+
+  function lanzarRevision(cliente: string, codigo: string, pedido: string, conBases: boolean): string {
+    const id = `rev-${Date.now()}`
+    const prompt = promptRevision(codigo, pedido, conBases)
+    const servidor = { command: opciones.python, args: ['-m', 'conector'], env: { PYTHONPATH: opciones.raiz } }
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ccpgpt-revision-'))
+    const env = { ...entornoLimpio(), MCP_TOOL_TIMEOUT: '600000' }
+    const [cmd, args] = cliente === 'codex'
+      ? ['codex', ['exec', '--skip-git-repo-check', '-s', 'read-only', '--ephemeral', '--json',
+          '-c', `mcp_servers.ccpgpt.command=${JSON.stringify(servidor.command)}`,
+          '-c', 'mcp_servers.ccpgpt.args=["-m","conector"]',
+          '-c', `mcp_servers.ccpgpt.env={PYTHONPATH=${JSON.stringify(opciones.raiz)}}`,
+          '-c', 'mcp_servers.ccpgpt.tool_timeout_sec=600', prompt]] as const
+      : ['claude', ['-p', prompt, '--mcp-config', JSON.stringify({ mcpServers: { ccpgpt: { type: 'stdio', ...servidor } } }),
+          '--strict-mcp-config', '--allowedTools', 'mcp__ccpgpt', '--tools', '', '--no-session-persistence',
+          '--output-format', 'stream-json', '--verbose']] as const
+    const proceso = spawn(cmd, [...args], { cwd: tmp, env, stdio: ['ignore', 'pipe', 'pipe'] })
+    const tr: Trabajo = { estado: 'corriendo', lineas: [], pasos: [], resumen: null, inicio: Date.now(), proceso }
+    revisiones.set(id, tr)
+    let resto = ''
+    let ultimoTexto = ''
+    proceso.stdout?.on('data', (b: Buffer) => {
+      resto += b.toString()
+      const lineas = resto.split('\n')
+      resto = lineas.pop() ?? ''
+      for (const l of lineas) {
+        let ev: Record<string, any>
+        try { ev = JSON.parse(l) } catch { continue }
+        if (cliente === 'codex') {
+          const it = ev.item ?? {}
+          if (ev.type === 'item.started' && it.type === 'mcp_tool_call') tr.pasos.push({ herramienta: String(it.tool) })
+          if (ev.type === 'item.completed' && it.type === 'agent_message') ultimoTexto = String(it.text ?? '')
+          if (ev.type === 'turn.failed' || ev.type === 'error') tr.lineas.push(String(ev.error?.message ?? ev.message ?? 'Codex falló'))
+        } else {
+          if (ev.type === 'assistant') {
+            for (const c of ev.message?.content ?? []) {
+              if (c.type === 'tool_use') tr.pasos.push({ herramienta: String(c.name).replace(/^mcp__ccpgpt__/, ''), detalle: c.input?.consulta ?? c.input?.pagina?.toString() })
+              if (c.type === 'text') ultimoTexto = String(c.text)
+            }
+          }
+          if (ev.type === 'result') {
+            if (ev.is_error) tr.lineas.push(String(ev.result ?? 'Claude falló'))
+            else ultimoTexto = String(ev.result ?? ultimoTexto)
+          }
+        }
+      }
+    })
+    proceso.stderr?.on('data', (b: Buffer) => { tr.lineas.push(...b.toString().split('\n').filter(Boolean).slice(-5)) })
+    proceso.on('error', (e) => { tr.estado = 'error'; tr.lineas.push(e.message) })
+    const reloj = setTimeout(() => { proceso.kill(); tr.lineas.push('La revisión pasó de 20 minutos y se detuvo.') }, 20 * 60_000)
+    proceso.on('close', (c) => {
+      clearTimeout(reloj)
+      fs.rmSync(tmp, { recursive: true, force: true })
+      tr.resumen = ultimoTexto.trim() || null
+      tr.estado = c === 0 && tr.resumen ? 'listo' : 'error'
+    })
+    return id
+  }
+
+  const vistaTrabajo = (tr: Trabajo) => ({ estado: tr.estado, lineas: tr.lineas.slice(-12), pasos: tr.pasos, resumen: tr.resumen, segundos: Math.round((Date.now() - tr.inicio) / 1000) })
+
   function correrRiesgo(entrada: unknown, limiteMs = 30_000): Promise<unknown> {
     return new Promise((resolver, rechazar) => {
       const p = spawn(opciones.python, [path.join(import.meta.dirname, 'puente_motor.py')], {
@@ -462,6 +563,47 @@ export function crearPuente(opciones: Opciones) {
         const r = await correrRiesgo({ accion: 'responder', cliente, pregunta, contexto }, 120_000)
         const conError = r && typeof r === 'object' && 'error' in r
         return json(res, conError ? 422 : 200, r)
+      }
+
+      // POST /api/ia/foro {cliente, hallazgos:[{id,doc,pagina,cita,explicacion}]}: preguntas formales para el foro
+      if (req.method === 'POST' && partes[1] === 'ia' && partes[2] === 'foro') {
+        const { cliente, hallazgos } = await leerCuerpo(req)
+        const r = await correrRiesgo({ accion: 'preguntas_foro', cliente, hallazgos }, 120_000)
+        const conError = r && typeof r === 'object' && 'error' in r
+        return json(res, conError ? 422 : 200, r)
+      }
+
+      // POST /api/revision/preparar {codigo}: baja la ficha pública y dice si ya están las bases
+      if (req.method === 'POST' && partes[1] === 'revision' && partes[2] === 'preparar') {
+        const { codigo } = await leerCuerpo(req)
+        const r = await correrRiesgo({ accion: 'preparar_revision', codigo }, 90_000)
+        const conError = r && typeof r === 'object' && 'error' in r
+        return json(res, conError ? 422 : 200, r)
+      }
+      // POST /api/revision/anexos {codigo}: abre el listado de anexos para que la persona pase el CAPTCHA
+      if (req.method === 'POST' && partes[1] === 'revision' && partes[2] === 'anexos' && partes.length === 3) {
+        const { codigo } = await leerCuerpo(req)
+        const c = String(codigo ?? '').toUpperCase()
+        if (!/^[0-9A-Z-]{5,30}$/.test(c)) return json(res, 400, { error: 'Código inválido.' })
+        return json(res, 200, vistaTrabajo(traerAnexos(c)))
+      }
+      // GET /api/revision/anexos/:codigo
+      if (req.method === 'GET' && partes[1] === 'revision' && partes[2] === 'anexos' && partes.length === 4) {
+        const tr = anexos.get(decodeURIComponent(partes[3]).toUpperCase())
+        return json(res, tr ? 200 : 404, tr ? vistaTrabajo(tr) : { error: 'Sin descarga en curso.' })
+      }
+      // POST /api/revision {cliente, codigo, pedido, con_bases}: lanza la revisión del agente
+      if (req.method === 'POST' && partes[1] === 'revision' && partes.length === 2) {
+        const { cliente, codigo, pedido, con_bases } = await leerCuerpo(req)
+        const c = String(codigo ?? '').toUpperCase()
+        if (!/^[0-9A-Z-]{5,30}$/.test(c)) return json(res, 400, { error: 'Código inválido.' })
+        if (!['claude-code', 'codex'].includes(String(cliente))) return json(res, 400, { error: 'Elige Claude o ChatGPT (Codex).' })
+        return json(res, 200, { id: lanzarRevision(String(cliente), c, String(pedido ?? ''), !!con_bases) })
+      }
+      // GET /api/revision/:id
+      if (req.method === 'GET' && partes[1] === 'revision' && partes.length === 3) {
+        const tr = revisiones.get(partes[2])
+        return json(res, tr ? 200 : 404, tr ? vistaTrabajo(tr) : { error: 'No encontré esa revisión.' })
       }
 
       // GET /api/ia/clis: apps de IA con línea de comandos y sesión iniciada (sin clave de API)

@@ -130,7 +130,21 @@ export interface PlanConsulta {
   intento: number
   /** App de IA que interpretó el pedido; null si se usaron las reglas. */
   interpretado_por?: string | null
+  /** Lo que quiere hacer la persona, según la IA de la empresa (o las reglas si no respondió). */
+  intencion?: 'revisar' | 'consultar'
+  intencion_por?: 'ia' | 'reglas'
   aviso_ia?: string | null
+}
+
+export interface PreparacionRevision {
+  codigo: string; nombre: string | null; mandante: string | null; estado: string | null; cierre: string | null
+  adjuntos: string | null; documentos: { tipo: string | null; nombre: string | null }[]; url_ficha: string | null
+  monto_clp?: number | null; moneda?: string | null; publicacion?: string | null; cierre_foro?: string | null
+  /** Lo que trae la ficha pública: garantías, criterios, requisitos, fechas, reclamos por pago… */
+  ficha?: Record<string, unknown>
+}
+export interface TrabajoRevision {
+  estado: 'corriendo' | 'listo' | 'error'; lineas: string[]; pasos: { herramienta: string; detalle?: string }[]; resumen: string | null; segundos: number
 }
 
 export type EstadoLogin = { estado: 'sin_iniciar' | 'esperando' | 'listo' | 'error'; url: string | null; mensaje?: string }
@@ -257,9 +271,24 @@ export const api = {
       body: JSON.stringify({ cliente }),
     }),
   clisIA: () => pedir<CliIA[]>('/api/ia/clis'),
+  prepararRevision: (codigo: string) => pedir<PreparacionRevision>('/api/revision/preparar', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ codigo }),
+  }),
+  traerAnexos: (codigo: string) => pedir<TrabajoRevision>('/api/revision/anexos', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ codigo }),
+  }),
+  estadoAnexos: (codigo: string) => pedir<TrabajoRevision>(`/api/revision/anexos/${encodeURIComponent(codigo)}`),
+  lanzarRevision: (cliente: string, codigo: string, pedido: string, con_bases: boolean) => pedir<{ id: string }>('/api/revision', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cliente, codigo, pedido, con_bases }),
+  }),
+  estadoRevision: (id: string) => pedir<TrabajoRevision>(`/api/revision/${encodeURIComponent(id)}`),
   responderIA: (cliente: string, pregunta: string, contexto: string) =>
     pedir<{ respuesta: string; cliente: string | null }>('/api/ia/responder', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cliente, pregunta, contexto }),
+    }),
+  preguntasForo: (cliente: string, hallazgos: { id: string; doc: string; pagina: number; cita: string; explicacion: string }[]) =>
+    pedir<{ preguntas: Record<string, string>; cliente: string | null }>('/api/ia/foro', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cliente, hallazgos }),
     }),
   loginIA: (cliente: string) =>
     pedir<EstadoLogin>('/api/ia/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cliente }) }),

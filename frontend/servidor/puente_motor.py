@@ -143,6 +143,68 @@ SISTEMA_RESPUESTA = (
 )
 
 
+def _preparar_revision(codigo: str) -> dict:
+    """Baja (o reutiliza) la ficha pública con el conector y dice si ya están las bases."""
+    from conector.sesion import ErrorConector, Sesion
+
+    s = Sesion()
+    try:
+        if codigo not in s.fotos():
+            s.descargar(codigo)
+    except ErrorConector as err:
+        raise ValueError(str(err)) from err
+    carpeta = s.fotos().get(codigo)
+    if not carpeta:
+        raise ValueError(f"No encontré la ficha de {codigo} después de descargarla.")
+    d = json.loads((carpeta / "licitacion.json").read_text(encoding="utf-8"))
+    docs = d.get("documentos") or []
+    return {
+        "codigo": codigo, "nombre": d.get("nombre"), "mandante": d.get("mandante"), "estado": d.get("estado"),
+        "cierre": (d.get("fechas") or {}).get("cierre_ofertas"),
+        "adjuntos": (d.get("adjuntos") or {}).get("estado"),
+        "documentos": [{"tipo": x.get("tipo"), "nombre": x.get("nombre_original") or x.get("archivo") or x.get("doc_id")} for x in docs],
+        "url_ficha": d.get("url_ficha"),
+        # para responder preguntas de cualquier licitación, esté o no en la lista del panel
+        "monto_clp": d.get("monto_estimado_clp"), "moneda": d.get("moneda"),
+        "publicacion": (d.get("fechas") or {}).get("publicacion"),
+        "cierre_foro": (d.get("fechas") or {}).get("cierre_foro"),
+        "ficha": {k: d.get(k) for k in ("descripcion", "tipo_licitacion", "region", "comuna", "unidad_compra", "fechas",
+                                         "garantias", "criterios_evaluacion", "requisitos_oferta", "clausulas",
+                                         "reclamos_pago_12m", "discrepancias") if d.get(k)},
+    }
+
+
+SISTEMA_INTENCION = (
+    "Clasificas el pedido de una constructora sobre licitaciones de obras. Responde SOLO un JSON: "
+    "{\"intencion\": \"revisar\"} si quiere que se revise, analice o evalúe a fondo una licitación "
+    "(sus bases, riesgos, requisitos, si le conviene o puede postular, qué problemas tiene), o "
+    "{\"intencion\": \"consultar\"} si pide un dato puntual (fecha, monto, estado, mandante) o la "
+    "historia de un proyecto. Ante la duda entre ambas, \"revisar\"."
+)
+
+# Sin IA: las mismas señales en palabras (respaldo cuando la IA no responde).
+_REVISAR = re.compile(
+    r"\b(revis\w*|analiz\w*|audit\w*|evalu\w*|estudi\w*|chequea\w*|riesgos?|conviene|postul\w*|bases|anexos|eett|itemizado|hallazgos?)\b",
+    re.I,
+)
+
+
+def _intencion(prompt: str, aclaraciones: list[str], cliente: str | None) -> tuple[str, str]:
+    """«revisar» o «consultar», y quién lo decidió («ia» o «reglas»)."""
+    texto = " ".join([prompt, *aclaraciones])
+    if cliente:
+        import clientes_cli
+        try:
+            r = clientes_cli.preguntar(cliente, SISTEMA_INTENCION, texto)
+            ini, fin = r.find("{"), r.rfind("}")
+            valor = json.loads(r[ini:fin + 1]).get("intencion") if ini >= 0 else None
+            if valor in ("revisar", "consultar"):
+                return valor, "ia"
+        except (clientes_cli.ErrorCliente, json.JSONDecodeError, AttributeError):
+            pass
+    return ("revisar" if _REVISAR.search(texto) else "consultar"), "reglas"
+
+
 def _enrutar(e: dict) -> dict:
     """Interpretación del input: Condición 1 (vida del proyecto) o 2 (dato puntual). Sin LLM.
 
@@ -192,6 +254,9 @@ def _enrutar(e: dict) -> dict:
             return {"plan": {"ruta": ruta.model_dump(mode="json"), "accion": "sin_entender", "pasos": [],
                              "nota": "Tras 3 intentos el pedido sigue sin nombrar una obra o un código."},
                     "max_aclaraciones": MAX_ACLARACIONES, "intento": intento, **extra}
+    # ¿Revisar la licitación a fondo o responder un dato? Lo decide la IA de la empresa, no una lista de palabras.
+    if ruta.codigo_mp or ruta.codigo_bip or (ruta.consulta_proyecto or "").strip():
+        extra["intencion"], extra["intencion_por"] = _intencion(prompt, aclaraciones, cliente if interpretado_por else None)
     return {"plan": plan_ejecucion(ruta), "max_aclaraciones": MAX_ACLARACIONES, "intento": intento, **extra}
 
 
@@ -236,10 +301,48 @@ def _bip(e: dict) -> dict:
     return salida
 
 
+SISTEMA_FORO = (
+    "Eres un abogado de licitaciones de obras en Chile. Redactas preguntas para el foro de una "
+    "licitación en Mercado Público, que lee y responde el mandante. Reglas: cada pregunta va dirigida "
+    "al mandante, en tono formal e impersonal (\"Se solicita aclarar…\", \"¿Podría la entidad "
+    "indicar…?\"); es neutra: nunca revela la estrategia, los riesgos ni los intereses de quien pregunta, "
+    "ni dice que algo es caro, riesgoso o conviene; parte citando el documento y la página (\"Respecto de "
+    "lo indicado en BA-01, página 20, …\"); pide aclarar una sola cosa concreta (una contradicción, un "
+    "monto, una base de cálculo, un plazo); máximo 60 palabras; en español de Chile. "
+    "Responde SOLO un arreglo JSON, sin texto alrededor: [{\"id\": \"…\", \"pregunta\": \"…\"}], "
+    "uno por cada hallazgo recibido, con el mismo id."
+)
+
+
+def _preguntas_foro(e: dict) -> dict:
+    import clientes_cli
+    hallazgos = [h for h in (e.get("hallazgos") or []) if isinstance(h, dict) and h.get("id")][:20]
+    if not hallazgos:
+        raise ValueError("No hay hallazgos que convertir en preguntas.")
+    datos = json.dumps(hallazgos, ensure_ascii=False)[:20000]
+    try:
+        texto = clientes_cli.preguntar(str(e.get("cliente") or ""), SISTEMA_FORO, f"Hallazgos (JSON):\n{datos}")
+    except clientes_cli.ErrorCliente as err:
+        raise ValueError(f"La IA no respondió: {err}") from err
+    ini, fin = texto.find("["), texto.rfind("]")
+    try:
+        lista = json.loads(texto[ini:fin + 1]) if ini >= 0 and fin > ini else []
+    except json.JSONDecodeError:
+        lista = []
+    validos = {str(h["id"]) for h in hallazgos}
+    preguntas = {str(x["id"]): str(x["pregunta"]).strip() for x in lista
+                 if isinstance(x, dict) and str(x.get("id")) in validos and str(x.get("pregunta") or "").strip()}
+    if not preguntas:
+        raise ValueError("La IA no devolvió preguntas que se puedan usar.")
+    return {"preguntas": preguntas, "cliente": clientes_cli.CLIENTES.get(e.get("cliente"), {}).get("nombre")}
+
+
 def main() -> None:
     e = json.load(sys.stdin)
     try:
-        if e.get("accion") == "responder":
+        if e.get("accion") == "preparar_revision":
+            out = _preparar_revision(str(e.get("codigo") or "").strip().upper())
+        elif e.get("accion") == "responder":
             import clientes_cli
             pregunta = (e.get("pregunta") or "").strip()
             if not pregunta:
@@ -250,6 +353,8 @@ def main() -> None:
             except clientes_cli.ErrorCliente as err:
                 raise ValueError(f"La IA no respondió: {err}") from err
             out = {"respuesta": texto.strip(), "cliente": clientes_cli.CLIENTES.get(e.get("cliente"), {}).get("nombre")}
+        elif e.get("accion") == "preguntas_foro":
+            out = _preguntas_foro(e)
         elif e.get("accion") == "clis":
             import clientes_cli
             out = clientes_cli.listar()

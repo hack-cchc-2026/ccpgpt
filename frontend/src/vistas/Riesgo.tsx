@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, type EntradaRiesgo, type PuntoCurva, type ResultadoRiesgo, type SemaforoIntegrado } from '../api.ts'
+import { useMemoria } from '../ui/memoria.ts'
 import { montoCorto } from '../formato.ts'
 import { useCaso } from '../ui/contexto.ts'
 
@@ -31,7 +32,8 @@ export function RiesgoCaso() {
 }
 
 export function AnalisisRiesgo({ base, onResultado }: { base: EntradaRiesgo; onResultado?: (r: ResultadoRiesgo | null) => void }) {
-  const [sup, setSup] = useState<Supuestos>({ costo_pct: 0.88, plazo_meses: 12, tipo_contrato: 'suma_alzada', reajuste: false })
+  // Los supuestos que movió la persona se conservan por licitación al cambiar de menú.
+  const [sup, setSup] = useMemoria<Supuestos>(`riesgo:supuestos:${base.codigo}`, { costo_pct: 0.88, plazo_meses: 12, tipo_contrato: 'suma_alzada', reajuste: false })
   const [res, setRes] = useState<ResultadoRiesgo | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [calculando, setCalculando] = useState(true)
