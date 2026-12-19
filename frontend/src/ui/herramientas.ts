@@ -20,6 +20,8 @@ export const ETIQUETAS_HERRAMIENTA: Record<string, string> = {
   hallazgo_registrar: 'Anotando un punto a revisar',
   candidato_descartar: 'Descartando algo que no era un problema',
   dato_validar: 'Comprobando montos y fechas',
+  docs_mapa: 'Ordenando los documentos',
+  docs_temas: 'Ubicando los temas críticos',
   docs_buscar: 'Buscando en las bases',
   docs_leer_pagina: 'Leyendo las bases',
   itemizado_ver: 'Revisando las partidas del presupuesto',

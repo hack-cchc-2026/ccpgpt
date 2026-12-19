@@ -81,7 +81,7 @@ Público piden un CAPTCHA humano: se bajan con la extensión de Chrome (`extensi
 `python -m extractor adjuntos`. Garantías, anexos exigidos y fechas vienen en la ficha, sin CAPTCHA.
 
 Documentos clave: [flujo actual](docs/flujo-propuesto.md) · [conector MCP](docs/conector.md) ·
-[extractor MP](docs/extractor.md) · [BIP](docs/bip.md) · [SEIA](docs/sea.md).
+[extractor MP](docs/extractor.md) · [análisis de documentos](docs/analisis-documentos.md) · [BIP](docs/bip.md) · [SEIA](docs/sea.md).
 
 Servidores MCP independientes (cada uno con su propio entorno y README):
 [`mop-vigencia/`](mop-vigencia/) revisa la vigencia en el Registro de Contratistas del MOP (DS 75)

@@ -670,7 +670,7 @@ function BasesChat({ codigo, ocupado, onRevisar }: { codigo: string; ocupado: bo
   const docs = prep?.documentos ?? []
   const traer = () => api.traerAnexos(codigo).then(setAnexos).catch((e: Error) => setError(e.message))
   const revisar = () => onRevisar(
-    `Ya están las bases de ${codigo}. Ábrela con caso_abrir y revisa las bases con docs_buscar y docs_leer_pagina: garantías, multas y topes, plazo, ` +
+    `Ya están las bases de ${codigo}. Ábrela con caso_abrir y ubícate con docs_mapa y docs_temas. Lee completas las páginas que importan con docs_leer_pagina y busca lo demás con docs_buscar: garantías, multas y topes, plazo, ` +
     'experiencia y requisitos exigidos, visita a terreno, causales de inadmisibilidad, forma de pago, reajuste y discrepancias con la ficha. ' +
     'Registra cada riesgo real con hallazgo_registrar, con su cita textual y página.')
 

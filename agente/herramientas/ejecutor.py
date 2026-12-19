@@ -9,6 +9,8 @@ from agente.ciclo import ErrorHerramienta
 from agente.herramientas.catalogo import CATALOGO, TIPOS_HALLAZGO
 from agente.herramientas.registro import Registro
 from agente.ingesta.indice import Indice
+from agente.ingesta.estructura import principales, secciones
+from agente.reglas.temas import TEMAS, ubicar
 from agente.reglas.validacion import CAMPOS_VALIDOS, validar_datos
 from agente.verificacion.citas import _norm, cita_en_texto, verificar_cita
 from agente.verificacion.numeros import huerfanos
@@ -28,6 +30,7 @@ CON_DEFECTO = {"citas_adicionales"}
 REQUERIDOS = {h["name"]: [c for c in h["input_schema"].get("required", []) if c not in CON_DEFECTO]
               for h in CATALOGO}
 MAX_PAGINAS_POR_LLAMADA = 10
+MAX_SECCIONES_RESUMEN, MAX_SECCIONES_DETALLE = 80, 150     # docs_mapa: entre todos, o de uno
 
 
 def _nombre_doc(d: dict) -> str | None:
@@ -86,6 +89,9 @@ class Herramientas:
             return _json({"resultados": [], "nota": "Sin coincidencias. Prueba con menos "
                           "palabras o con sinónimos."})
         salida = {"resultados": r}
+        if any(x["coincidencia"] == "ampliada" for x in r):
+            salida["nota"] = ("Los resultados «ampliada» calzan por plural o sinónimo, no por la palabra "
+                              "exacta: confírmalos leyendo la página.")
         if r[0].get("coincidencia") == "parcial":
             salida["nota"] = ("No aparecieron todas las palabras juntas en la misma página; "
                               "estos resultados son coincidencias parciales (OR).")
@@ -109,6 +115,8 @@ class Herramientas:
         tipo = next(d["tipo"] for d in self.indice.documentos(self.caso_id)
                     if d["doc_id"] == e["doc_id"])
         datos = self.indice.paginas_lote(self.caso_id, e["doc_id"], paginas)
+        self.indice.anotar_lectura(self.caso_id, e["doc_id"],
+                                   [p for p, (_, lec) in datos.items() if lec != "sin_texto"])
         salida = []
         for p in paginas:
             texto, lectura = datos.get(p, (None, None))
@@ -121,6 +129,79 @@ class Herramientas:
                 pag["aviso"] = AVISO_SIN_TEXTO
             salida.append(pag)
         return _json(salida)
+
+    def _docs_mapa(self, e: dict) -> str:
+        if e["doc_id"]:
+            self._doc_valido(e["doc_id"])
+        docs = [d for d in self.indice.documentos(self.caso_id) if e["doc_id"] in (None, "", d["doc_id"])]
+        tope = MAX_SECCIONES_DETALLE if e["doc_id"] else max(8, MAX_SECCIONES_RESUMEN // max(1, len(docs)))
+        leidas = self.indice.leidas(self.caso_id)
+        salida = []
+        for d in docs:
+            secs = secciones(self.indice.textos(self.caso_id, d["doc_id"])) if d["tipo"] != "itemizado" else []
+            visibles, omitidas = principales(secs, tope)
+            doc = {**d, "paginas_leidas": sum(x[0] == d["doc_id"] for x in leidas),
+                   "secciones": [f"p.{s['pagina']} {s['num'] + ' ' if s['num'] else ''}{s['titulo']}" for s in visibles]}
+            if omitidas:
+                doc["secciones_omitidas"] = omitidas
+            ilegibles = self.indice.paginas_ilegibles(self.caso_id, d["doc_id"])
+            if ilegibles:
+                doc["paginas_ilegibles"] = ilegibles
+            salida.append(doc)
+        return _json({"documentos": salida,
+                      "nota": "Sigue con docs_temas. El itemizado se ve con itemizado_ver. "
+                              "secciones_omitidas cuenta títulos menores: pide el doc_id para ver más."})
+
+    def _temas(self, temas: list[str] | None, n: int) -> dict:
+        docs = [{**d, "paginas": self.indice.textos(self.caso_id, d["doc_id"])}
+                for d in self.indice.documentos(self.caso_id)]
+        return ubicar(docs, temas, n)
+
+    def _docs_temas(self, e: dict) -> str:
+        temas, n = list(dict.fromkeys(e["temas"] or [])), e["fragmentos_por_tema"]
+        malos = [t for t in temas if t not in TEMAS]
+        if malos:
+            raise ErrorHerramienta(f"Temas no válidos: {', '.join(map(str, malos))}. Usa: {', '.join(TEMAS)}.")
+        if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= 8:
+            raise ErrorHerramienta("fragmentos_por_tema debe estar entre 1 y 8.")
+        if not self.indice.documentos(self.caso_id):
+            raise ErrorHerramienta("No hay documentos adjuntos en este caso: solo está la ficha. Usa licitacion_ver.")
+        r = self._temas(temas, n)
+        ocr = {}
+        for t in r.values():
+            for p in t["pasajes"]:
+                k = (p["doc_id"], p["pagina"])
+                ocr.setdefault(k, self.indice.lectura(self.caso_id, *k) == "ocr")
+                if ocr[k]:
+                    p["lectura"] = "ocr"
+        salida = {"temas": {t: v for t, v in r.items() if v["estado"] != "no_encontrado"},
+                  "no_encontrados": {t: v["nombre"] for t, v in r.items() if v["estado"] == "no_encontrado"}}
+        ilegibles = {d["doc_id"]: x for d in self.indice.documentos(self.caso_id)
+                     if (x := self.indice.paginas_ilegibles(self.caso_id, d["doc_id"]))}
+        if ilegibles:
+            salida["paginas_ilegibles"] = ilegibles
+            salida["aviso"] = "Hay páginas escaneadas sin texto: un tema «no encontrado» puede estar ahí."
+        if any(ocr.values()):
+            salida["aviso_ocr"] = AVISO_OCR
+        return _json(salida)
+
+    def cobertura(self) -> dict | None:
+        """Qué temas críticos quedaron sin leer. Se muestra al cerrar para que las omisiones se vean."""
+        docs = self.indice.documentos(self.caso_id)
+        if not any(d["tipo"] not in ("itemizado", "laminas") for d in docs):
+            return None
+        leidas, r = self.indice.leidas(self.caso_id), self._temas(None, 1)
+        # Leído: la página del mejor pasaje. Basta esa, porque ahí está la cláusula.
+        sin_leer = {t: {"nombre": v["nombre"], "doc_id": v["pasajes"][0]["doc_id"], "pagina": v["pasajes"][0]["pagina"]}
+                    for t, v in r.items() if v["estado"] == "encontrado"
+                    and (v["pasajes"][0]["doc_id"], v["pasajes"][0]["pagina"]) not in leidas}
+        salida = {"temas_sin_leer": sin_leer,
+                  "temas_no_encontrados": [v["nombre"] for v in r.values() if v["estado"] == "no_encontrado"],
+                  "paginas_leidas": len(leidas), "paginas_totales": sum(d["paginas"] for d in docs)}
+        ilegibles = {d["doc_id"]: x for d in docs if (x := self.indice.paginas_ilegibles(self.caso_id, d["doc_id"]))}
+        if ilegibles:
+            salida["paginas_ilegibles"] = ilegibles
+        return salida
 
     def _itemizado_ver(self, e: dict) -> str:
         codigo, capitulo = e["codigo"], e["capitulo"]

@@ -14,7 +14,7 @@ python -m conector
   casos_listar · caso_abrir · hallazgos_ver
   presupuesto_actualizar · riesgo_hibrido_evaluar · oferta_revisar_admisibilidad
   diagnostico_armar                            (Output 1 consolidado + supuestos_activos)
-  docs_buscar · docs_leer_pagina · itemizado_ver · licitacion_ver · dato_validar
+  docs_mapa · docs_temas · docs_buscar · docs_leer_pagina · itemizado_ver · licitacion_ver · dato_validar
   hallazgo_registrar (F4) · candidato_descartar
         │
   F0 índice + OCR + borrado de datos personales · F2 reglas · registro local (calculo_id inmutable)

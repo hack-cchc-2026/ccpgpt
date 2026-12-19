@@ -43,6 +43,8 @@ export const ETIQUETA_DOC: Record<string, string> = {
 }
 
 export const ETIQUETA_HERRAMIENTA: Record<string, string> = {
+  docs_mapa: 'Ordena los documentos',
+  docs_temas: 'Ubica los temas críticos',
   docs_buscar: 'Busca en los documentos',
   docs_leer_pagina: 'Lee una página',
   itemizado_ver: 'Revisa el itemizado',

@@ -4,19 +4,21 @@ Todo lo que entra aquí ya pasó por el borrado de datos personales.
 """
 import hashlib
 import json
-import re
 import sqlite3
 from pathlib import Path
 
 from agente.ingesta.docx import paginas_docx
+from agente.ingesta.estructura import tipo_por_contenido
 from agente.ingesta.ocr import CACHE_POR_DEFECTO, CacheOCR, motor
 from agente.ingesta.pdf import paginas_pdf
 from agente.ingesta.pii import TablaPII, borrar_pii
 from agente.ingesta.planillas import leer_itemizado, paginas_itemizado
+from agente.ingesta.terminos import equivalentes, palabras_utiles
 
 ESQUEMA = """
 CREATE TABLE IF NOT EXISTS documentos (
     caso_id TEXT, doc_id TEXT, tipo TEXT, archivo TEXT, sha256 TEXT, n_paginas INTEGER,
+    tipo_contenido TEXT,
     PRIMARY KEY (caso_id, doc_id));
 CREATE TABLE IF NOT EXISTS paginas (
     caso_id TEXT, doc_id TEXT, pagina INTEGER, texto TEXT, sha256 TEXT, requiere_ocr INTEGER,
@@ -29,6 +31,8 @@ CREATE TABLE IF NOT EXISTS partidas (
     caso_id TEXT, doc_id TEXT, orden INTEGER, codigo TEXT, capitulo TEXT, descripcion TEXT,
     unidad TEXT, cantidad TEXT, precio_unitario TEXT, es_titulo INTEGER,
     PRIMARY KEY (caso_id, doc_id, orden));
+CREATE TABLE IF NOT EXISTS lecturas (
+    caso_id TEXT, doc_id TEXT, pagina INTEGER, PRIMARY KEY (caso_id, doc_id, pagina));
 CREATE TABLE IF NOT EXISTS licitaciones (caso_id TEXT PRIMARY KEY, datos_json TEXT);
 CREATE TABLE IF NOT EXISTS pii_mapa (caso_id TEXT, marcador TEXT, original TEXT);
 """
@@ -42,6 +46,9 @@ class Indice:
         columnas = {f[1] for f in self.db.execute("PRAGMA table_info(paginas)")}
         if "lectura" not in columnas:                  # bases creadas antes del OCR
             self.db.execute("ALTER TABLE paginas ADD COLUMN lectura TEXT DEFAULT 'texto'")
+        columnas = {f[1] for f in self.db.execute("PRAGMA table_info(documentos)")}
+        if "tipo_contenido" not in columnas:           # bases anteriores al mapa de documentos
+            self.db.execute("ALTER TABLE documentos ADD COLUMN tipo_contenido TEXT")
         # Bases con la clave antigua (caso, doc, codigo): un itemizado real puede repetir
         # códigos, así que la clave pasa a ser el orden de la fila.
         pk = [f[1] for f in sorted(self.db.execute("PRAGMA table_info(partidas)"), key=lambda f: f[5])
@@ -146,15 +153,18 @@ class Indice:
         previos = {f[0] for f in self.db.execute("SELECT doc_id FROM documentos WHERE caso_id=?",
                                                  (caso_id,))}
         for doc_id in previos - vigentes:
-            for tabla in ("documentos", "paginas", "paginas_fts", "partidas"):
+            for tabla in ("documentos", "paginas", "paginas_fts", "partidas", "lecturas"):
                 self.db.execute(f"DELETE FROM {tabla} WHERE caso_id=? AND doc_id=?", (caso_id, doc_id))
 
     def _guardar_paginas(self, caso_id, d, sha, paginas):
         self.db.execute("DELETE FROM paginas WHERE caso_id=? AND doc_id=?", (caso_id, d["doc_id"]))
         self.db.execute("DELETE FROM paginas_fts WHERE caso_id=? AND doc_id=?",
                         (caso_id, d["doc_id"]))
-        self.db.execute("INSERT OR REPLACE INTO documentos VALUES (?,?,?,?,?,?)",
-                        (caso_id, d["doc_id"], d["tipo"], d["archivo"], sha, len(paginas)))
+        self.db.execute("DELETE FROM lecturas WHERE caso_id=? AND doc_id=?", (caso_id, d["doc_id"]))
+        contenido = tipo_por_contenido([(p["pagina"], p["texto"]) for p in paginas])
+        self.db.execute("INSERT OR REPLACE INTO documentos (caso_id, doc_id, tipo, archivo, sha256, "
+                        "n_paginas, tipo_contenido) VALUES (?,?,?,?,?,?,?)",
+                        (caso_id, d["doc_id"], d["tipo"], d["archivo"], sha, len(paginas), contenido or ""))
         for p in paginas:
             h = hashlib.sha256(p["texto"].encode()).hexdigest()
             self.db.execute("INSERT INTO paginas VALUES (?,?,?,?,?,?,?)",
@@ -175,9 +185,40 @@ class Indice:
 
     # --- Consultas ---------------------------------------------------------------
     def documentos(self, caso_id: str) -> list[dict]:
-        filas = self.db.execute("SELECT doc_id, tipo, n_paginas FROM documentos WHERE caso_id=? "
-                                "ORDER BY doc_id", (caso_id,)).fetchall()
-        return [{"doc_id": d, "tipo": t, "paginas": n} for d, t, n in filas]
+        """Documentos del caso. Si el nombre del archivo no dijo qué es («otro»), manda el contenido."""
+        filas = self.db.execute("SELECT doc_id, tipo, n_paginas, tipo_contenido FROM documentos "
+                                "WHERE caso_id=? ORDER BY doc_id", (caso_id,)).fetchall()
+        salida = []
+        for d, t, n, c in filas:
+            if c is None:                              # indexado antes de existir esta columna
+                c = tipo_por_contenido(self.textos(caso_id, d)) or ""
+                self.db.execute("UPDATE documentos SET tipo_contenido=? WHERE caso_id=? AND doc_id=?",
+                                (c, caso_id, d))
+                self.db.commit()
+            doc = {"doc_id": d, "tipo": t, "paginas": n}
+            if t == "otro" and c:
+                doc |= {"tipo": c, "tipo_segun": "contenido"}
+            elif c and c != t and t in ("bases_administrativas", "eett"):
+                doc["contenido_parece"] = c
+            salida.append(doc)
+        return salida
+
+    def textos(self, caso_id: str, doc_id: str) -> list[tuple[int, str]]:
+        """Todas las páginas del documento: [(número, texto)]."""
+        return self.db.execute("SELECT pagina, texto FROM paginas WHERE caso_id=? AND doc_id=? "
+                               "ORDER BY pagina", (caso_id, doc_id)).fetchall()
+
+    def paginas_ilegibles(self, caso_id: str, doc_id: str) -> list[int]:
+        return [f[0] for f in self.db.execute("SELECT pagina FROM paginas WHERE caso_id=? AND doc_id=? AND "
+                                              "requiere_ocr=1 ORDER BY pagina", (caso_id, doc_id))]
+
+    def anotar_lectura(self, caso_id: str, doc_id: str, paginas: list[int]):
+        """Qué páginas leyó completas el modelo: permite decir qué quedó sin revisar."""
+        self.db.executemany("INSERT OR IGNORE INTO lecturas VALUES (?,?,?)", [(caso_id, doc_id, p) for p in paginas])
+        self.db.commit()
+
+    def leidas(self, caso_id: str) -> set[tuple[str, int]]:
+        return set(self.db.execute("SELECT doc_id, pagina FROM lecturas WHERE caso_id=?", (caso_id,)).fetchall())
 
     def pagina(self, caso_id: str, doc_id: str, pagina: int) -> str | None:
         f = self.db.execute("SELECT texto FROM paginas WHERE caso_id=? AND doc_id=? AND pagina=?",
@@ -208,14 +249,17 @@ class Indice:
         return f[0] if f else None
 
     def buscar(self, caso_id: str, consulta: str, doc_id: str | None, limite: int) -> list[dict]:
-        palabras = re.findall(r"[\wáéíóúñü.,²³]+", consulta.lower())
-        palabras = [p.strip(".,") for p in palabras if p.strip(".,")]
-        if not palabras:
+        """Primero las palabras tal cual; si faltan resultados, plurales y sinónimos; al final, cualquiera."""
+        palabras = palabras_utiles(consulta)
+        if not palabras or limite < 1:
             return []
-        resultados = []
-        coincidencia = "ninguna"
-        for nombre_modo, union in (("todas", " "), ("parcial", " OR ")):
-            q = union.join(f'"{p}"' for p in palabras)
+        literal = [f'"{p}"' for p in palabras]
+        amplia = ["(" + " OR ".join(f'"{e}"' for e in equivalentes(p)) + ")" for p in palabras]
+        salida, vistas = [], set()
+        for modo, q in (("todas", " ".join(literal)), ("ampliada", " AND ".join(amplia)),
+                        ("parcial", " OR ".join(amplia))):
+            if len(salida) >= limite or (modo == "parcial" and salida):
+                break
             sql = ("SELECT doc_id, pagina, snippet(paginas_fts, 0, '«', '»', '…', 40) "
                    "FROM paginas_fts WHERE paginas_fts MATCH ? AND caso_id=?")
             params: list = [q, caso_id]
@@ -224,12 +268,11 @@ class Indice:
                 params.append(doc_id)
             sql += " ORDER BY bm25(paginas_fts) LIMIT ?"
             params.append(limite)
-            resultados = self.db.execute(sql, params).fetchall()
-            if resultados:
-                coincidencia = nombre_modo
-                break
-        return [{"doc_id": d, "pagina": int(p), "fragmento": s[:300],
-                 "coincidencia": coincidencia} for d, p, s in resultados]
+            for d, p, s in self.db.execute(sql, params).fetchall():
+                if (d, p) not in vistas and len(salida) < limite:
+                    vistas.add((d, p))
+                    salida.append({"doc_id": d, "pagina": int(p), "fragmento": s[:300], "coincidencia": modo})
+        return salida
 
     def partidas(self, caso_id: str, codigo: str | None, capitulo: str | None) -> list[dict]:
         sql = ("SELECT doc_id, codigo, descripcion, unidad, cantidad, precio_unitario, es_titulo "

@@ -181,7 +181,9 @@ def _frase(texto: str, inicio: int, fin: int) -> str:
 
 def _citas_bases(indice, caso_id: str, docs: list[dict] | None = None) -> tuple[dict[str, list[dict]], list[str]]:
     if docs is None:
-        docs = [d for d in indice.documentos(caso_id) if d["tipo"] == "bases_administrativas"]
+        # Las reconocidas solo por su contenido van por la vía de «otros», que pide confirmarlas.
+        docs = [d for d in indice.documentos(caso_id)
+                if d["tipo"] == "bases_administrativas" and "tipo_segun" not in d]
     citas: dict[str, list[dict]] = {k: [] for k in ANCLAS_BASES}
     for d in docs:
         for n in range(1, (indice.n_paginas(caso_id, d["doc_id"]) or 0) + 1):
@@ -272,7 +274,8 @@ def revisar_admisibilidad(indice, caso_id: str, oferta: dict | None = None,
     # aprueba (tipo «otro» en Mercado Público): se buscan ahí y se dice de dónde salieron.
     docs_otros: list[str] = []
     if not docs_ba:
-        otros = [d for d in indice.documentos(caso_id) if d["tipo"] == "otro"]
+        otros = [d for d in indice.documentos(caso_id)
+                 if d["tipo"] == "otro" or (d["tipo"] == "bases_administrativas" and "tipo_segun" in d)]
         citas_o, docs_o = _citas_bases(indice, caso_id, otros)
         if any(citas_o.values()):
             citas, docs_otros = citas_o, docs_o

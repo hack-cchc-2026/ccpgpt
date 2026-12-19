@@ -230,6 +230,8 @@ def test_itemizado_ver_resumen_incluye_subtotales_y_calculo_id(h):
 
 def test_docs_buscar_avisa_coincidencia_parcial(h):
     r = json.loads(h("docs_buscar", {"consulta": "120 m³", "doc_id": None, "max_resultados": 5}))
+    assert r["resultados"][0]["coincidencia"] == "ampliada" and "m3" in r["resultados"][0]["fragmento"]
+    r = json.loads(h("docs_buscar", {"consulta": "hormigón zeppelin", "doc_id": None, "max_resultados": 5}))
     assert r["resultados"] and r["resultados"][0]["coincidencia"] == "parcial"
     assert "parciales" in r["nota"]
 

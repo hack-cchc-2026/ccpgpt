@@ -98,8 +98,8 @@ def test_catalogo_cumple_reglas_de_strict():
         if "items" in esquema:
             revisar(esquema["items"])
 
-    assert len(CATALOGO) == 13
-    assert len({h["name"] for h in CATALOGO}) == 13
+    assert len(CATALOGO) == 15
+    assert len({h["name"] for h in CATALOGO}) == 15
     for h in CATALOGO:
         assert h["strict"] is True
         assert len(h["description"].split(". ")) >= 3      # descripciones detalladas

@@ -1013,7 +1013,11 @@ def _pasos_caso(ruta: DecisionRuta, codigo: str | None) -> list[dict]:
               {"expediente": None},
               si="proyecto_historial trae un expediente SEIA guardado",
               completar={"expediente": "número de expediente que trae proyecto_historial"}),
-        *([_paso("docs_buscar", "Revisar bases, EETT, itemizado y láminas contra lo que pidió el usuario; "
+        *([_paso("docs_mapa", "Ver qué es cada documento y sus secciones.", {"doc_id": None},
+                 si="hay documentos adjuntos"),
+           _paso("docs_temas", "Ubicar las cláusulas críticas sin leer los documentos enteros.",
+                 {"temas": [], "fragmentos_por_tema": 2}, si="hay documentos adjuntos"),
+           _paso("docs_buscar", "Revisar bases, EETT, itemizado y láminas contra lo que pidió el usuario; "
                  "resolver cada candidato con hallazgo_registrar (F4, cita textual) o candidato_descartar.",
                  {"consulta": None, "doc_id": None, "max_resultados": 10},
                  completar={"consulta": "tema que pidió revisar el usuario"})]

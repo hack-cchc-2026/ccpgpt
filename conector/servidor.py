@@ -92,6 +92,9 @@ Cómo trabajar con este conector:
   su nombre o código BIP; no necesita una licitación abierta.
 - Las demás herramientas trabajan sobre la licitación abierta (incluye dato_validar para revisar
   montos, IVA, fechas y discrepancias entre ficha y OCDS).
+- Con documentos adjuntos, llama docs_mapa y docs_temas antes de leer páginas: las bases no siguen
+  una plantilla y pueden tener cientos de páginas. Al cerrar, hallazgos_ver trae «cobertura»: lee los
+  temas_sin_leer pendientes y di cuáles no se encontraron.
 - hallazgo_registrar verifica cada cita contra el documento (y permite hasta 3 citas_adicionales
   para hallazgos que cruzan documentos): si la rechaza, lee el mensaje, vuelve a leer la página
   y corrige. Nunca inventes una cita ni una cifra para que pase.

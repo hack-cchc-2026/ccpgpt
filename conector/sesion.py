@@ -444,7 +444,8 @@ class Sesion:
             **self._que_bajar_si_faltan(carpeta),
             "instrucciones_del_modo": SYSTEM_MODO[modo],
             "siguiente_paso": (
-                "Resuelve cada candidato abierto (hallazgo_registrar o candidato_descartar) y "
+                "Si hay documentos, ubícate con docs_mapa y docs_temas (en el mismo turno) antes de leer "
+                "páginas. Resuelve cada candidato abierto (hallazgo_registrar o candidato_descartar) y "
                 "busca otros problemas con docs_buscar y docs_leer_pagina. Pide en paralelo las "
                 "lecturas que no dependen entre sí. Al terminar, usa hallazgos_ver y entrega un "
                 "resumen corto: los hallazgos quedan pendientes de aprobación humana."),
@@ -963,7 +964,16 @@ class Sesion:
                 "hallazgos": self.registro.hallazgos(codigo),
                 "candidatos": {e: [c["id"] for c in cands if c["estado"] == e]
                                for e in ("abierto", "hallazgo", "descartado")},
+                **self._cobertura(),
                 "nota": "Todos los hallazgos están pendientes: una persona los aprueba o descarta."}
+
+    def _cobertura(self) -> dict:
+        c = self.herramientas().cobertura()
+        if not c:
+            return {}
+        return {"cobertura": {**c, "que_hacer": (
+            "Lee las páginas de temas_sin_leer antes de cerrar. En el resumen, di qué temas no se "
+            "encontraron y qué páginas no se pudieron leer: no afirmes que las bases no los regulan.")}}
 
     def enrutar(self, consulta, aclaraciones=None) -> dict:
         if not isinstance(consulta, str) or not consulta.strip():
