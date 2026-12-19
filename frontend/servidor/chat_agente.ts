@@ -8,6 +8,7 @@
  * transmitiendo cada llamada, resultado estructurado y token en vivo por SSE.
  */
 import { spawn, type ChildProcess } from 'node:child_process'
+import { etiquetaHerramienta } from '../src/ui/herramientas.ts'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -40,33 +41,6 @@ interface RegistroHerramienta {
   etiqueta: string
   input: Record<string, unknown> | null
   inicioMs: number
-}
-
-const ETIQUETAS_HERRAMIENTA: Record<string, string> = {
-  pedido_enrutar: 'Clasificando consulta',
-  casos_listar: 'Revisando casos locales',
-  caso_abrir: 'Abriendo licitación local',
-  licitaciones_buscar: 'Buscando en Mercado Público',
-  licitacion_descargar: 'Descargando ficha de Mercado Público',
-  proyecto_historial: 'Consultando BIP + Mercado Público + SEIA',
-  seia_expediente: 'Revisando expediente SEIA',
-  presupuesto_actualizar: 'Actualizando presupuesto (INE IPMIC)',
-  riesgo_hibrido_evaluar: 'Evaluando riesgo y curva de precio',
-  mercado_consultar: 'Consultando indicadores y comparables',
-  oferta_revisar_admisibilidad: 'Revisando admisibilidad de oferta',
-  diagnostico_armar: 'Consolidando diagnóstico integral',
-  hallazgos_ver: 'Leyendo hallazgos registrados',
-  hallazgo_registrar: 'Registrando hallazgo verificado (F4)',
-  candidato_descartar: 'Descartando candidato',
-  licitacion_ver: 'Leyendo ficha de licitación',
-  dato_validar: 'Validando cifras y fechas',
-  docs_buscar: 'Buscando en bases y documentos',
-  docs_leer_pagina: 'Leyendo página de bases',
-  itemizado_ver: 'Revisando itemizado de partidas',
-  mop_vigencia_verificar: 'Verificando vigencia en Registro MOP',
-  postulacion_evaluar_ofertante: 'Cruzando perfil MOP vs licitaciones activas (DS 75)',
-  postulacion_preparar: 'Preparando paquete de postulación',
-  competidores_analizar: 'Analizando historial de competidores',
 }
 
 const SYSTEM_CHAT_AGENTE = `Eres el copiloto agéntico de licitaciones de obra pública de ccpgpt para una constructora privada chilena (modo ofertante).
@@ -121,7 +95,7 @@ function nombreCortoTool(nombreRaw: string): string {
 }
 
 function etiquetaTool(nombre: string): string {
-  return ETIQUETAS_HERRAMIENTA[nombre] ?? nombre.replace(/_/g, ' ')
+  return etiquetaHerramienta(nombre)
 }
 
 function parseJsonSeguro(texto: string): unknown | null {

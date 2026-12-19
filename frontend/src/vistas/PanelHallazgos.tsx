@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import type { HerramientaChat, OpcionRecomendada } from '../api.ts'
 import { capitalizar, fechaCorta, montoCorto, nombrePropio } from '../formato.ts'
+import { detalleHerramienta, etiquetaHerramienta, resultadoHerramienta } from '../ui/herramientas.ts'
 
 export interface CandidatoPanel {
   id: string
@@ -52,15 +53,6 @@ function str(v: unknown): string {
   return typeof v === 'string' ? v : ''
 }
 
-function resumirInput(input: Record<string, unknown> | null): string {
-  if (!input) return ''
-  const pares = Object.entries(input)
-    .filter(([, v]) => v !== null && v !== undefined && v !== '' && !(Array.isArray(v) && v.length === 0))
-    .slice(0, 4)
-    .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : String(v)}`)
-  return pares.join(' · ')
-}
-
 /** Construye el estado estructurado del panel derecho a partir de TODAS las herramientas ejecutadas en la sesión. */
 export function derivarEstadoPanel(herramientas: HerramientaChat[]): EstadoPanel {
   const encontrado: ItemEstado[] = []
@@ -109,9 +101,9 @@ export function derivarEstadoPanel(herramientas: HerramientaChat[]): EstadoPanel
       if (h.nombre === 'seia_expediente') marcarFuente('SEIA', 'error')
       noEncontrado.push({
         id: `err-${h.id}`,
-        titulo: `${h.etiqueta} sin resultado`,
-        detalle: h.resumen || h.errorTexto || 'La herramienta devolvió un error.',
-        fuente: h.nombre,
+        titulo: `${etiquetaHerramienta(h.nombre)}: sin resultado`,
+        detalle: 'No se pudo completar este paso; Blueprint siguió con lo demás.',
+        fuente: h.nombre === 'proyecto_historial' ? 'BIP' : h.nombre === 'seia_expediente' ? 'SEIA' : h.nombre.startsWith('licitacion') ? 'MP' : 'Blueprint',
       })
       continue
     }
@@ -154,7 +146,7 @@ export function derivarEstadoPanel(herramientas: HerramientaChat[]): EstadoPanel
       noEncontrado.push({
         id: `bip-vacio-${h.id}`,
         titulo: 'Sin coincidencia directa en el BIP',
-        detalle: str(d.mensaje) || `No aparecieron proyectos BIP para ${resumirInput(h.input) || 'esa consulta'}.`,
+        detalle: str(d.mensaje) || `No aparecieron proyectos BIP para ${detalleHerramienta(h.input) || 'esa consulta'}.`,
         fuente: 'BIP',
       })
     } else if (tipo === 'bip_proyecto') {
@@ -238,7 +230,7 @@ export function derivarEstadoPanel(herramientas: HerramientaChat[]): EstadoPanel
         encontrado.push({
           id: `mp-busq-${h.id}`,
           titulo: `${resultados.length} ${resultados.length === 1 ? 'licitación' : 'licitaciones'} en Mercado Público (${filtroEstado})`,
-          detalle: resumirInput(h.input) || 'Búsqueda en vivo en mercadopublico.cl',
+          detalle: detalleHerramienta(h.input) || 'Búsqueda en vivo en mercadopublico.cl',
           fuente: 'Mercado Público',
         })
         for (const r of resultados) {
@@ -263,7 +255,7 @@ export function derivarEstadoPanel(herramientas: HerramientaChat[]): EstadoPanel
         noEncontrado.push({
           id: `mp-vacio-${h.id}`,
           titulo: `Sin licitaciones (${filtroEstado}) en Mercado Público`,
-          detalle: `Búsqueda sin resultados para: ${resumirInput(h.input) || 'esos filtros'}.`,
+          detalle: `Búsqueda sin resultados para: ${detalleHerramienta(h.input) || 'esos filtros'}.`,
           fuente: 'Mercado Público',
           accion:
             filtroEstado === 'publicada'
@@ -513,7 +505,7 @@ export function PanelHallazgos({
             <h2>Hallazgos en vivo</h2>
             <p className="nota">
               {corriendo.length
-                ? `${corriendo[corriendo.length - 1].etiqueta}…`
+                ? `${etiquetaHerramienta(corriendo[corriendo.length - 1].nombre)}…`
                 : `${estado.encontrado.length} encontrado${estado.encontrado.length === 1 ? '' : 's'} · ${estado.noEncontrado.length} sin dato`}
             </p>
           </div>
@@ -702,12 +694,11 @@ export function PanelHallazgos({
                   <span className="traza-item__estado">
                     {h.estado === 'corriendo' ? '⟳' : h.estado === 'ok' ? '✓' : '!'}
                   </span>
-                  <b>{h.etiqueta}</b>
-                  <span className="mono traza-item__tool">{h.nombre}</span>
+                  <b>{etiquetaHerramienta(h.nombre)}</b>
                   {h.duracionMs != null && <span className="mono traza-item__ms">{(h.duracionMs / 1000).toFixed(1)}s</span>}
                 </div>
-                {h.input && resumirInput(h.input) && <p className="traza-item__args mono">{resumirInput(h.input)}</p>}
-                {h.resumen && <p className="traza-item__res">{h.resumen}</p>}
+                {detalleHerramienta(h.input) && <p className="traza-item__args">{detalleHerramienta(h.input)}</p>}
+                {resultadoHerramienta(h) && <p className="traza-item__res">{resultadoHerramienta(h)}</p>}
               </li>
             ))}
           </ol>
