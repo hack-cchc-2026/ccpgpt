@@ -411,6 +411,8 @@ export const api = {
     pedir<{ ok: boolean }>(`/api/chat/sesiones/${encodeURIComponent(sesionId)}/detener`, { method: 'POST' }),
   carpeta: () => pedir<{ carpeta: string | null }>('/api/carpeta'),
   conversaciones: (limite = 8) => pedir<ConversacionGuardada[]>(`/api/chat/conversaciones?limite=${limite}`),
+  borrarConversacion: (sesionId: string) =>
+    pedir<{ ok: boolean }>(`/api/chat/conversaciones/${encodeURIComponent(sesionId)}`, { method: 'DELETE' }),
   conversacion: (sesionId: string) => pedir<ConversacionGuardada>(`/api/chat/conversaciones/${encodeURIComponent(sesionId)}`),
   eliminarSesionChat: (sesionId: string) =>
     pedir<{ ok: boolean }>(`/api/chat/sesiones/${encodeURIComponent(sesionId)}`, { method: 'DELETE' }),

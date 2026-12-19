@@ -1,6 +1,6 @@
 import { StrictMode, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { HashRouter, Link, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
+import { HashRouter, Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { api, usePeticion } from './api.ts'
 import './estilo.css'
 import type { Ctx } from './ui/contexto.ts'
@@ -18,8 +18,56 @@ import { Presupuesto } from './vistas/Presupuesto.tsx'
 import { RiesgoCaso } from './vistas/Riesgo.tsx'
 import { Consulta } from './vistas/Consulta.tsx'
 import { CLAVE_RECORRIDO, Recorrido } from './vistas/Recorrido.tsx'
+import { abrirChat, useChatActual, useChatsRecientes } from './ui/chats.ts'
 
 document.documentElement.dataset.perfil = 'ofertante'
+
+/**
+ * Barra de herramientas del panel. Agregar una herramienta nueva es sumar una línea aquí: aparece con su
+ * ícono, en su grupo, y también en la barra compacta.
+ */
+type Herramienta = { to: string; icono: NombreIcono; texto: string; activa: (ruta: string) => boolean; tour?: string }
+const GRUPOS: { titulo: string; items: Herramienta[] }[] = [
+  {
+    titulo: 'Herramientas',
+    items: [
+      { to: '/', icono: 'bandeja', texto: 'Oportunidades', activa: (r) => r === '/' || r.startsWith('/caso') || r.startsWith('/licitacion') },
+    ],
+  },
+  {
+    titulo: 'Tu empresa',
+    items: [
+      { to: '/perfil', icono: 'perfil', texto: 'Mi empresa', activa: (r) => r === '/perfil', tour: 'empresa' },
+      { to: '/conectar', icono: 'ia', texto: 'Conecta tu IA', activa: (r) => r === '/conectar', tour: 'conectar-ia' },
+    ],
+  },
+]
+const CLAVE_COMPACTA = 'ccpgpt:lateral-compacta'
+
+/** Conversaciones guardadas en la memoria del agente, siempre a mano bajo el copiloto. */
+function ChatsLateral({ enChat }: { enChat: boolean }) {
+  const chats = useChatsRecientes(6)
+  const actual = useChatActual()
+  const ir = useNavigate()
+  return (
+    <ul className="lateral__chats" aria-label="Conversaciones guardadas">
+      <li>
+        <button type="button" className="lateral__chat lateral__chat--nueva" onClick={() => { abrirChat(null); ir('/consulta') }}>
+          <Icono nombre="mas" />Nueva charla
+        </button>
+      </li>
+      {chats.map((c) => (
+        <li key={c.sesion_id}>
+          <button type="button" className="lateral__chat" aria-current={enChat && c.sesion_id === actual ? 'true' : undefined}
+            title={`${c.titulo ?? 'Conversación'}${c.codigos?.length ? ` · ${c.codigos.join(', ')}` : ''}`}
+            onClick={() => { abrirChat(c.sesion_id); ir('/consulta') }}>
+            {c.titulo ?? 'Conversación'}
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
+}
 
 function Shell() {
   // la plataforma es solo para el sector privado: un único panel, el de la empresa que evalúa licitaciones
@@ -29,6 +77,13 @@ function Shell() {
   const { datos: ias } = usePeticion(api.clisIA)
   const iaConectada = (ias ?? []).filter((c) => c.sesion)
   const { pathname } = useLocation()
+  const ir = useNavigate()
+  const [compacta, setCompacta] = useState(() => localStorage.getItem(CLAVE_COMPACTA) === '1')
+  const alternarCompacta = () => setCompacta((c) => { localStorage.setItem(CLAVE_COMPACTA, c ? '0' : '1'); return !c })
+  // El copiloto queda montado una vez abierto: cambiar de menú no corta la respuesta ni borra la charla.
+  const enChat = pathname === '/consulta'
+  const [chatMontado, setChatMontado] = useState(enChat)
+  if (enChat && !chatMontado) setChatMontado(true)
   // el recorrido en vivo parte al entrar desde la portada (o la primera vez en este navegador)
   const [recorrido, setRecorrido] = useState(() => sessionStorage.getItem(CLAVE_RECORRIDO) === 'pendiente' || !localStorage.getItem(CLAVE_RECORRIDO))
   const cerrarRecorrido = () => {
@@ -41,36 +96,48 @@ function Shell() {
   if (pathname === '/' && !sessionStorage.getItem(CLAVE_INICIO)) return <Navigate to="/inicio" replace />
 
   const item = (to: string, icono: NombreIcono, texto: string, actual: boolean, tour?: string) => (
-    <Link to={to} className="lateral__item" aria-current={actual ? 'page' : undefined} data-tour={tour}>
+    <Link to={to} className="lateral__item" aria-current={actual ? 'page' : undefined} data-tour={tour} title={compacta ? texto : undefined}>
       <Icono nombre={icono} />
-      {texto}
+      <span className="lateral__texto">{texto}</span>
     </Link>
   )
 
   return (
     <>
       <div className="fondo" aria-hidden><div className="fondo__grano" /></div>
-      <div className="app">
+      <div className={`app${compacta ? ' app--compacta' : ''}`}>
         <aside className="lateral vidrio">
-          <Link to="/inicio" className="marca" title="Pantalla de inicio">
-            <span className="marca__signo">R/</span>
-            <span className="marca__nombre">Revisor de licitaciones</span>
-          </Link>
-          <div className="identidad">
-            <span className="identidad__punto" />
-            <div>
-              <b>Sector privado</b>
-              <span>Evalúas cada licitación antes de postular</span>
-            </div>
+          <div className="lateral__cabeza">
+            <Link to="/inicio" className="marca" title="Pantalla de inicio">
+              <span className="marca__signo">R/</span>
+              <span className="marca__nombre lateral__texto">Revisor de licitaciones<small>Sector privado</small></span>
+            </Link>
+            <button type="button" className="lateral__alternar" onClick={alternarCompacta}
+              aria-label={compacta ? 'Mostrar el panel completo' : 'Achicar el panel'} title={compacta ? 'Mostrar el panel completo' : 'Achicar el panel'}>
+              <Icono nombre="lateral" />
+            </button>
           </div>
           <nav className="lateral__nav" aria-label="Secciones">
-            {item('/consulta', 'consulta', 'Pregúntale al agente', pathname === '/consulta', 'consulta-nav')}
-            {item('/', 'bandeja', 'Oportunidades', pathname === '/' || pathname.startsWith('/caso') || pathname.startsWith('/licitacion'))}
-            {item('/conectar', 'ia', 'Conecta tu IA', pathname === '/conectar', 'conectar-ia')}
-            {item('/perfil', 'perfil', 'Mi empresa', pathname === '/perfil', 'empresa')}
+            <p className="lateral__grupo"><span className="lateral__texto">Copiloto</span></p>
+            <div className="lateral__fila">
+              {item('/consulta', 'consulta', 'Pregúntale al agente', enChat, 'consulta-nav')}
+              {compacta && (
+                <button type="button" className="lateral__nueva" title="Nueva charla" aria-label="Nueva charla"
+                  onClick={() => { abrirChat(null); ir('/consulta') }}>
+                  <Icono nombre="mas" />
+                </button>
+              )}
+            </div>
+            {!compacta && <ChatsLateral enChat={enChat} />}
+            {GRUPOS.map((g) => (
+              <div key={g.titulo} className="lateral__seccion">
+                <p className="lateral__grupo"><span className="lateral__texto">{g.titulo}</span></p>
+                {g.items.map((h) => <div key={h.to}>{item(h.to, h.icono, h.texto, h.activa(pathname), h.tour)}</div>)}
+              </div>
+            ))}
           </nav>
-          <button className="lateral__recorrido" onClick={() => setRecorrido(true)}>Ver el recorrido guiado</button>
-          <p className="lateral__pie">
+          <button className="lateral__recorrido lateral__texto" onClick={() => setRecorrido(true)}>Ver el recorrido guiado</button>
+          <p className="lateral__pie lateral__texto">
             El agente propone. <strong>Tú decides</strong> si postulas.
           </p>
         </aside>
@@ -89,10 +156,17 @@ function Shell() {
               </Link>
             )}
           </header>
-          <div className={`contenido${pathname === '/consulta' ? ' contenido--workbench' : ''}`} role="main">
-            <div className="pagina" key={pathname.split('/').slice(0, 3).join('/')}>
-              <Outlet context={{ perfil } satisfies Ctx} />
-            </div>
+          <div className={`contenido${enChat ? ' contenido--workbench' : ''}`} role="main">
+            {!enChat && (
+              <div className="pagina" key={pathname.split('/').slice(0, 3).join('/')}>
+                <Outlet context={{ perfil } satisfies Ctx} />
+              </div>
+            )}
+            {chatMontado && (
+              <div className="pagina-chat" hidden={!enChat}>
+                <Consulta />
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -110,7 +184,7 @@ createRoot(document.getElementById('root')!).render(
           <Route index element={<BandejaGlass />} />
           <Route path="perfil" element={<PerfilVista />} />
           <Route path="conectar" element={<ConectarIA />} />
-          <Route path="consulta" element={<Consulta />} />
+          <Route path="consulta" element={null} />
           <Route path="licitacion/:codigo" element={<FichaLicitacion />} />
           <Route path="caso/:caso" element={<CasoLayout />}>
             <Route index element={<HallazgosGlass />} />

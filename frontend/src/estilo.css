@@ -53,7 +53,7 @@ button { font: inherit; color: inherit; }
 }
 
 /* ---------- estructura ---------- */
-.app { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 100svh; gap: 28px; padding: 16px 28px 16px 16px; }
+.app { display: grid; grid-template-columns: 236px minmax(0, 1fr); min-height: 100svh; gap: 28px; padding: 16px 28px 16px 16px; }
 
 .lateral { position: sticky; top: 16px; height: calc(100svh - 32px); display: flex; flex-direction: column; padding: 18px 12px; }
 .marca { display: flex; align-items: center; gap: 10px; padding: 0 8px 22px; }
@@ -1658,3 +1658,53 @@ button.ranking__fila:hover, button.ranking__fila.activo { background: color-mix(
 .chat-bases__codigo { font-size: 0.8rem; color: var(--muted); }
 .chat-bases .nota { flex: 1 1 260px; text-wrap: pretty; }
 .chat-bases__acciones { display: flex; align-items: center; gap: 12px; }
+
+/* ---------- Panel izquierdo: barra de herramientas (grupos, conversaciones, modo compacto) ---------- */
+.lateral { overflow: hidden; }
+.lateral__cabeza { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; padding-bottom: 18px; }
+.lateral__cabeza .marca { padding: 0 4px; min-width: 0; }
+.marca__nombre small { display: block; margin-top: 3px; font-size: 11.5px; font-weight: 400; color: var(--modo); letter-spacing: 0; }
+.lateral__alternar, .lateral__nueva {
+  flex: none; display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 8px; cursor: pointer;
+  background: transparent; color: var(--muted); transition: background-color 150ms var(--ease-ui), color 150ms var(--ease-ui);
+}
+.lateral__alternar svg, .lateral__nueva svg { width: 15px; height: 15px; }
+@media (hover: hover) and (pointer: fine) {
+  .lateral__alternar:hover, .lateral__nueva:hover { color: var(--ink); background: color-mix(in oklab, var(--ink) 7%, transparent); }
+}
+.lateral__nav { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: none; }
+.lateral__grupo { margin: 16px 10px 6px; font: 500 10.5px/1 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); opacity: .75; }
+.lateral__nav > .lateral__grupo:first-child { margin-top: 0; }
+.lateral__fila { display: flex; align-items: center; gap: 2px; }
+.lateral__fila .lateral__item { flex: 1; min-width: 0; }
+.lateral__item .lateral__texto { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lateral__chats { list-style: none; margin: 4px 0 0; padding: 0 0 0 19px; display: grid; gap: 1px; }
+.lateral__chat {
+  display: block; width: 100%; padding: 6px 10px 6px 12px; border: 0; border-left: 1px solid var(--line); border-radius: 0 8px 8px 0;
+  background: transparent; color: var(--muted); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: background-color 150ms var(--ease-ui), color 150ms var(--ease-ui);
+}
+@media (hover: hover) and (pointer: fine) { .lateral__chat:hover { color: var(--ink); background: color-mix(in oklab, var(--ink) 5%, transparent); } }
+.lateral__chat[aria-current="true"] { color: var(--ink); border-left-color: var(--modo); }
+
+/* Modo compacto: solo íconos, más espacio para el chat y el panel de hallazgos */
+.app { transition: grid-template-columns 220ms var(--m-ease-enter); }
+.app--compacta { grid-template-columns: 64px minmax(0, 1fr); }
+.app--compacta .lateral { padding-inline: 10px; }
+.app--compacta .lateral__texto { display: none; }
+.app--compacta .lateral__cabeza { flex-direction: column; align-items: center; gap: 12px; }
+.app--compacta .lateral__cabeza .marca { padding: 0; }
+.app--compacta .lateral__grupo { margin: 12px 8px; height: 1px; background: var(--line); }
+.app--compacta .lateral__nav > .lateral__grupo:first-child { display: none; }
+.app--compacta .lateral__fila { flex-direction: column; }
+.app--compacta .lateral__item { justify-content: center; padding: 0; width: 44px; }
+.app--compacta .lateral__pie, .app--compacta .lateral__recorrido { display: none; }
+.app--compacta .lateral__nav + * { margin-top: auto; }
+@media (prefers-reduced-motion: reduce) { .app { transition: none; } }
+
+/* El copiloto queda montado al cambiar de menú: oculto, conserva la charla y la respuesta en curso */
+.pagina-chat { display: contents; }
+.pagina-chat[hidden] { display: none; }
+
+.lateral__chat--nueva { display: flex; align-items: center; gap: 6px; color: var(--modo); }
+.lateral__chat--nueva svg { width: 12px; height: 12px; flex: none; }

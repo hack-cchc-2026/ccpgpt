@@ -402,6 +402,27 @@ def chat_ver(sesion_id: str) -> dict | None:
     return {**dict(s), "mensajes": mensajes}
 
 
+def chat_recientes(excepto: str | None = None, limite: int = 5) -> list[dict]:
+    """Índice de las últimas conversaciones, para que una charla nueva recuerde lo conversado antes."""
+    with closing(conectar()) as c:
+        filas = c.execute(
+            "SELECT s.sesion_id, s.titulo, s.actualizada_en,"
+            " (SELECT GROUP_CONCAT(codigo_mp, ' ') FROM chat_licitacion l WHERE l.sesion_id = s.sesion_id) AS codigos,"
+            " (SELECT texto FROM chat_mensaje m WHERE m.sesion_id = s.sesion_id AND m.rol = 'asistente'"
+            "  AND m.estado = 'listo' ORDER BY orden DESC LIMIT 1) AS ultima"
+            " FROM chat_sesion s WHERE s.sesion_id != ? AND EXISTS (SELECT 1 FROM chat_mensaje m WHERE m.sesion_id = s.sesion_id)"
+            " ORDER BY s.actualizada_en DESC LIMIT ?", (excepto or "", max(1, min(int(limite), 20)))).fetchall()
+    return [{"fecha": f["actualizada_en"], "tema": f["titulo"], "licitaciones": (f["codigos"] or "").split(),
+             "ultima_respuesta": " ".join((f["ultima"] or "").split("<<<OPCIONES>>>")[0].split())[:600]}
+            for f in filas]
+
+
+def chat_borrar(sesion_id: str) -> bool:
+    with closing(conectar()) as c, c:
+        c.execute("PRAGMA foreign_keys = ON")
+        return c.execute("DELETE FROM chat_sesion WHERE sesion_id = ?", (sesion_id,)).rowcount > 0
+
+
 def chats_de_licitacion(codigo_mp: str, excepto: str | None = None, limite: int = 3) -> list[dict]:
     """Lo último que respondió el copiloto en conversaciones anteriores sobre esta licitación."""
     with closing(conectar()) as c:
@@ -513,6 +534,10 @@ def ejecutar(e: dict) -> object:
                                               e.get("herramientas"), e.get("estado"), e.get("error"), e.get("duracion_ms"))}
     if op == "chat_listar":
         return chat_listar(int(e.get("limite") or 20))
+    if op == "chat_recientes":
+        return chat_recientes(e.get("excepto"), int(e.get("limite") or 5))
+    if op == "chat_borrar":
+        return {"ok": chat_borrar(str(e.get("sesion_id") or ""))}
     if op == "chat_ver":
         return chat_ver(str(e.get("sesion_id") or "")) or {"error": "No encontré esa conversación."}
     if op == "cerrar_huerfanas":

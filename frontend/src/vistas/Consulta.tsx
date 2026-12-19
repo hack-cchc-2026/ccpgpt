@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { api, type CliIA, type ConversacionGuardada, type HerramientaChat, type OpcionRecomendada, type PreparacionRevision, type TrabajoRevision } from '../api.ts'
 import { fechaCorta } from '../formato.ts'
 import { escribirMemoria, unaVez, useMemoria } from '../ui/memoria.ts'
+import { alAbrirChat, avisarChatActual, avisarChats, useChatsRecientes } from '../ui/chats.ts'
 import { extraerTextoYOpciones, MarkdownChat } from './MarkdownChat.tsx'
 import { derivarEstadoPanel, PanelHallazgos } from './PanelHallazgos.tsx'
 
@@ -104,12 +105,13 @@ export function Consulta() {
   useEffect(() => {
     sesionRef.current = sesionId
     if (sesionId) sessionStorage.setItem(CHAT_ACTUAL, sesionId)
+    avisarChatActual(sesionId)
   }, [sesionId])
 
   // Memoria del agente: la conversación no se borra al cambiar de menú. Si un turno seguía corriendo, el
   // servidor lo termina y lo guarda; al volver se lee de la memoria (y se sigue mirando hasta que llegue).
   const [retomando, setRetomando] = useState(false)
-  const [anteriores, setAnteriores] = useState<ConversacionGuardada[]>([])
+  const anteriores = useChatsRecientes(6)
   const cargarConversacion = useCallback(async (id: string) => {
     const c = await api.conversacion(id)
     const ms = desdeMemoria(c)
@@ -126,7 +128,6 @@ export function Consulta() {
         .then((ms) => { if (ms.at(-1)?.rol === 'usuario') setRetomando(true) })
         .catch(() => sessionStorage.removeItem(CHAT_ACTUAL))
     }
-    api.conversaciones(6).then(setAnteriores).catch(() => setAnteriores([]))
   }, [cargarConversacion])
   useEffect(() => {
     if (!retomando || !sesionId) return
@@ -206,6 +207,7 @@ export function Consulta() {
           (ev) => {
             if (ev.tipo === 'inicio') {
               actualizarAsistente((m) => ({ ...m, modelo: ev.datos.model ?? m.modelo }))
+              avisarChats() // la charla nueva ya está en la memoria: aparece en la barra lateral
             } else if (ev.tipo === 'herramienta_inicio') {
               if (!panelCerradoManualRef.current) setPanelAbierto(true)
               actualizarAsistente((m) => {
@@ -316,6 +318,7 @@ export function Consulta() {
       } finally {
         abortRef.current = null
         setOcupado(false)
+        avisarChats()
         setTimeout(() => textareaRef.current?.focus(), 40)
       }
     },
@@ -337,7 +340,7 @@ export function Consulta() {
       sesionRef.current = null
     }
     sessionStorage.removeItem(CHAT_ACTUAL)
-    api.conversaciones(6).then(setAnteriores).catch(() => undefined)
+    avisarChats()
     setRetomando(false)
     setSesionId(null)
     setMensajes([])
@@ -347,6 +350,21 @@ export function Consulta() {
     panelCerradoManualRef.current = false
     setTimeout(() => textareaRef.current?.focus(), 40)
   }, [])
+
+  // La barra lateral abre una conversación guardada o empieza una nueva. Si había un turno en curso se
+  // detiene: lo que alcanzó a responder queda guardado en su conversación.
+  useEffect(() => alAbrirChat((id) => {
+    if (id === null) return nuevaConversacion()
+    if (id === sesionRef.current) return
+    abortRef.current?.abort()
+    if (sesionRef.current) api.eliminarSesionChat(sesionRef.current).catch(() => undefined)
+    setRetomando(false)
+    setEntrada('')
+    panelCerradoManualRef.current = false
+    cargarConversacion(id)
+      .then((ms) => { if (ms.at(-1)?.rol === 'usuario') setRetomando(true) })
+      .catch(() => undefined)
+  }), [nuevaConversacion, cargarConversacion])
 
   function onSubmit(e: FormEvent) {
     e.preventDefault()

@@ -608,6 +608,14 @@ export function crearPuente(opciones: Opciones) {
         }
         // Memoria del agente: lo ya trabajado en cada licitación que se nombra, una vez por conversación.
         const recuerdos: string[] = []
+        // Primer turno de una charla nueva: índice de las conversaciones anteriores, para que las recuerde.
+        if (!sesion.claudeSessionId && !sesion.recordadas.has('*')) {
+          sesion.recordadas.add('*')
+          const previas = await correrMemoria({ op: 'chat_recientes', excepto: sesion.id, limite: 6 }).catch(() => null)
+          if (Array.isArray(previas) && previas.length) {
+            recuerdos.push(`Conversaciones anteriores con el copiloto en este equipo (memoria del agente; úsalas solo si la persona se refiere a ellas o tocan su pregunta):\n${JSON.stringify(previas).slice(0, 6000)}`)
+          }
+        }
         for (const c of [...new Set(mensaje.toUpperCase().match(/\b\d{1,7}-\d{1,4}-[A-Z]{1,2}\d{2}\b/g) ?? [])].slice(0, 3)) {
           if (sesion.recordadas.has(c)) continue
           sesion.recordadas.add(c)
@@ -631,6 +639,12 @@ export function crearPuente(opciones: Opciones) {
       // GET /api/chat/conversaciones: las últimas conversaciones guardadas en la memoria del agente
       if (req.method === 'GET' && partes[1] === 'chat' && partes[2] === 'conversaciones' && partes.length === 3) {
         return json(res, 200, await correrMemoria({ op: 'chat_listar', limite: Number(url.searchParams.get('limite')) || 20 }))
+      }
+      // DELETE /api/chat/conversaciones/:id: borra una conversación de la memoria
+      if (req.method === 'DELETE' && partes[1] === 'chat' && partes[2] === 'conversaciones' && partes.length === 4) {
+        const id = decodeURIComponent(partes[3])
+        chat.eliminarSesion(id)
+        return json(res, 200, await correrMemoria({ op: 'chat_borrar', sesion_id: id }))
       }
       // GET /api/chat/conversaciones/:id: una conversación completa, para retomarla
       if (req.method === 'GET' && partes[1] === 'chat' && partes[2] === 'conversaciones' && partes.length === 4) {

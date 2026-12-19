@@ -133,3 +133,17 @@ def test_conversacion_sin_mensajes_no_se_lista():
     memoria.chat_guardar_sesion("chat-vacia", "claude-code")
     assert memoria.chat_listar() == []
     assert memoria.chat_ver("chat-otra") is None
+
+
+def test_charla_nueva_recibe_el_indice_de_las_anteriores_y_se_puede_borrar():
+    memoria.chat_guardar_sesion("chat-a", "claude-code")
+    memoria.chat_guardar_mensaje("chat-a", "usuario", "comisaria de calama")
+    memoria.chat_guardar_mensaje("chat-a", "asistente", "Hay 3 códigos BIP.\n<<<OPCIONES>>>[]<<<FIN_OPCIONES>>>",
+                                 [{"input": {"codigo": "1151-5-LR26"}}], "listo")
+    memoria.chat_guardar_sesion("chat-b", "claude-code")
+    r = memoria.chat_recientes(excepto="chat-b")
+    assert r == [{"fecha": r[0]["fecha"], "tema": "comisaria de calama", "licitaciones": ["1151-5-LR26"],
+                  "ultima_respuesta": "Hay 3 códigos BIP."}]
+    assert memoria.chat_recientes(excepto="chat-a") == []
+    assert memoria.chat_borrar("chat-a") is True
+    assert memoria.chat_ver("chat-a") is None and memoria.chat_listar() == []
