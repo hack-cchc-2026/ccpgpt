@@ -211,22 +211,11 @@ function Cifras({ p }: { p: PanelCliente }) {
     { t: 'Resueltas tarde', v: pct(p.atraso.pct), d: p.atraso.n ? `${n0.format(p.atraso.casos ?? 0)} de ${n0.format(p.atraso.n)}` : 'Sin fechas' },
     { t: 'Amplió la postulación', v: pct(p.prorroga.pct), d: p.prorroga.n ? `${n0.format(p.prorroga.casos ?? 0)} de ${n0.format(p.prorroga.n)} revisadas` : 'Sin revisar aún' },
     { t: 'Oferentes', v: num(p.oferentes.mediana), d: 'Mediana por licitación' },
+    { t: 'Reclamos por atraso de pago', v: num(p.pago?.reclamos_pago_12m), d: p.pago?.compras_12m == null ? 'Últimos 12 meses' : `${n0.format(p.pago.compras_12m)} compras en 12 meses` },
   ]
   return (
     <dl className="cli-cifras" aria-label={`Resumen de ${total} licitaciones`}>
       {items.map((i) => <div key={i.t}><dt>{i.t}</dt><dd>{i.v}</dd><small>{i.d}</small></div>)}
-      <div className="cli-cifras__pago">
-        <dt>Reclamos por retraso en pagos</dt>
-        {p.pago?.reclamos_pago_12m == null ? (
-          <><dd>Sin dato</dd><small>Mercado Público no lo informó para este organismo.</small></>
-        ) : (
-          <>
-            <dd>{n0.format(p.pago.reclamos_pago_12m)}<span>reclamos en los últimos 12 meses</span></dd>
-            {p.pago.compras_12m ? <p>{num(p.pago.reclamos_por_100_compras)} por cada 100 compras ({n0.format(p.pago.compras_12m)} en el período).</p> : null}
-            <small>Cuenta todas las compras del organismo, no solo obras. Mercado Público no publica cuántos días se atrasó cada pago.</small>
-          </>
-        )}
-      </div>
     </dl>
   )
 }

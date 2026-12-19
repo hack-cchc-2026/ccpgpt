@@ -2642,10 +2642,7 @@ button.ranking__fila:hover, button.ranking__fila.activo { background: color-mix(
 .cli-cifras dt { font-size: 12.5px; color: var(--muted); }
 .cli-cifras dd { margin: 4px 0 2px; font: 500 24px/1.15 var(--font-display); letter-spacing: -.02em; }
 .cli-cifras small { display: block; font-size: 12px; line-height: 1.45; color: var(--muted); }
-@media (min-width: 1100px) { .cli-cifras { grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(0, 2.4fr); } }
-@media (max-width: 1099px) { .cli-cifras__pago { grid-column: 1 / -1; } }
-.cli-cifras__pago dd span { margin-left: 8px; font: 400 13px/1.3 var(--font-text); letter-spacing: 0; color: var(--muted); }
-.cli-cifras__pago p { margin: 4px 0; font-size: 13px; line-height: 1.45; }
+@media (min-width: 1100px) { .cli-cifras { grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(0, 1.25fr); } }
 /* carrusel de gráficos: la cinta se desplaza, el panel no cambia de alto al elegir otro */
 .cli-graf__nav { display: flex; align-items: center; gap: 8px; margin-bottom: 20px; }
 .cli-graf__cinta { position: relative; flex: 1; min-width: 0; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none;
