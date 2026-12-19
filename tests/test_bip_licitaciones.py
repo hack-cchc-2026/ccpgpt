@@ -61,3 +61,16 @@ def test_linea_de_tiempo_mezcla_y_omite_lo_dudoso():
                                                  {"anio": 2014, "postula_a": "EJECUCION", "rate": "RS"}]}
     t = linea_de_tiempo(p, [{**lic("1-2-LP15", "Obra"), "confianza": "probable"}, {**lic("1-3-L117", "Aseo"), "confianza": "posible"}])
     assert [(h["fecha"], h["fuente"]) for h in t] == [("2014", "BIP"), ("2015-07-01", "Mercado Público"), ("2016", "BIP")]
+
+
+def test_linea_de_tiempo_une_varios_codigos():
+    h = lambda a: [{"anio": a, "postula_a": "EJECUCION", "rate": "RS"}]
+    r = linea_de_tiempo({"codigo_bip": "2", "nombre": "B", "historial": h(2012)}, unidos=[
+        {"codigo_bip": "1", "nombre": "A", "historial": h(1997), "relacion": "mismo proyecto", "confianza": "probable"}])
+    assert [(x["referencia"], x["relacion"], x["confianza"]) for x in r] == [
+        ("1", "mismo proyecto", "probable"), ("2", "este código", "confirmada")]
+
+
+def test_avisa_los_codigos_que_no_consulto():
+    r = buscar_licitaciones(**CESFAM, codigos_alternativos=[str(i) for i in range(12)], buscar=simulado({}, []))
+    assert r["codigos_sin_consultar"] == ["9", "10", "11"]

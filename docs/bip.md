@@ -25,15 +25,26 @@ r = rastrear("cesfam pan de azucar")
 **Entiende:** pedidos conversacionales, tildes, orden, errores de tipeo y de dictado («asucar», «pip»), palabras pegadas,
 códigos con o sin dígito, regiones («IV región», «región del Maule»), años y sinónimos (ruta/carretera, escuela/colegio).
 
-**Códigos relacionados:** sustitutos declarados, mismo nombre y códigos citados en el nombre o por el analista.
+**Una obra, varios códigos:** un mismo proyecto suele tener varios códigos BIP. `bip/unir.py` los junta con reglas y deja
+todo en una sola `r["linea_de_tiempo"]`. `r["obra"]["unidos"]` dice por qué se unió cada uno:
+
+| `relacion` | Significa |
+| --- | --- |
+| `mismo proyecto` | Reemplazo o duplicado declarado, o el mismo nombre con pocos años de diferencia |
+| `misma obra, otro intento` | Mismo recinto, años después |
+| `misma obra, otra intervención` | Mantención, equipos, vehículos o una parte del recinto |
+
+`confirmada`: lo dice el propio BIP. `probable`: coinciden nombre propio, región, sector y comuna. Si varias obras calzan,
+`r["candidatos"]` muestra obras, no códigos sueltos. Límites: un error de comuna en el BIP deja un código fuera, y los nombres
+repetidos en muchas comunas («camión tolva») no se unen. Los demás vínculos que declara el BIP quedan en `proyecto["relacionados"]`.
 
 **Mercado Público:** `rastrear()` busca las licitaciones con `extractor/busqueda.py` (`bip/licitaciones.py` es el puente) y arma
 `r["linea_de_tiempo"]` con ambas fuentes. Busca por código BIP y por nombre, y cada licitación dice su evidencia:
 
 | `confianza` | Significa |
 | --- | --- |
-| `confirmada` | Sale al buscar el código BIP del proyecto |
-| `probable` | El nombre calza y es una obra o estudio, o cita un código BIP relacionado |
+| `confirmada` | Sale al buscar el código BIP del proyecto elegido |
+| `probable` | El nombre calza y es una obra o estudio, o cita otro código BIP de la misma obra |
 | `posible` | Calza en parte, o es un servicio para el mismo recinto. No entra a la línea de tiempo |
 
 Para bajar el detalle de una: `python -m extractor extraer CODIGO`. Sin red: `--solo-bip` o `rastrear(x, mercado_publico=False)`.

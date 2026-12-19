@@ -62,7 +62,7 @@ def test_sustituto_en_ambos_sentidos(bip):
 
 @con_base
 def test_ambiguo_y_no_encontrado():
-    for q in ("puente chacao", "hospital sotero del rio", "cesfam"):  # varios posibles: jamás elegir en silencio
+    for q in ("hospital sotero del rio", "cesfam"):  # varios posibles: jamás elegir en silencio
         assert b.rastrear(q, mercado_publico=False)["estado"] == "ambiguo"
     assert b.rastrear("construccion sede social", mercado_publico=False)["estado"] == "ambiguo"
     assert b.rastrear("xyzzy qwerty plugh", mercado_publico=False)["estado"] == "no_encontrado"
@@ -91,7 +91,7 @@ def test_muestra_amplia_sin_errores(bip):
     for c in sorted(bip.codigos)[::4000]:
         p = bip.proyecto(c)
         json.dumps(p, allow_nan=False)
-        b.a_markdown({"proyecto": p, "fuente": {"base": "", "corte": ""}})
+        b.a_markdown({"proyecto": p, "fuente": {"base": "", "corte": ""}, "obra": {"unidos": []}, "linea_de_tiempo": []})
         assert c in [x["codigo_bip"] for x in bip.buscar(p["nombre"], 400)], p["nombre"]
 
 
@@ -106,3 +106,73 @@ def test_region_y_fonetica():
     assert b._region_pedida("PUENTE REGION DEL MAULE")[0] == 175
     assert b._region_pedida("PUENTE QUEIME")[0] is None
     assert b._fonetica("ASUCAR") == b._fonetica("AZUCAR") and b._fonetica("VIOBIO") == b._fonetica("BIOBIO")
+
+
+# --- una obra, varios códigos ---------------------------------------------------------------------------
+@con_base
+def test_une_los_codigos_de_una_misma_obra():
+    r = b.rastrear("el puente de chacao", mercado_publico=False)
+    assert r["estado"] == "ok" and set(r["obra"]["codigos"]) == {"30125021", "20090165", "40083811"}
+    assert {h["referencia"] for h in r["linea_de_tiempo"]} == set(r["obra"]["codigos"])       # una sola historia
+    assert [h["fecha"] for h in r["linea_de_tiempo"]] == sorted(h["fecha"] for h in r["linea_de_tiempo"])
+    assert all(x["motivo"] and x["confianza"] in ("confirmada", "probable") for x in r["obra"]["unidos"])
+    assert "## Historia completa" in b.a_markdown(r)
+
+
+@con_base
+def test_la_union_dice_que_relacion_tiene_cada_codigo():
+    r = b.rastrear("cesfam entre lagos", mercado_publico=False)
+    rel = {x["codigo_bip"]: x["relacion"] for x in r["obra"]["unidos"]}
+    assert r["proyecto"]["codigo_bip"] == "30071021"                          # la obra, no la ambulancia
+    assert rel["40074173"] == "misma obra, otra intervención" and rel["20111425"] == "mismo proyecto"
+    cesfam = b.rastrear("20064586", mercado_publico=False)["obra"]["unidos"]
+    assert [(x["codigo_bip"], x["confianza"]) for x in cesfam] == [("20159456", "confirmada")]
+
+
+@con_base
+def test_candidatos_son_obras_y_no_codigos_sueltos():
+    r = b.rastrear("presupuesto CFAM de los lagos", mercado_publico=False)
+    assert r["estado"] == "ambiguo" and r["obras"] < r["coincidencias"] * 0.65 and "comuna" in r["mensaje"]
+    codigos = [c for x in r["candidatos"] for c in x["codigos"]]
+    assert len(codigos) == len(set(codigos))
+
+
+@con_base
+@pytest.mark.parametrize("a,otro", [
+    ("20121510", "30039948"),    # consultorio La Esperanza de Maipú / de San Ramón
+    ("20124707", "20124713"),    # primer y segundo juzgado civil de Concepción
+    ("20179112", "20188869"),    # mismo programa en Coelemu y en Quillón
+    ("30072480", "30067803"),    # CESFAM de Castro y de Calbuco
+    ("40000095", "40045913"),    # tercera compañía de bomberos de Limache y de Los Andes
+    ("20094791", "20094765"),    # hospital de Copiapó y de Huasco
+    ("40035230", "40035227"),    # escuela Valdivia de Paine y colegio de Maipo, ambas en Buin
+    ("20176641", "30045494"),    # plantas de tratamiento de comunas distintas
+])
+def test_no_junta_obras_distintas(bip, a, otro):
+    assert otro not in [x["codigo_bip"] for x in bip.uniones.unir(a, bip.proyecto(a)["relacionados"])]
+
+
+@con_base
+def test_sustituto_que_no_se_parece_no_se_une(bip):
+    unidos = bip.uniones.unir("20159645", bip.proyecto("20159645")["relacionados"])    # declara sustituto a otra cosa
+    assert "30007883" not in [x["codigo_bip"] for x in unidos]
+
+
+@con_base
+def test_en_un_hospital_grande_no_se_pierde_la_obra_principal():
+    r = b.rastrear("normalizacion hospital dr. sotero del rio", mercado_publico=False)
+    rel = {x["codigo_bip"]: x["relacion"] for x in r["obra"]["unidos"]}
+    assert rel["30479750"] == "misma obra, otro intento" and r["obra"]["sin_mostrar"] == []    # el hospital nuevo
+    assert "30479750" in r["consulta_mercado_publico"]["codigos_alternativos"][:9]              # y se busca en Mercado Público
+
+
+@con_base
+def test_intento_anterior_y_vehiculos_se_distinguen(bip):
+    rel = lambda c: {x["codigo_bip"]: x["relacion"] for x in bip.uniones.unir(c, bip.proyecto(c)["relacionados"])}
+    assert rel("40006872")["30071938"] in ("mismo proyecto", "misma obra, otro intento")      # normalización hospital de Achao
+    assert rel("30062221")["30219823"] == "misma obra, otra intervención"                     # furgones del CESFAM de Chonchi
+
+
+@con_base
+def test_un_error_del_bip_no_gana_a_la_palabra_bien_escrita():
+    assert b.rastrear("actualizacion plan de desarorllo comunal", mercado_publico=False)["estado"] == "ambiguo"

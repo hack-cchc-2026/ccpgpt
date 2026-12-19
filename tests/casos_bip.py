@@ -4,7 +4,7 @@ CASOS = [
     # nombre a secas y variantes de escritura
     ("cesfam pan de azucar", C), ("CESFAM PAN DE AZÚCAR", C), ("Cesfam Rural Pan de Azúcar, Coquimbo", C),
     ("construccion cesfam rural pan de azucar", C), ("pan de azucar cesfam", C), ("cesfam pan azucar", C),
-    ("centro de salud familiar pan de azúcar", C), ("consultorio pan de azucar coquimbo cesfam", None),
+    ("centro de salud familiar pan de azúcar", C), ("consultorio pan de azucar coquimbo cesfam", "20064586"),
     # pedidos conversacionales
     ("dame toda la información del cesfam pan de azúcar", C), ("quiero saber en qué está el cesfam pan de azucar", C),
     ("¿qué pasó con el CESFAM Pan de Azúcar?", C), ("busca el proyecto cesfam pan de azucar porfa", C),
@@ -41,9 +41,9 @@ CASOS = [
     ("planetario regional del biobio", P), ("planetario biobío", P), ("el planetario de concepción región del bio bio", None),
     ("planetario bio-bio", P), ("planetario octava región", P), ("planetaryo regional viobio", P),
     ("plaza central de pumanque", "40055935"), ("plaza de pumanque", None),
-    ("espacio cultural patrimonial chonchi", "40057137"), ("normalizacion hospital dr. sotero del rio", H), ("normalizacion hospital sotero del rio", None),
+    ("espacio cultural patrimonial chonchi", "40057137"), ("normalizacion hospital dr. sotero del rio", H), ("normalizacion hospital sotero del rio", H),
     # varios posibles: ofrecer candidatos
-    ("puente chacao", None), ("el puente de chacao", None), ("hospital sotero del río", None), ("cesfam", None),
+    ("puente chacao", "30125021"), ("el puente de chacao", "30125021"), ("hospital sotero del río", None), ("cesfam", None),
     ("hospitales en el maule", None), ("proyectos de la comuna de pumanque", None), ("escuelas de coihueco", None),
     ("ciclovía alameda", None), ("muéstrame los puentes de chiloé", None),
     ("compara el 20064586 con el 20079319", None),

@@ -61,9 +61,10 @@ def _resumir_proyecto(r: dict) -> dict:
     p = {k: v for k, v in r["proyecto"].items() if k not in ("registros_completos", "ejecucion_presupuestaria")}
     p["historial"] = [{**h, "observaciones_rate": (h["observaciones_rate"] or "")[:MAX_OBSERVACION] or None}
                       for h in p["historial"]]
+    obra = {**r["obra"], "unidos": [{k: v for k, v in x.items() if k != "historial"} for x in r["obra"]["unidos"]]}
     seia = {**r["seia"], "expedientes": [{k: v for k, v in e.items() if k not in ("documentos", "descripcion")}
                                          for e in r["seia"]["expedientes"]]}
-    return _sin_pii({"estado": "ok", "fuente": r["fuente"], "interpretacion": r["interpretacion"], "proyecto": p,
+    return _sin_pii({"estado": "ok", "fuente": r["fuente"], "interpretacion": r["interpretacion"], "proyecto": p, "obra": obra,
                      "mercado_publico": r["mercado_publico"], "seia": seia, "linea_de_tiempo": r["linea_de_tiempo"]})
 
 
@@ -200,7 +201,7 @@ class Sesion:
                                 "«python -m bip --actualizar» en la carpeta del repositorio.")
         r = bip_tool.rastrear(consulta)
         if r["estado"] != "ok":
-            return {k: r.get(k) for k in ("estado", "mensaje", "interpretacion", "coincidencias", "candidatos")}
+            return {k: r.get(k) for k in ("estado", "mensaje", "interpretacion", "coincidencias", "obras", "candidatos")}
         return _resumir_proyecto(r)
 
     def expediente_seia(self, expediente: str) -> dict:

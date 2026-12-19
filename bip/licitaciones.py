@@ -17,7 +17,7 @@ from extractor.busqueda import buscar as buscar_mp
 from extractor.red import ErrorRed
 
 PROBABLE, POSIBLE = 0.85, 0.6   # parte del nombre del proyecto que debe aparecer, ponderada por rareza
-MAX_CODIGOS, MAX_NOMBRES = 5, 2
+MAX_CODIGOS, MAX_NOMBRES = 10, 2
 # Regiones que se dividieron: la licitación puede estar en cualquiera de las dos.
 VECINAS = {8: [8, 16], 16: [16, 8], 10: [10, 14], 14: [14, 10], 1: [1, 15], 15: [15, 1]}
 DE_PROYECTO = b.ACCIONES | set("""OBRA OBRAS TERMINACION PAVIMENTACION ESTUDIO CONSULTORIA INGENIERIA ARQUITECTURA ANTEPROYECTO
@@ -97,23 +97,26 @@ def buscar_licitaciones(codigo_bip, codigos_alternativos=(), nombres=(), institu
     orden = {"confirmada": 0, "probable": 1, "posible": 2}
     lista = sorted(halladas.values(), key=lambda x: (orden[x["confianza"]], x["fecha_publicacion"] or "", x["codigo"]))
     return {"estado": "ok" if not errores else "parcial" if consultas else "error", "licitaciones": lista,
-            "consultas": consultas, "errores": errores}
+            "consultas": consultas, "errores": errores,
+            "codigos_sin_consultar": [codigo_bip, *codigos_alternativos][MAX_CODIGOS:]}
 
 
-def linea_de_tiempo(proyecto, licitaciones=(), expedientes=()):
-    """Una sola historia: BIP, licitaciones y evaluación ambiental (solo lo confirmado o probable), en orden."""
+def linea_de_tiempo(proyecto, licitaciones=(), expedientes=(), unidos=()):
+    """Una sola historia con todos los códigos BIP de la obra, licitaciones y evaluación ambiental (solo lo confirmado o probable), en orden."""
     hechos = []
-    for h in proyecto["historial"]:
-        hechos.append({"fecha": str(h["anio"]), "fuente": "BIP", "referencia": proyecto["codigo_bip"],
-                       "hecho": "Postula a %s: %s" % (h["postula_a"], b.RATES.get(h["rate"], h["rate"] or "sin RATE")),
-                       "confianza": "confirmada"})
+    for x in [{**proyecto, "relacion": "este código", "confianza": "confirmada"}, *unidos]:
+        for h in x["historial"]:
+            hechos.append({"fecha": str(h["anio"]), "fuente": "BIP", "referencia": x["codigo_bip"],
+                           "hecho": "%sPostula a %s: %s" % ("«%s». " % x["nombre"] if x["relacion"] != "este código" else "",
+                                                            h["postula_a"], b.RATES.get(h["rate"], h["rate"] or "sin RATE")),
+                           "confianza": x["confianza"], "relacion": x["relacion"]})
     for x in licitaciones:
         if x["confianza"] != "posible":
             hechos.append({"fecha": x["fecha_publicacion"] or "", "fuente": "Mercado Público", "referencia": x["codigo"],
-                           "hecho": "Licita «%s»: %s" % (x["nombre"], x["estado"]), "confianza": x["confianza"]})
+                           "hecho": "Licita «%s»: %s" % (x["nombre"], x["estado"]), "confianza": x["confianza"], "relacion": None})
     for e in expedientes:
         if e["confianza"] != "posible":
             for h in e.get("hitos", []):
                 hechos.append({"fecha": h["fecha"] or "", "fuente": "SEIA", "referencia": e["id_expediente"],
-                               "hecho": h["etapa"] + (": " + h["detalle"] if h["detalle"] else ""), "confianza": e["confianza"]})
+                               "hecho": h["etapa"] + (": " + h["detalle"] if h["detalle"] else ""), "confianza": e["confianza"], "relacion": None})
     return sorted(hechos, key=lambda h: (h["fecha"], h["fuente"]))

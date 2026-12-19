@@ -8,13 +8,13 @@ from tests.casos_bip import CASOS
 
 def juzgar(r, esperado):
     """bien | pregunta (ofreció candidatos, incluido el correcto) | falla | ERRADO (eligió otro sin avisar)"""
-    e, c = r["estado"], [x["codigo_bip"] for x in r["candidatos"]]
+    e, c = r["estado"], [y for x in r["candidatos"] for y in x.get("codigos", [x["codigo_bip"]])]
     if esperado == "nada":
         return "bien" if e == "no_encontrado" else "ERRADO" if e == "ok" else "falla"
     if esperado is None:
         return "bien" if e == "ambiguo" and c else "ERRADO" if e == "ok" else "falla"
     if e == "ok":
-        return "bien" if r["proyecto"]["codigo_bip"] == esperado else "ERRADO"
+        return "bien" if esperado in r["obra"]["codigos"] else "ERRADO"
     return "pregunta" if esperado in c else "falla"
 
 

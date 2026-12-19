@@ -36,6 +36,8 @@ from pathlib import Path
 import polars as pl
 import requests
 
+MAX_CANDIDATOS = 400
+OTRA_INTERVENCION = "misma obra, otra intervención"
 SEGURO = 0.85  # cobertura mínima del nombre pedido para elegir sin preguntar
 MARGEN = 0.005  # diferencia de cobertura bajo la cual dos candidatos empatan
 
@@ -56,7 +58,7 @@ ABREV = {
 }
 FRASES = [("CENTRO DE SALUD FAMILIAR", "CESFAM"), ("CENTRO SALUD FAMILIAR", "CESFAM"),
           ("CENTRO COMUNITARIO DE SALUD FAMILIAR", "CECOSF"), ("AGUA POTABLE RURAL", "APR"),
-          ("BIO BIO", "BIOBIO")]
+          ("BIO BIO", "BIOBIO"), ("ENTRE LAGOS", "ENTRELAGOS")]   # Entre Lagos es una localidad
 
 
 def normalizar(s):
@@ -423,6 +425,11 @@ class Bip:
         usos = max((len(self.inverso.get(x, ())) + len(self.contexto.get(x, ())) for x in g), default=0)
         if not g:
             g = dict(self._parecidas(t))
+            usos_de = lambda x: len(self.inverso.get(x, ()))
+            comun = max(g, key=usos_de, default=None)
+            if comun and usos_de(comun) >= 30:  # «DESAROLLO» es un error del BIP: no gana a «DESARROLLO» por una letra
+                cerca = [p for x, p in g.items() if usos_de(x) * 20 <= usos_de(comun) and p - g[comun] <= 0.1]
+                g[comun] = max([g[comun], *cerca])
         elif usos <= 3:  # existe, pero tan poco que puede ser un error de tipeo del propio BIP
             for x, p in self._parecidas(t):
                 if len(self.inverso.get(x, ())) >= 30:
@@ -559,6 +566,20 @@ class Bip:
             "ejecucion_presupuestaria": _ejecucion(ult.get("EBI_EJECUCION_PRESUPUESTARIA")),
             "cambios": _cambios(f), "relacionados": rel, "registros_completos": f}
 
+    def historiales(self, codigos):
+        """Historial resumido de varios códigos, en una sola lectura: {codigo: [años]}."""
+        df = (pl.scan_parquet(self.ruta).filter(pl.col("EBI_CODIGO").is_in(list(codigos))).collect()
+              .unique(maintain_order=True).sort("EBI_ANO_POSTULA", "EBI_ETAPA_POSTULA"))
+        filas = {c: [] for c in codigos}
+        for r in df.to_dicts():
+            filas[r["EBI_CODIGO"]].append({k: _limpio(v) for k, v in r.items()})
+        return {c: [self._anio(r) for r in _unir_repetidas(f)] for c, f in filas.items()}
+
+    @functools.cached_property
+    def uniones(self):
+        from bip.unir import Uniones
+        return Uniones(self, ACCIONES, tokens, normalizar)
+
     @staticmethod
     def _anio(r):
         m = lambda c: None if r.get(c) is None else int(round(r[c] * 1000))  # M$ / MUS$ vienen en miles
@@ -669,9 +690,13 @@ def rastrear(nombre, listar=False, mercado_publico=True):
     if not (DATOS / "bip" / "bip.parquet").exists():
         actualizar(aviso=_log)
     bip = cargar()
-    q, c, n = bip.resolver(nombre)
+    q, c, n = bip.resolver(nombre, limite=MAX_CANDIDATOS)
+    # Varios códigos pueden ser la misma obra: se muestran, y se eligen, juntos.
+    obras = bip.uniones.agrupar(c[:n]) if n > 1 else []
+    mejor = c[0] if c else None
+    c = (obras if n > 1 else c)[:10]
     r = {"consulta": nombre, "fuente": {"base": "BIP histórico (CKAN MDSF)", "corte": bip.meta["corte"]},
-         "interpretacion": q, "coincidencias": n, "candidatos": c}
+         "interpretacion": q, "coincidencias": n, "obras": len(obras) or n, "candidatos": c}
     if not c:
         if q["codigos_inexistentes"]:
             m = "El código %s no existe en el BIP." % ", ".join(q["codigos_inexistentes"])
@@ -682,28 +707,40 @@ def rastrear(nombre, listar=False, mercado_publico=True):
         return {**r, "estado": "no_encontrado", "mensaje": m}
     # Nunca se elige en silencio: ante cualquier duda se devuelven los candidatos.
     dudas = []
-    if n > 1:
-        dudas.append("%d proyectos calzan igual de bien" % n)
-    if c[0]["cobertura"] < SEGURO:
+    if len(obras) > 1:
+        dudas.append("%s%d obras distintas calzan igual de bien (%d códigos BIP)" % (
+            "más de " if n > MAX_CANDIDATOS else "", len(obras), n))
+    if mejor["cobertura"] < SEGURO:
         dudas.append("ningún nombre contiene todo lo pedido")
     if q["no_reconocidas"]:
         dudas.append("no aparece en el BIP: %s" % ", ".join(q["no_reconocidas"]))
-    if c[0].get("aviso"):
-        dudas.append("el más parecido " + c[0]["aviso"])
+    if mejor.get("aviso"):
+        dudas.append("el más parecido " + mejor["aviso"])
     if q["codigos_inexistentes"]:
         dudas.append("el código %s no existe" % ", ".join(q["codigos_inexistentes"]))
     if listar or dudas:
-        return {**r, "estado": "ambiguo", "mensaje": "Elija un código de la lista. Motivo: %s." % ("; ".join(dudas) or "listado pedido")}
+        return {**r, "estado": "ambiguo", "mensaje": "Elija un código de la lista%s. Motivo: %s." % (
+            " o diga la comuna o el nombre del recinto" if len(obras) > 1 else "", "; ".join(dudas) or "listado pedido")}
     p = bip.proyecto(c[0]["codigo_bip"])
-    r.update(estado="ok", proyecto=p)
+    from bip.unir import MAX_UNIDOS
+    todos = bip.uniones.unir(p["codigo_bip"], p["relacionados"])
+    unidos = todos[:MAX_UNIDOS]
+    historias = bip.historiales([x["codigo_bip"] for x in unidos]) if unidos else {}
+    for x in unidos:
+        x["historial"] = historias[x["codigo_bip"]]
+    del_proyecto = [x for x in unidos if x["relacion"] != OTRA_INTERVENCION]
+    r.update(estado="ok", proyecto=p, obra={
+        "codigos": [p["codigo_bip"]] + [x["codigo_bip"] for x in unidos], "unidos": unidos,
+        "sin_mostrar": [x["codigo_bip"] for x in todos[MAX_UNIDOS:]],
+        "desde": min([p["desde"]] + [x["desde"] for x in unidos]), "hasta": max([p["hasta"]] + [x["hasta"] for x in unidos])})
 
     # Todo lo que sirve para encontrar las licitaciones de este proyecto.
     r["consulta_mercado_publico"] = {
         "codigo_bip": p["codigo_bip"],
-        "codigos_alternativos": [x["codigo_bip"] for x in p["relacionados"] if x["relacion"] in ("SUSTITUTO", "MISMO NOMBRE", "CITADO EN TEXTO")],
-        "nombres": [p["nombre"]] + p["otros_nombres"],
+        "codigos_alternativos": [x["codigo_bip"] for x in unidos],
+        "nombres": list(dict.fromkeys([p["nombre"]] + p["otros_nombres"] + [x["nombre"] for x in del_proyecto])),
         "instituciones": p["instituciones"], "region": p["region"],
-        "desde": p["desde"], "hasta": p["hasta"], "contrato_vigente_clp": p["contrato_vigente_clp"]}
+        "desde": r["obra"]["desde"], "hasta": r["obra"]["hasta"], "contrato_vigente_clp": p["contrato_vigente_clp"]}
 
     r["mercado_publico"] = None
     from bip.licitaciones import buscar_licitaciones, calce, linea_de_tiempo  # usa el extractor del equipo
@@ -713,7 +750,7 @@ def rastrear(nombre, listar=False, mercado_publico=True):
     # SEIA: solo lee los expedientes guardados en local (docs/sea.md); no usa la red.
     r["seia"] = {"declarado_en_bip": p["seia"], **buscar_expedientes(
         calce=lambda nombres, texto: calce(nombres, texto, bip.pesos), **r["consulta_mercado_publico"])}
-    r["linea_de_tiempo"] = linea_de_tiempo(p, (r["mercado_publico"] or {}).get("licitaciones", ()), r["seia"]["expedientes"])
+    r["linea_de_tiempo"] = linea_de_tiempo(p, (r["mercado_publico"] or {}).get("licitaciones", ()), r["seia"]["expedientes"], unidos)
     return r
 
 
@@ -745,6 +782,13 @@ def a_markdown(r):
     if p["cambios"]:
         L += ["", "## Cambios detectados", ""]
         L += ["- **%s** %s: %s → %s" % (c["anio"], c["tipo"], celda(c["antes"]), celda(c["despues"])) for c in p["cambios"]]
+    if r["obra"]["unidos"]:
+        L += ["", "## Otros códigos BIP de la misma obra", "", "| Código | Años | Nombre | Relación | Confianza | Motivo |", "|---|---|---|---|---|---|"]
+        L += ["| %s | %s-%s | %s | %s | %s | %s |" % (x["codigo_bip"], x["desde"], x["hasta"], celda(x["nombre"]), x["relacion"],
+                                                      x["confianza"], celda(x["motivo"])) for x in r["obra"]["unidos"]]
+    L += ["", "## Historia completa", "", "| Fecha | Fuente | Referencia | Hecho | Relación |", "|---|---|---|---|---|"]
+    L += ["| %s | %s | %s | %s | %s |" % tuple(celda(h[k]) for k in ("fecha", "fuente", "referencia", "hecho", "relacion"))
+          for h in r["linea_de_tiempo"]]
     if p["relacionados"]:
         L += ["", "## Proyectos relacionados", "", "| Código | Relación | Nombre | Años | Origen |", "|---|---|---|---|---|"]
         L += ["| %s | %s | %s | %s-%s | %s |" % (x["codigo_bip"], x["relacion"], celda(x["nombre"]), x.get("desde", ""),
