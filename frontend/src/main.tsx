@@ -1,12 +1,13 @@
-import { StrictMode, useState } from 'react'
+import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { HashRouter, Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
-import { api, usePeticion } from './api.ts'
+import { api, EVENTO_IA, usePeticion } from './api.ts'
 import './estilo.css'
 import type { Ctx } from './ui/contexto.ts'
 import { minvuVigente, useEmpresaMOP } from './ui/empresa.ts'
 import { Icono, type NombreIcono } from './ui/iconos.tsx'
-import { useProyectosSeguidos } from './ui/seguimiento.ts'
+import { capitalizar } from './formato.ts'
+import { deshacerQuitar, olvidarQuitado, useProyectosSeguidos, useUltimoQuitado } from './ui/seguimiento.ts'
 import { Signo } from './ui/signo.tsx'
 import { BandejaGlass } from './vistas/Bandeja.tsx'
 import { ConectarIA } from './vistas/ConectarIA.tsx'
@@ -107,11 +108,24 @@ function ChatsLateral({ enChat }: { enChat: boolean }) {
   )
 }
 
+const PANTALLA_ANGOSTA = '(max-width: 760px)'
+
+function useAngosta(): boolean {
+  const [angosta, setAngosta] = useState(() => window.matchMedia(PANTALLA_ANGOSTA).matches)
+  useEffect(() => {
+    const mq = window.matchMedia(PANTALLA_ANGOSTA)
+    const cambiar = () => setAngosta(mq.matches)
+    mq.addEventListener('change', cambiar)
+    return () => mq.removeEventListener('change', cambiar)
+  }, [])
+  return angosta
+}
+
 function Shell() {
   const perfil = 'ofertante' as const
   const { error: sinAgente } = usePeticion(api.config)
-  const { datos: ias } = usePeticion(api.clisIA)
-  const iaConectada = (ias ?? []).filter((c) => c.sesion)
+  const { datos: ias } = usePeticion(api.clisIA, EVENTO_IA)
+  const iaConectada = (ias ?? []).filter((c) => c.sesion && c.conectada)
   const proyectos = useProyectosSeguidos()
   const activosCount = proyectos.filter((p) => p.etapa !== 'cerrada').length
   const { perfil: perfilMOP, minvu, rut: rutEmpresa } = useEmpresaMOP()
@@ -119,8 +133,16 @@ function Shell() {
 
   const { pathname } = useLocation()
   const ir = useNavigate()
-  const [compacta, setCompacta] = useState(() => localStorage.getItem(CLAVE_COMPACTA) === '1')
-  const alternarCompacta = () => setCompacta((c) => { localStorage.setItem(CLAVE_COMPACTA, c ? '0' : '1'); return !c })
+  const [compactaGuardada, setCompactaGuardada] = useState(() => localStorage.getItem(CLAVE_COMPACTA) === '1')
+  // en un celular el menú parte achicado (si no, tapa la pantalla); abrirlo ahí no cambia la preferencia de escritorio
+  const angosta = useAngosta()
+  // se guarda en qué sección se abrió: al cambiar de sección vuelve a achicarse solo
+  const [abiertaEn, setAbiertaEn] = useState<string | null>(null)
+  const compacta = angosta ? abiertaEn !== pathname : compactaGuardada
+  const alternarCompacta = () => {
+    if (angosta) return setAbiertaEn((a) => (a === pathname ? null : pathname))
+    setCompactaGuardada((c) => { localStorage.setItem(CLAVE_COMPACTA, c ? '0' : '1'); return !c })
+  }
   const enChat = pathname === '/consulta'
   const [chatMontado, setChatMontado] = useState(enChat)
   if (enChat && !chatMontado) setChatMontado(true)
@@ -131,6 +153,10 @@ function Shell() {
     localStorage.setItem(CLAVE_RECORRIDO, 'visto')
     setRecorrido(false)
   }
+
+  // cada sección (y cada expediente) abre desde arriba; los módulos dentro de un expediente mantienen el scroll
+  const pagina = pathname.split('/').slice(0, 3).join('/')
+  useEffect(() => { window.scrollTo(0, 0) }, [pagina])
 
   // la primera visita de la sesión parte en la pantalla de inicio
   if (pathname === '/' && !sessionStorage.getItem(CLAVE_INICIO)) return <Navigate to="/inicio" replace />
@@ -207,16 +233,16 @@ function Shell() {
                 <span className="punto punto--error" />Agente desconectado
               </span>
             ) : (
-              <Link to="/consulta" className="agente-estado" data-tour="agente"
-                title={iaConectada.length ? `Con sesión: ${iaConectada.map((c) => `${c.nombre} (${c.cuenta})`).join(', ')}` : 'Inicia sesión con la cuenta de tu empresa en Codex o Claude Code'}>
+              <Link to={ias != null && !iaConectada.length ? '/conectar' : '/consulta'} className="agente-estado" data-tour="agente"
+                title={iaConectada.length ? `Conectada: ${iaConectada.map((c) => `${c.nombre} (${c.cuenta})`).join(', ')}` : 'Conecta Claude Code o Codex en «Conecta tu IA», con la cuenta de tu empresa'}>
                 <span className={iaConectada.length ? 'punto' : 'punto punto--apagado'} />
-                {ias == null ? 'Revisando tu IA…' : iaConectada.length ? `Proveedor de IA conectado · ${iaConectada[0].nombre}` : 'Proveedor de IA sin sesión'}
+                {ias == null ? 'Revisando tu IA…' : iaConectada.length ? `Proveedor de IA conectado · ${iaConectada[0].nombre}` : 'Proveedor de IA desconectado'}
               </Link>
             )}
           </header>
           <div className={`contenido${enChat ? ' contenido--workbench' : ''}`} role="main">
             {!enChat && (
-              <div className="pagina" key={pathname.split('/').slice(0, 3).join('/')}>
+              <div className="pagina" key={pagina}>
                 <Outlet context={{ perfil } satisfies Ctx} />
               </div>
             )}
@@ -229,7 +255,39 @@ function Shell() {
         </div>
       </div>
       {recorrido && <Recorrido onCerrar={cerrarRecorrido} />}
+      <AvisoQuitado />
     </>
+  )
+}
+
+/** Quitar del seguimiento es de un clic: este aviso deja deshacerlo unos segundos, con etapa y notas intactas. */
+function AvisoQuitado() {
+  const quitado = useUltimoQuitado()
+  useEffect(() => {
+    if (!quitado) return
+    const reloj = setTimeout(olvidarQuitado, 8000)
+    return () => clearTimeout(reloj)
+  }, [quitado])
+  if (!quitado) return null
+  return (
+    <div className="aviso-deshacer vidrio" role="status">
+      <span>Quitaste <strong>{capitalizar(quitado.proyecto.nombre)}</strong> del seguimiento.</span>
+      <button type="button" className="btn btn--secondary btn--sm" onClick={deshacerQuitar}>Deshacer</button>
+    </div>
+  )
+}
+
+/** Una dirección que no existe (o un expediente sin código) muestra el menú y una salida, no una pantalla vacía. */
+function NoEncontrada() {
+  const { pathname } = useLocation()
+  return (
+    <section className="tarjeta vidrio">
+      <Link to="/" className="volver">← Volver a Seguimiento</Link>
+      <h2 className="tarjeta__t" style={{ marginTop: 12 }}>Esta página no existe</h2>
+      <p className="aviso aviso--caja">
+        No hay nada en «{pathname}». Revisa el enlace o busca la licitación en <Link to="/explorar">Explorar obras</Link>.
+      </p>
+    </section>
   )
 }
 
@@ -251,6 +309,7 @@ createRoot(document.getElementById('root')!).render(
           <Route path="proyecto/:codigo" element={<Expediente />} />
           <Route path="licitacion/:codigo" element={<Expediente />} />
           <Route path="caso/:caso/*" element={<Expediente />} />
+          <Route path="*" element={<NoEncontrada />} />
         </Route>
       </Routes>
     </HashRouter>

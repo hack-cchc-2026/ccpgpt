@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { recargarSeguimiento } from '../ui/seguimiento.ts'
-import { api, usePeticion, type AccionPanel, type DecisionSeguimiento, type EtapaCartera, type FilaCartera, type PanelControl as Panel } from '../api.ts'
+import {
+  completarDesdeCasos, dejarDeSeguir, moverEtapa, OPCIONES_ETAPA, recargarSeguimiento, useProyectosSeguidos, valorEtapa,
+  type EtapaProyecto, type ProyectoSeguido,
+} from '../ui/seguimiento.ts'
+import { api, EVENTO_IA, usePeticion, type AccionPanel, type DecisionSeguimiento, type EtapaCartera, type FilaCartera, type PanelControl as Panel } from '../api.ts'
 import { capitalizar, cierreRelativo, fechaCorta, montoCorto, nombrePropio } from '../formato.ts'
 import { abrirChat } from '../ui/chats.ts'
 
@@ -120,7 +123,7 @@ function Actividad({ panel }: { panel: Panel }) {
   const ir = useNavigate()
   return (
     <section className="tarjeta vidrio">
-      <h2 className="tarjeta__t">Lo último del agente</h2>
+      <h2 className="tarjeta__t">Actividad reciente</h2>
       {panel.actividad.length === 0 ? <p className="tenue">Todavía no hay revisiones ni charlas guardadas.</p> : (
         <ul className="panel-actividad">
           {panel.actividad.map((e, i) => (
@@ -141,8 +144,8 @@ function Actividad({ panel }: { panel: Panel }) {
 }
 
 function Sistema({ panel }: { panel: Panel }) {
-  const { datos: ias } = usePeticion(api.clisIA)
-  const ia = (ias ?? []).find((c) => c.sesion)
+  const { datos: ias } = usePeticion(api.clisIA, EVENTO_IA)
+  const ia = (ias ?? []).find((c) => c.sesion && c.conectada)
   const { carpeta, mop } = panel.sistema
   return (
     <section className="tarjeta vidrio">
@@ -150,7 +153,7 @@ function Sistema({ panel }: { panel: Panel }) {
       <dl className="panel-sistema">
         <div>
           <dt><span className={ia ? 'punto' : 'punto punto--apagado'} />IA de la empresa</dt>
-          <dd>{ias == null ? 'Revisando…' : ia ? `${ia.nombre} con sesión` : <Link to="/conectar">Sin sesión: conéctala</Link>}</dd>
+          <dd>{ias == null ? 'Revisando…' : ia ? `${ia.nombre} conectada` : <Link to="/conectar">Desconectada: conéctala</Link>}</dd>
         </div>
         <div>
           <dt><span className={carpeta.elegida ? 'punto' : 'punto punto--apagado'} />Carpeta de licitaciones</dt>
@@ -165,20 +168,46 @@ function Sistema({ panel }: { panel: Panel }) {
   )
 }
 
-/** ¿Postula la empresa? Es la etapa del proyecto en Seguimiento (memoria del agente, proyecto_seguido). */
-export function SelectorDecision({ codigo, valor, onCambio, onError }: {
-  codigo: string; valor: DecisionSeguimiento | null | undefined; onCambio: (d: DecisionSeguimiento | null) => void; onError: (m: string) => void
+/**
+ * ¿Postula la empresa? Es la etapa del proyecto en Seguimiento, con las mismas opciones que el expediente
+ * y leída del mismo seguimiento en vivo: así el Panel nunca muestra otra etapa que Seguimiento.
+ */
+export function SelectorDecision({ codigo, onCambio, onError }: {
+  codigo: string; valor?: DecisionSeguimiento | null; onCambio: (d: DecisionSeguimiento | null) => void; onError: (m: string) => void
 }) {
+  const seguidos = useProyectosSeguidos()
+  const seguido = seguidos.find((p) => p.codigo === codigo || p.casoId === codigo)
   return (
-    <select className="selector selector--suave" value={valor ?? ''} aria-label={`Tu decisión sobre ${codigo}`}
+    <select className="selector selector--suave" value={seguido ? valorEtapa(seguido) : ''} aria-label={`Tu decisión sobre ${codigo}`}
       onChange={(e) => {
-        const d = (e.target.value || null) as DecisionSeguimiento | null
-        api.seguir(codigo, d).then(() => { onCambio(d); void recargarSeguimiento() }).catch((err: Error) => onError(err.message))
+        const op = OPCIONES_ETAPA.find((o) => o.valor === e.target.value)
+        if (!op) {
+          dejarDeSeguir(codigo)
+          onCambio(null)
+          return
+        }
+        if (seguido) {
+          moverEtapa(seguido.codigo, op.etapa, op.resultado)
+          onCambio(decisionDeEtapa(op.etapa, op.resultado))
+          return
+        }
+        // aún no se sigue: el servidor lo crea con los datos de la ficha y luego se deja en la etapa elegida
+        api.seguir(codigo, 'en_estudio')
+          .then(() => recargarSeguimiento())
+          .then(() => { moverEtapa(codigo, op.etapa, op.resultado); onCambio(decisionDeEtapa(op.etapa, op.resultado)) })
+          .then(() => completarDesdeCasos())
+          .catch((err: Error) => onError(err.message))
       }}>
       <option value="">Sin seguimiento</option>
-      {DECISIONES.map((d) => <option key={d.id} value={d.id}>{d.texto}</option>)}
+      {OPCIONES_ETAPA.map((op) => <option key={op.valor} value={op.valor}>{op.titulo}</option>)}
     </select>
   )
+}
+
+function decisionDeEtapa(etapa: EtapaProyecto, resultado?: ProyectoSeguido['resultado']): DecisionSeguimiento {
+  if (etapa === 'oferta') return 'postular'
+  if (etapa === 'cerrada') return resultado === 'descartada' ? 'no_postular' : 'postulada'
+  return 'en_estudio'
 }
 
 function Cartera({ filas, onCambio }: { filas: FilaCartera[]; onCambio: () => void }) {

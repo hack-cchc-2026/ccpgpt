@@ -471,13 +471,13 @@ export function Expediente() {
                 type="button"
                 className="btn btn--secondary btn--sm"
                 title="Quitar de tu cartera de seguimiento"
-                onClick={() => dejarDeSeguir(codigoCanonico)}
+                onClick={(e) => { if (e.detail <= 1) dejarDeSeguir(codigoCanonico) }}
               >
                 Siguiendo ✓
               </button>
             </div>
           ) : (
-            <button type="button" className="btn btn--primary btn--sm" onClick={() => asegurarSeguimiento('estudio')}>
+            <button type="button" className="btn btn--primary btn--sm" onClick={(e) => { if (e.detail <= 1) asegurarSeguimiento('estudio') }}>
               + Seguir proyecto
             </button>
           )}

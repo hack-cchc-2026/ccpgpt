@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { useLocation } from 'react-router-dom'
-import { api, type CliIA, type ConversacionGuardada, type HerramientaChat, type OpcionRecomendada, type PreparacionRevision, type TrabajoRevision } from '../api.ts'
+import { Link, useLocation } from 'react-router-dom'
+import { api, EVENTO_IA, type CliIA, type ConversacionGuardada, type HerramientaChat, type OpcionRecomendada, type PreparacionRevision, type TrabajoRevision } from '../api.ts'
 import { fechaCorta } from '../formato.ts'
 import { escribirMemoria, unaVez, useMemoria } from '../ui/memoria.ts'
 import { alAbrirChat, avisarChatActual, avisarChats, useChatsRecientes } from '../ui/chats.ts'
@@ -64,6 +64,20 @@ const EJEMPLOS = [
   },
 ]
 
+/** El motivo del error cuando se entiende (IA desconectada, límite de uso); si es técnico, un aviso general. */
+function errorLegible(error: string): string {
+  if (/no longer supported for Gemini Code Assist/i.test(error)) {
+    return 'Google ya no permite usar Gemini CLI con cuentas personales. Hace falta una cuenta de Google Cloud o Workspace de la empresa con un proyecto de Google Cloud. Empieza una charla nueva con otra IA.'
+  }
+  if (/hit your .*limit|usage limit|rate limit|l[ií]mite de uso/i.test(error)) {
+    return 'Se acabó el límite de uso de esta IA por ahora. Prueba más tarde, o conecta otra en «Conecta tu IA» y empieza una charla nueva.'
+  }
+  if (/c[oó]digo|code \d|traceback|sigterm|\bnull\b|error:/i.test(error) || error.length > 240) {
+    return 'Blueprint se detuvo antes de terminar. Puedes volver a intentarlo.'
+  }
+  return error
+}
+
 export function Consulta() {
   const [clis, setClis] = useState<CliIA[] | null>(null)
   const [errorClis, setErrorClis] = useState<string | null>(null)
@@ -78,10 +92,14 @@ export function Consulta() {
   }, [])
   useEffect(() => {
     recargarClis()
+    window.addEventListener(EVENTO_IA, recargarClis)
+    return () => window.removeEventListener(EVENTO_IA, recargarClis)
   }, [recargarClis])
 
   const sinSesion = (clis ?? []).filter((c) => c.instalado && !c.sesion)
-  const listas = (clis ?? []).filter((c) => c.sesion)
+  const listas = (clis ?? []).filter((c) => c.sesion && c.conectada)
+  // con sesión iniciada pero desconectadas a propósito en «Conecta tu IA»
+  const desconectadas = (clis ?? []).filter((c) => c.sesion && !c.conectada)
   const ia = listas.find((c) => c.id === 'claude-code') ?? listas[0]
 
   const [sesionId, setSesionId] = useState<string | null>(null)
@@ -390,6 +408,22 @@ export function Consulta() {
     )
   }
 
+  // Tiene sesión, pero la desconectaron en «Conecta tu IA»: el copiloto respeta esa decisión.
+  if (!ia && desconectadas.length) {
+    return (
+      <section className="tarjeta vidrio sin-ia" data-tour="consulta">
+        <h2 className="tarjeta__t">El copiloto no tiene una IA conectada</h2>
+        <p className="texto">
+          El copiloto corre con Claude Code, Codex (ChatGPT) o Gemini CLI, y ninguno está conectado en «Conecta tu IA». Conecta uno ahí para seguir conversando.
+        </p>
+        <p className="tenue">
+          Al conectar eliges con qué cuenta entra cada una.
+        </p>
+        <p><Link to="/conectar" className="btn btn--primary btn--sm">Ir a Conecta tu IA</Link></p>
+      </section>
+    )
+  }
+
   if (!ia) {
     return (
       <section className="tarjeta vidrio sin-ia" data-tour="consulta">
@@ -545,7 +579,7 @@ export function Consulta() {
                       <MarkdownChat texto={textoVisible} escribiendo={m.estado === 'respondiendo'} />
                     )}
 
-                    {m.error && <p className="aviso aviso--caja" title={m.error}>Blueprint se detuvo antes de terminar. Puedes volver a intentarlo.</p>}
+                    {m.error && <p className="aviso aviso--caja" title={m.error}>{errorLegible(m.error)}</p>}
 
                     {esUltimo && !corriendo && opcionesUltimoTurno.length > 0 && (
                       <div className="chat-opciones" aria-label="Opciones recomendadas">
@@ -771,7 +805,7 @@ function BloqueHerramientas({
 }
 
 /** Inicia sesión en Claude o ChatGPT con la cuenta de la empresa, sin salir del panel. */
-function LoginIA({ cli, onListo, compacto }: { cli: CliIA; onListo: () => void; compacto?: boolean }) {
+export function LoginIA({ cli, onListo, compacto }: { cli: CliIA; onListo: () => void; compacto?: boolean }) {
   const [fase, setFase] = useState<'inicio' | 'abriendo' | 'esperando' | 'error'>('inicio')
   const [url, setUrl] = useState<string | null>(null)
   const [codigo, setCodigo] = useState('')

@@ -248,7 +248,7 @@ export function Seguimiento() {
               className={`seg-chip-sutil${mostrarRevisadas ? ' is-open' : ''}`}
               onClick={() => setMostrarRevisadas((v) => !v)}
             >
-              + {casosSinSeguir.length} revisadas por el agente
+              + {casosSinSeguir.length} {casosSinSeguir.length === 1 ? 'descargada' : 'descargadas'} por el agente
             </button>
           )}
           <div className="seg-estado-tabs" role="group" aria-label="Estado de cartera">
@@ -297,7 +297,7 @@ export function Seguimiento() {
       {mostrarRevisadas && casosSinSeguir.length > 0 && (
         <section className="seg-drawer vidrio">
           <div className="seg-drawer__cab">
-            <span className="nota">Licitaciones ya revisadas por el agente — agrega las que quieras seguir:</span>
+            <span className="nota">Licitaciones que el agente ya descargó — agrega las que quieras seguir:</span>
             <button type="button" className="enlace" onClick={() => setMostrarRevisadas(false)}>
               Ocultar
             </button>
@@ -310,7 +310,8 @@ export function Seguimiento() {
                 className="seg-chip-sutil"
                 onClick={() => seguirProyecto(proyectoDesdeCaso(c, 'estudio'))}
               >
-                + <span className="mono">{c.licitacion.codigo}</span> · {capitalizar(c.licitacion.nombre).slice(0, 38)}
+                + <span className="mono">{c.licitacion.codigo}</span> · {recortar(capitalizar(c.licitacion.nombre), 38)}
+                {c.hallazgos?.length ? <span className="tenue"> · {c.hallazgos.length} hallazgo{c.hallazgos.length === 1 ? '' : 's'}</span> : <span className="tenue"> · sin revisar</span>}
               </button>
             ))}
           </div>
@@ -333,6 +334,11 @@ export function Seguimiento() {
             </Link>
           </div>
         </section>
+      ) : busqueda.trim() && filtrados.length === 0 ? (
+        <p className="vacio">
+          Ninguna licitación {mostrarCerradas ? 'cerrada' : 'activa'} coincide con «{busqueda.trim()}».{' '}
+          <button type="button" className="enlace" onClick={() => setBusqueda('')}>Limpiar el filtro</button>
+        </p>
       ) : mostrarCerradas ? (
         cerrados.length === 0 ? (
           <p className="vacio">Todavía no tienes licitaciones marcadas como ofertadas o cerradas.</p>
@@ -686,4 +692,11 @@ function VistaTabla({
       </table>
     </section>
   )
+}
+
+/** Corta un nombre largo en la última palabra completa y marca el corte con «…». */
+function recortar(texto: string, max: number): string {
+  if (texto.length <= max) return texto
+  const corte = texto.slice(0, max).replace(/\s+\S*$/, '')
+  return `${corte || texto.slice(0, max)}…`
 }

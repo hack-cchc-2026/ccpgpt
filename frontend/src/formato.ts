@@ -67,10 +67,17 @@ export const montoCorto = (n: number | null | undefined) => {
   return `$${(m < 10 ? millonesDec : millones).format(m)} M`
 }
 
-/** Días enteros desde hoy hasta una fecha ISO (negativo si ya pasó). */
+/**
+ * Días de calendario desde hoy hasta una fecha ISO: el 21 visto el 19 es «en 2 días», a cualquier hora.
+ * Negativo si ya pasó (también si es hoy y la hora ya pasó). Es el mismo cálculo que el Panel de control.
+ */
 export const diasHasta = (iso: string) => {
-  const fin = new Date(iso.length <= 10 ? `${iso}T23:59:00` : iso).getTime()
-  return Math.floor((fin - Date.now()) / 86_400_000)
+  const fin = new Date(iso.length <= 10 ? `${iso}T23:59:00` : iso)
+  if (Number.isNaN(fin.getTime())) return Number.NaN
+  const ahora = new Date()
+  const dias = Math.round((Date.UTC(fin.getFullYear(), fin.getMonth(), fin.getDate())
+    - Date.UTC(ahora.getFullYear(), ahora.getMonth(), ahora.getDate())) / 86_400_000)
+  return dias >= 0 && fin.getTime() < ahora.getTime() ? -1 : dias
 }
 
 /** 'en 18 días', 'Cierra hoy', 'Cerró'; urgente si faltan 7 días o menos. */
