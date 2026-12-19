@@ -1147,6 +1147,9 @@ class Sesion:
         margen_meta = _numero(args, "margen_meta_pct", 8.0)
         division = _division(args)
         n_iter = _entero(args, "n_iteraciones", 3000, 100, 20_000)
+        tasa_exig = _numero(args, "tasa_exigencia_anual_pct", 15.0, minimo=0.0)
+        desfase_pago = _entero(args, "desfase_pago_meses", 1, 0, 6)
+        retencion = _numero(args, "retencion_pct", 0.05, minimo=0.0)
         usar_mercado_vivo = bool(args.get("usar_mercado_vivo", False))
         refrescar_ine = bool(args.get("refrescar_ine", False))
         max_comp = _entero(args, "max_comparables", 5, 1, 50)
@@ -1189,6 +1192,9 @@ class Sesion:
                     tipo_mandante=args.get("institucion"),
                     n_iteraciones=n_iter,
                     datos_mercado=datos_mercado,
+                    tasa_exigencia_anual_pct=tasa_exig,
+                    desfase_pago_meses=desfase_pago,
+                    retencion_pct=retencion,
                 )
             except ValueError as e:
                 raise ErrorConector(str(e)) from e
@@ -1230,6 +1236,9 @@ class Sesion:
                 margen_meta_pct=margen_meta,
                 n_iteraciones=n_iter,
                 datos_mercado=datos_mercado,
+                tasa_exigencia_anual_pct=tasa_exig,
+                desfase_pago_meses=desfase_pago,
+                retencion_pct=retencion,
             )
         except ValueError as e:
             raise ErrorConector(str(e)) from e
@@ -1243,6 +1252,28 @@ class Sesion:
             "nota": (
                 "Motor híbrido determinista (INE IPMIC + Logit M7 + Monte Carlo correlacionado). "
                 "Cita este calculo_id si usas estas cifras en un hallazgo y repite sus advertencias."
+            ),
+        }
+
+    def generar_informe_riesgo(self, args: dict) -> dict:
+        """Genera al instante un informe HTML imprimible a PDF del motor híbrido (sin LLM)."""
+        from agente.reglas.informe_riesgo import guardar_informe_html
+
+        res = self.evaluar_riesgo_hibrido(args)
+        carpeta = RAIZ / "estado" / "informes"
+        info = guardar_informe_html(
+            res,
+            carpeta,
+            nombre=_texto_opcional(args, "nombre") or res.get("nombre"),
+            mandante=_texto_opcional(args, "comprador") or res.get("mandante"),
+            calculo_id=res.get("calculo_id"),
+        )
+        return {
+            "calculo_id": res.get("calculo_id"),
+            **info,
+            "nota": (
+                "Informe HTML determinista generado y guardado localmente (listo para abrir "
+                "en navegador e imprimir/guardar como PDF)."
             ),
         }
 
@@ -1463,6 +1494,19 @@ class Sesion:
         self._guardar_antecedente("mop_vigencia_verificar", {"rut": res.get("rut")}, res, "mop")
         return res
 
+    def verificar_renac(self, rut: str, forzar_recarga: bool = False) -> dict:
+        """Consulta el RENAC (Registro Nacional de Contratistas MINVU, DS 127) por RUT."""
+        from agente.reglas.renac_minvu import verificar_renac
+
+        if not isinstance(rut, str) or not rut.strip():
+            raise ErrorConector("Indica el RUT de la empresa (ej. 76.123.456-K).")
+        try:
+            res = verificar_renac(rut, forzar_recarga=bool(forzar_recarga))
+        except ValueError as e:
+            raise ErrorConector(str(e)) from e
+        self._guardar_antecedente("renac_verificar", {"rut": res.get("rut")}, res, "renac")
+        return res
+
     def evaluar_postulacion_ofertante(self, args: dict) -> dict:
         """Cruza el perfil MOP de un RUT con licitaciones activas en Mercado Público (DS 75)."""
         from agente.reglas.postulacion_mop import evaluar_licitaciones_para_ofertante
@@ -1483,13 +1527,16 @@ class Sesion:
                 forzar_recarga_mop=forzar,
                 obtener_post=self._post,
                 obtener_get=self._get,
+                minvu=args.get("minvu"),
             )
         except ValueError as e:
             raise ErrorConector(str(e)) from e
 
-    def preparar_postulacion(self, codigo: str, rut: str | None = None) -> dict:
-        """Prepara el paquete de postulación de una licitación: ficha, admisibilidad y cruce DS 75."""
+    def preparar_postulacion(self, codigo: str, rut: str | None = None, minvu: dict | None = None) -> dict:
+        """Prepara el paquete de postulación: ficha, admisibilidad, cruce DS 75 (MOP) y DS 127 (SERVIU/MINVU)."""
+        from agente.reglas.postulacion_minvu import aplica_ds127, evaluar_ds127, monto_en_uf, parse_ds127_from_text
         from agente.reglas.postulacion_mop import evaluar_ds75, parse_ds75_from_text, verificar_vigencia_mop
+        from extractor.moneda import obtener_uf
 
         if not isinstance(codigo, str) or not codigo.strip():
             raise ErrorConector("Indica el código de la licitación en Mercado Público (ej. 5048-20-O126).")
@@ -1512,6 +1559,41 @@ class Sesion:
             req = parse_ds75_from_text(texto_ficha)
             elegibilidad_ds75 = evaluar_ds75(perfil_mop, req)
 
+        # Obras SERVIU/MINVU: exigen el Registro Nacional de Contratistas MINVU (DS 127), no el DS 75.
+        elegibilidad_ds127 = None
+        texto_ds127 = json.dumps(ficha, ensure_ascii=False)
+        res_ficha = dict(ficha.get("resumen") if isinstance(ficha.get("resumen"), dict) else ficha)
+        # El resumen no trae el monto: se toma de la foto descargada (licitacion.json).
+        try:
+            foto_lic = json.loads((self.fotos()[codigo] / "licitacion.json").read_text(encoding="utf-8"))
+        except (KeyError, OSError, ValueError):
+            foto_lic = {}
+        for clave in ("mandante", "monto_estimado_clp", "monto_estimado_original", "moneda_codigo", "moneda"):
+            if res_ficha.get(clave) is None and isinstance(foto_lic, dict) and foto_lic.get(clave) is not None:
+                res_ficha[clave] = foto_lic[clave]
+        mandante = str(res_ficha.get("mandante") or res_ficha.get("unidad_compra") or res_ficha.get("tipo_mandante") or "")
+        if aplica_ds127(mandante, texto_ds127):
+            monto_original = res_ficha.get("monto_estimado_original")
+            monto_uf = monto_en_uf(
+                res_ficha.get("monto_estimado_clp"),
+                res_ficha.get("moneda_codigo") or res_ficha.get("moneda"),
+                monto_original if isinstance(monto_original, (int, float)) else None,
+                lambda: obtener_uf(obtener=self._get),
+            )
+            perfil_renac = None
+            if minvu is None and rut and isinstance(rut, str) and rut.strip():
+                # Sin registro MINVU declarado: se consulta el RENAC en vivo (caché diaria).
+                from agente.reglas.renac_minvu import verificar_renac
+
+                try:
+                    perfil_renac = verificar_renac(rut.strip())
+                    minvu = perfil_renac.get("declaracion")
+                except ValueError:
+                    perfil_renac = None
+            elegibilidad_ds127 = evaluar_ds127(minvu, parse_ds127_from_text(texto_ds127), monto_uf)
+            if perfil_renac is not None:
+                elegibilidad_ds127["perfil_renac"] = perfil_renac
+
         salida = {
             "codigo": codigo,
             "ficha": ficha,
@@ -1519,6 +1601,7 @@ class Sesion:
             "admisibilidad": adm,
             "perfil_mop": perfil_mop,
             "elegibilidad_ds75": elegibilidad_ds75,
+            "elegibilidad_ds127": elegibilidad_ds127,
             "nota": (
                 "Paquete de postulación armado desde la ficha pública, checklist de admisibilidad y "
                 "(si se entregó RUT) cruce DS 75 contra el certificado MOP. Confirmar requisitos en las bases."

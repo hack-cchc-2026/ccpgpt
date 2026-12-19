@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { api, type CliIA } from '../api.ts'
+import { api, EVENTO_IA, type CliIA } from '../api.ts'
 import { nombrePropio } from '../formato.ts'
 import { avisarChats } from '../ui/chats.ts'
+import { errorLegible } from '../ui/errorChat.ts'
 import { etiquetaHerramienta } from '../ui/herramientas.ts'
 import type { ClienteAnalizado } from '../ui/seguimiento.ts'
 import { extraerTextoYOpciones, MarkdownChat } from './MarkdownChat.tsx'
@@ -26,11 +27,24 @@ export function ChatCliente({ codigo, organismo, cliente }: { codigo: string; or
   const abortRef = useRef<AbortController | null>(null)
   const hiloRef = useRef<HTMLDivElement | null>(null)
 
+  // La misma regla del copiloto: una IA con sesión y conectada en «Conecta tu IA», de preferencia Claude.
   useEffect(() => {
     let activo = true
-    api.clisIA()
-      .then((l) => { if (activo) setIa(l.find((c) => c.id === 'claude-code' && c.sesion) ?? null) })
-      .catch(() => { if (activo) setIa(null) })
+    const leer = () => {
+      api.clisIA()
+        .then((l) => {
+          const listas = l.filter((c) => c.sesion && c.conectada)
+          if (activo) setIa(listas.find((c) => c.id === 'claude-code') ?? listas[0] ?? null)
+        })
+        .catch(() => { if (activo) setIa(null) })
+    }
+    leer()
+    window.addEventListener(EVENTO_IA, leer)
+    return () => { activo = false; window.removeEventListener(EVENTO_IA, leer) }
+  }, [])
+
+  useEffect(() => {
+    let activo = true
     // la conversación sobre este cliente se retoma desde cualquiera de sus proyectos
     let id: string | null = null
     try { id = localStorage.getItem(clave) } catch { /* sin almacenamiento */ }
@@ -117,7 +131,7 @@ export function ChatCliente({ codigo, organismo, cliente }: { codigo: string; or
               <article key={m.id} className="msg msg--asistente">
                 {m.texto && <MarkdownChat texto={extraerTextoYOpciones(m.texto).textoVisible} escribiendo={ocupado && m === ultimo} />}
                 {m.paso && <div className="chat-pensando"><span className="punto punto--trabajando" /><span>{m.paso}</span></div>}
-                {m.error && <p className="aviso aviso--caja" title={m.error}>La respuesta se detuvo antes de terminar. Vuelve a intentarlo.</p>}
+                {m.error && <p className="aviso aviso--caja" title={m.error}>{errorLegible(m.error)}</p>}
               </article>
             ))}
           </div>

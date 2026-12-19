@@ -614,6 +614,59 @@ def _texto_ficha_para_ds75(ficha_dict: dict) -> str:
     return "\n".join(p for p in partes if p.strip())
 
 
+def _ficha_publica(codigo: str, obtener_get: Any = None) -> dict | None:
+    """Lee la ficha pública de Mercado Público sin ticket; None si no está disponible."""
+    from extractor import ficha as ficha_mod
+    from extractor.red import get as get_real
+
+    try:
+        return ficha_mod.leer((obtener_get or get_real)(ficha_mod.URL.format(codigo)), codigo)
+    except Exception:
+        return None
+
+
+def _evaluar_ds127_licitacion(
+    item: dict, minvu: Any, obtener_get: Any = None, obtener_uf: Any = None
+) -> tuple[dict, str] | None:
+    """Si la licitación es SERVIU/MINVU, la cruza contra el registro MINVU (DS 127); si no, None."""
+    from agente.reglas.postulacion_minvu import aplica_ds127, evaluar_ds127, monto_en_uf, parse_ds127_from_text
+
+    codigo = str(item.get("codigo") or "")
+    nombre = str(item.get("nombre") or "")
+    organismo = str(item.get("organismo") or item.get("comprador") or "")
+    if not aplica_ds127(organismo, nombre):
+        return None
+    f = _ficha_publica(codigo, obtener_get)
+    texto = _texto_ficha_para_ds75(f) if f else nombre
+    if f and not aplica_ds127(organismo or f.get("mandante"), texto):
+        return None
+    if callable(minvu):  # declaración perezosa: se consulta el RENAC solo si hay obras MINVU
+        minvu = minvu()
+    monto_clp = item.get("monto_clp") if isinstance(item.get("monto_clp"), (int, float)) else (f or {}).get("monto_estimado_clp")
+    monto_uf = monto_en_uf(
+        monto_clp, (f or {}).get("moneda_codigo"), (f or {}).get("monto_estimado_original"), obtener_uf
+    )
+    origen = "ficha pública MP" if f else "nombre licitación (ficha no disponible)"
+    return evaluar_ds127(minvu, parse_ds127_from_text(texto), monto_uf), origen
+
+
+def _uf_del_dia(obtener_get: Any = None) -> Any:
+    """Función perezosa que consulta la UF una sola vez (mindicador.cl)."""
+    memo: dict[str, Any] = {}
+
+    def _f() -> dict | None:
+        if "uf" not in memo:
+            from extractor.moneda import obtener_uf
+
+            try:
+                memo["uf"] = obtener_uf(obtener=obtener_get) if obtener_get else obtener_uf()
+            except Exception:
+                memo["uf"] = None
+        return memo["uf"]
+
+    return _f
+
+
 def _obtener_requisitos_ds75_ficha(codigo: str, nombre: str, obtener_get: Any = None) -> tuple[dict, str]:
     """Obtiene requisitos DS 75 desde caché SQLite o leyendo la ficha pública sin ticket."""
     cacheado = _ds75_cache_get(codigo)
@@ -646,8 +699,14 @@ def evaluar_licitaciones_para_ofertante(
     forzar_recarga_mop: bool = False,
     obtener_post: Any = None,
     obtener_get: Any = None,
+    minvu: Any = None,
+    obtener_uf: Any = None,
 ) -> dict:
-    """Cruza perfil MOP del RUT contra licitaciones activas en Mercado Público (sin ticket)."""
+    """Cruza el perfil del RUT contra licitaciones activas en Mercado Público (sin ticket).
+
+    Las obras SERVIU/MINVU se cruzan contra la inscripción MINVU declarada (`minvu`, DS 127);
+    el resto, contra el certificado MOP (DS 75).
+    """
     from extractor.busqueda import ErrorBusqueda, buscar
     from extractor.red import ErrorRed, get as get_real, post_buscador
 
@@ -679,6 +738,19 @@ def evaluar_licitaciones_para_ofertante(
         }
 
     resultados = (busq.get("resultados") or [])[:limite_seguro]
+    uf_fn = obtener_uf or _uf_del_dia(obtener_get)
+    renac: dict[str, Any] = {}
+    if minvu is None:
+        # Sin registro MINVU declarado: se consulta el RENAC por RUT la primera vez que aparece una obra SERVIU/MINVU.
+        def minvu() -> dict | None:  # noqa: F811
+            if "perfil" not in renac:
+                from agente.reglas.renac_minvu import verificar_renac
+
+                try:
+                    renac["perfil"] = verificar_renac(rut)
+                except ValueError:
+                    renac["perfil"] = None
+            return (renac["perfil"] or {}).get("declaracion")
     evaluadas: list[dict[str, Any]] = []
     elegibles = 0
     con_brecha = 0
@@ -687,8 +759,12 @@ def evaluar_licitaciones_para_ofertante(
     for item in resultados:
         codigo = str(item.get("codigo") or "")
         nombre = str(item.get("nombre") or "")
-        req, origen = _obtener_requisitos_ds75_ficha(codigo, nombre, obtener_get=obtener_get)
-        ev = evaluar_ds75(perfil, req)
+        ds127 = _evaluar_ds127_licitacion(item, minvu, obtener_get=obtener_get, obtener_uf=uf_fn)
+        if ds127 is not None:
+            ev, origen = ds127
+        else:
+            req, origen = _obtener_requisitos_ds75_ficha(codigo, nombre, obtener_get=obtener_get)
+            ev = {"regimen": "DS 75", **evaluar_ds75(perfil, req)}
         cl = ev["clasificacion"]
         if cl == "elegible":
             elegibles += 1
@@ -725,6 +801,7 @@ def evaluar_licitaciones_para_ofertante(
 
     return {
         "perfil_mop": perfil,
+        "perfil_renac": renac.get("perfil"),
         "filtros": {"palabra_clave": kw or "obras", "region": region or None, "limite": limite_seguro},
         "resumen": {
             "total": len(evaluadas),
@@ -734,7 +811,8 @@ def evaluar_licitaciones_para_ofertante(
         },
         "licitaciones": evaluadas,
         "advertencia_ds75": (
-            "Requisitos DS 75 detectados por regex sobre la ficha pública de Mercado Público; "
-            "no se excluye ninguna licitación. Confirmar siempre en las bases administrativas."
+            "Requisitos DS 75 (MOP) y DS 127 (SERVIU/MINVU) detectados por regex sobre la ficha pública de "
+            "Mercado Público; el registro MINVU es el que declaró la empresa. No se excluye ninguna licitación. "
+            "Confirmar siempre en las bases administrativas."
         ),
     }

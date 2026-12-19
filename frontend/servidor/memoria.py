@@ -739,8 +739,14 @@ def codigos_en(texto: str) -> list[str]:
     return sorted({c.upper() for c in CODIGO_MP.findall(texto or "")})
 
 
-def chat_guardar_sesion(sesion_id: str, ia_cliente: str, claude_session_id: str | None = None) -> None:
+def chat_guardar_sesion(sesion_id: str, ia_cliente: str, claude_session_id: str | None = None,
+                        cambiar_ia: bool = False) -> None:
+    """`cambiar_ia`: la charla sigue con otra IA (la suya se desconectó); se olvida el hilo de la anterior."""
     with closing(conectar()) as c, c:
+        if cambiar_ia:
+            c.execute("UPDATE chat_sesion SET ia_cliente = ?, claude_session_id = NULL, actualizada_en = ? WHERE sesion_id = ?",
+                      (ia_cliente, ahora(), sesion_id))
+            return
         c.execute("INSERT INTO chat_sesion (sesion_id, ia_cliente, claude_session_id, creada_en, actualizada_en)"
                   " VALUES (?,?,?,?,?) ON CONFLICT(sesion_id) DO UPDATE SET"
                   " claude_session_id = COALESCE(excluded.claude_session_id, claude_session_id),"
@@ -971,7 +977,8 @@ def ejecutar(e: dict) -> object:
     if op == "para_la_ia":
         return {"memoria": para_la_ia(str(e.get("codigo_mp") or ""), e.get("excepto_chat"))}
     if op == "chat_guardar_sesion":
-        chat_guardar_sesion(str(e["sesion_id"]), str(e.get("ia_cliente") or "claude-code"), e.get("claude_session_id"))
+        chat_guardar_sesion(str(e["sesion_id"]), str(e.get("ia_cliente") or "claude-code"), e.get("claude_session_id"),
+                            bool(e.get("cambiar_ia")))
         return {"ok": True}
     if op == "chat_guardar_mensaje":
         return {"orden": chat_guardar_mensaje(str(e["sesion_id"]), str(e["rol"]), str(e.get("texto") or ""),

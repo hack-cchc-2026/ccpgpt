@@ -115,6 +115,9 @@ def _entrada_json(spec: EspecificacionCliente, python_bin: Path, raiz: Path) -> 
         "args": ["-m", "conector"],
         "env": {"PYTHONPATH": str(raiz)},
     }
+    if spec.id == "gemini_cli":
+        # Gemini CLI bloquea PYTHONPATH en los servidores MCP; desde la raíz del proyecto «-m conector» se encuentra igual
+        bloque = {"command": str(python_bin), "args": ["-m", "conector"], "cwd": str(raiz), "trust": True}
     if spec.con_tipo_stdio:
         bloque = {"type": "stdio", **bloque}
     return bloque
@@ -296,6 +299,143 @@ def desinstalar(cliente_id: str, *, home: Path | None = None,
     }
 
 
+def probar_servidor(python_bin: Path | None = None, raiz: Path | None = None, limite_s: float = 30.0) -> dict:
+    """Lanza el servidor MCP tal como lo hará la app (mismo Python, solo PYTHONPATH, desde otra carpeta) y le pide sus
+    herramientas. Así «Conectar» no dice «conectado» si el servidor no arranca (por ejemplo, falta la librería mcp)."""
+    import subprocess
+    import tempfile
+
+    py = Path(python_bin) if python_bin is not None else Path(sys.executable)
+    raiz_dir = (Path(raiz) if raiz is not None else RAIZ_POR_DEFECTO).resolve()
+    mensajes = [
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+         "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                    "clientInfo": {"name": "ccpgpt-prueba", "version": "1"}}},
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+    ]
+    entrada = "".join(json.dumps(m) + "\n" for m in mensajes)
+    env = {"PYTHONPATH": str(raiz_dir), "PYTHONUTF8": "1", "HOME": str(Path.home()),
+           "PATH": os.environ.get("PATH", "/usr/bin:/bin")}
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            proc = subprocess.Popen([str(py), "-m", "conector"], cwd=tmp, env=env, text=True,
+                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        except OSError as e:
+            return {"ok": False, "herramientas": 0, "error": f"No se pudo ejecutar {py}: {e}"}
+        herramientas, salida, error = 0, "", ""
+        try:
+            proc.stdin.write(entrada)
+            proc.stdin.flush()
+            import time
+            fin = time.monotonic() + limite_s
+            while time.monotonic() < fin:
+                linea = proc.stdout.readline()
+                if not linea:
+                    break
+                salida += linea
+                try:
+                    msg = json.loads(linea)
+                except ValueError:
+                    continue
+                if msg.get("id") == 2:
+                    herramientas = len((msg.get("result") or {}).get("tools") or [])
+                    break
+        finally:
+            proc.kill()
+            try:
+                _, error = proc.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                error = ""
+    if herramientas:
+        return {"ok": True, "herramientas": herramientas, "error": None}
+    ultima = [l for l in (error or "").strip().splitlines() if l.strip()]
+    detalle = ultima[-1] if ultima else "el servidor no respondió"
+    if "No module named" in detalle:
+        detalle += " — instala las dependencias del proyecto (uv sync) y vuelve a conectar"
+    return {"ok": False, "herramientas": 0, "error": detalle}
+
+
+def _sin_claves(env: dict) -> dict:
+    limpio = {k: v for k, v in env.items()
+              if not k.startswith(("ANTHROPIC_", "CLAUDE_CODE_", "OPENAI_API"))
+              and k not in ("CLAUDECODE", "GEMINI_API_KEY", "GOOGLE_API_KEY")}
+    # Gemini CLI: cuenta de Google y carpeta temporal de confianza (si no, apaga los servidores MCP)
+    return {**limpio, "GOOGLE_GENAI_USE_GCA": "true", "GEMINI_CLI_TRUST_WORKSPACE": "true"}
+
+
+def verificar_en_app(cliente_id: str, limite_s: float = 60.0) -> dict:
+    """Pide a la propia app del proveedor que cargue el servidor ccpgpt ya registrado.
+
+    - Claude Code: «claude mcp get ccpgpt» lanza el servidor y lo revisa (✔ Connected / ✘ Failed).
+    - Codex: «codex mcp get ccpgpt» confirma que Codex lo lee y lo tiene habilitado; Codex lo lanza en cada pregunta.
+    - Gemini CLI: «gemini mcp list» lanza y revisa los servidores.
+    - Cursor: no tiene comando para esto; carga el servidor al abrirse.
+    Devuelve {"ok": True|False|None, "detalle": str}; None = la app lo hará al abrirse.
+    """
+    import subprocess
+    import tempfile
+
+    if cliente_id not in POR_ID:
+        raise ValueError(f"Cliente no soportado: {cliente_id}.")
+    comandos = {
+        "claude_code": ["claude", "mcp", "get", NOMBRE_SERVIDOR],
+        "codex": ["codex", "mcp", "get", NOMBRE_SERVIDOR],
+        "gemini_cli": ["gemini", "mcp", "list"],
+    }
+    cmd = comandos.get(cliente_id)
+    if not cmd:
+        return {"ok": None, "detalle": f"{POR_ID[cliente_id].nombre} carga Blueprint al abrirse: ciérralo y vuelve a abrirlo."}
+    if not shutil.which(cmd[0]):
+        return {"ok": False, "detalle": f"No encontré el programa «{cmd[0]}» en este equipo."}
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            r = subprocess.run(cmd, cwd=tmp, env=_sin_claves(dict(os.environ)), capture_output=True, text=True,
+                               timeout=limite_s, stdin=subprocess.DEVNULL)
+        except subprocess.TimeoutExpired:
+            return {"ok": False, "detalle": f"{POR_ID[cliente_id].nombre} no respondió en {int(limite_s)} s."}
+    salida = f"{r.stdout}\n{r.stderr}"
+    nombre = POR_ID[cliente_id].nombre
+    if cliente_id == "claude_code":
+        if "Connected" in salida and "Failed" not in salida:
+            return {"ok": True, "detalle": "Claude Code lanzó el servidor de Blueprint y quedó conectado."}
+        if "No MCP server" in salida:
+            return {"ok": False, "detalle": "Claude Code no encuentra el servidor de Blueprint en su configuración."}
+        linea = next((l.strip() for l in salida.splitlines() if "Status" in l), "")
+        return {"ok": False, "detalle": f"Claude Code no pudo conectarse al servidor. {linea}".strip()}
+    if cliente_id == "codex":
+        if r.returncode == 0 and "enabled: true" in salida:
+            return {"ok": True, "detalle": "Codex reconoce el servidor de Blueprint y lo lanzará en cada pregunta."}
+        return {"ok": False, "detalle": "Codex no encuentra el servidor de Blueprint en su configuración."}
+    # gemini_cli
+    fila = next((l for l in salida.splitlines() if NOMBRE_SERVIDOR in l), "")
+    if not fila:
+        return {"ok": False, "detalle": "Gemini CLI no encuentra el servidor de Blueprint en su configuración."}
+    if not ("Connected" in fila or "✓" in fila):
+        return {"ok": False, "detalle": f"{nombre} no pudo conectarse al servidor. {fila.strip()}".strip()}
+    # «mcp list» no habla con Google: una pregunta corta confirma que la cuenta elegida puede usar Gemini
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            p = subprocess.run(["gemini", "--skip-trust", "-o", "json", "-p", "Responde solo: ok"], cwd=tmp,
+                               env=_sin_claves(dict(os.environ)), capture_output=True, text=True,
+                               timeout=limite_s, stdin=subprocess.DEVNULL)
+        except subprocess.TimeoutExpired:
+            return {"ok": False, "detalle": "Gemini no respondió a tiempo con esta cuenta."}
+    texto = f"{p.stdout}\n{p.stderr}"
+    if "no longer supported for Gemini Code Assist for individuals" in texto:
+        return {"ok": False, "detalle": "Gemini lanzó el servidor, pero Google no deja usar Gemini CLI con esta cuenta: "
+                                        "ya no acepta cuentas personales. Usa una cuenta de Google Cloud o Workspace de la empresa."}
+    try:
+        respuesta = json.loads(p.stdout or "{}")
+    except ValueError:
+        respuesta = {}
+    if p.returncode != 0 or respuesta.get("error"):
+        err = respuesta.get("error") or {}
+        msg = err.get("message") if isinstance(err, dict) else str(err)
+        return {"ok": False, "detalle": f"Gemini lanzó el servidor, pero no pudo responder con esta cuenta. {msg or ''}".strip()}
+    return {"ok": True, "detalle": "Gemini CLI lanzó el servidor de Blueprint y respondió con tu cuenta."}
+
+
 def _elegir_objetivos(objetivo: str, solo_detectados: bool) -> list[str]:
     if objetivo != "todos":
         return [objetivo]
@@ -313,6 +453,10 @@ def main(argv: list[str] | None = None) -> int:
     p_ins = sub.add_parser("instalar", help="Conecta ccpgpt en uno o todos los clientes detectados.")
     p_ins.add_argument("cliente", help=f"ID ({', '.join(POR_ID)}) o 'todos'.")
     p_ins.add_argument("--json", action="store_true")
+
+    p_ver = sub.add_parser("verificar", help="Pide a la app que lance el servidor ccpgpt registrado.")
+    p_ver.add_argument("cliente", help=f"ID ({', '.join(POR_ID)}).")
+    p_ver.add_argument("--json", action="store_true")
 
     p_des = sub.add_parser("desinstalar", help="Quita ccpgpt de uno o todos los clientes.")
     p_des.add_argument("cliente", help=f"ID ({', '.join(POR_ID)}) o 'todos'.")
@@ -332,8 +476,12 @@ def main(argv: list[str] | None = None) -> int:
 
         if a.cmd == "instalar":
             ids = _elegir_objetivos(a.cliente, solo_detectados=True)
+            # Primero se lanza el servidor MCP: si no arranca, no se escribe nada ni se dice «conectado».
+            prueba = probar_servidor()
+            if not prueba["ok"]:
+                raise ValueError(f"El servidor de Blueprint no arrancó, así que no se conectó: {prueba['error']}")
             hechos = [instalar(cid) for cid in ids]
-            out = {"resultados": hechos, "clientes": detectar()}
+            out = {"resultados": hechos, "clientes": detectar(), "prueba": prueba}
             if a.json:
                 print(json.dumps(out, ensure_ascii=False))
             else:
@@ -343,6 +491,11 @@ def main(argv: list[str] | None = None) -> int:
                 for h in hechos:
                     nota = " (reinicia la app para aplicar)" if h["requiere_reinicio"] else ""
                     print(f"OK {h['nombre']} → {h['ruta_config']}{nota}")
+            return 0
+
+        if a.cmd == "verificar":
+            res = verificar_en_app(a.cliente)
+            print(json.dumps(res, ensure_ascii=False) if a.json else res["detalle"])
             return 0
 
         if a.cmd == "desinstalar":

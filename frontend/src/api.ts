@@ -2,6 +2,8 @@
 import type { ClienteAnalizado } from './ui/seguimiento.ts'
 import type { Decision } from './decisiones.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { leerEmpresaMOP } from './ui/empresa.ts'
+import type { PerfilRENAC } from './ui/minvu.ts'
 
 export type Perfil = 'mandante' | 'ofertante'
 export type ModoCliente = 'vivo' | 'repetir' | 'simulado'
@@ -103,6 +105,10 @@ export interface ClienteIA {
 export interface RespuestaConector {
   resultados: { id: string; nombre: string; accion: string; ruta_config: string; respaldo: string | null; requiere_reinicio: boolean }[]
   clientes: ClienteIA[]
+  /** Al conectar: el servidor MCP se lanzó y respondió con estas herramientas. */
+  prueba?: { ok: boolean; herramientas: number; error: string | null }
+  /** Al desconectar: respuestas y revisiones de esa IA que se cortaron. */
+  agentes_detenidos?: number
 }
 
 // --- Chat agéntico multi-turno (SSE sobre Claude Code + MCP ccpgpt) ---
@@ -172,14 +178,31 @@ export interface LicitacionEvaluadaMOP {
   fecha_cierre?: string | null
   reclamos_pago_12m?: number | null
   origen_ds75?: string
+  /** DS 75 (Registro MOP) o DS 127 (Registro MINVU, obras SERVIU/MINVU). */
+  regimen?: 'DS 75' | 'DS 127'
+  monto_uf?: number | null
+  tope_uf?: number | null
   clasificacion: ClasificacionDS75
   etiqueta: string
   motivo: string
   requisitos_ds75: RequisitosDS75
 }
 
+export interface ElegibilidadDS127 {
+  regimen: 'DS 127'
+  clasificacion: ClasificacionDS75
+  etiqueta: string
+  motivo: string
+  requisitos_ds75: RequisitosDS75
+  monto_uf: number | null
+  tope_uf: number | null
+  /** Si no había registro MINVU declarado, la consulta en vivo al RENAC que se usó. */
+  perfil_renac?: PerfilRENAC | null
+}
+
 export interface ResultadoEvaluacionPostulacion {
   perfil_mop: PerfilMOP
+  perfil_renac?: PerfilRENAC | null
   filtros: { palabra_clave: string; region: string | null; limite: number }
   resumen: { total: number; elegibles: number; con_brecha: number; revisar_bases: number }
   licitaciones: LicitacionEvaluadaMOP[]
@@ -200,6 +223,8 @@ export interface PaquetePostulacion {
     motivo: string
     requisitos_ds75: RequisitosDS75
   } | null
+  /** Solo en obras SERVIU/MINVU: cruce contra el Registro de Contratistas MINVU declarado. */
+  elegibilidad_ds127?: ElegibilidadDS127 | null
   nota?: string
 }
 
@@ -377,6 +402,8 @@ export interface TrabajoRevision {
 export type EstadoLogin = { estado: 'sin_iniciar' | 'esperando' | 'listo' | 'error'; url: string | null; mensaje?: string }
 
 /** App de IA con línea de comandos: trabaja con la cuenta del usuario, sin clave de API. */
+export type CuentaIA = { sesion: boolean; email: string | null; nombre: string | null; plan: string | null; organizacion: string | null }
+
 export type CliIA = {
   id: string
   nombre: string
@@ -384,6 +411,8 @@ export type CliIA = {
   instalado: boolean
   sesion: boolean
   iniciar: string
+  /** Conectada en «Conecta tu IA»: si la desconectan ahí, Blueprint tampoco la usa. */
+  conectada?: boolean
 }
 
 
@@ -432,17 +461,163 @@ export interface EntradaRiesgo {
   reajuste?: boolean
   competidores?: number
   margen_meta?: number
+  exigencia_pct?: number
+  desfase_pago_meses?: number
+  retencion_pct?: number
 }
 
 export interface PuntoCurva {
   razon_sobre_presupuesto_actualizado: number
+  razon_sobre_presupuesto_oficial?: number
   oferta_clp: number
   prob_ganar_pct: number
+  prob_desierta_pct?: number
   margen_esperado_pct: number
   margen_esperado_clp: number
   margen_p10_pct: number
   prob_perdida_si_gana_pct: number
   valor_esperado_clp: number
+}
+
+export interface VariableArana {
+  id: string
+  nombre: string
+  categoria: string
+  peso_efectivo_costo_pct: number
+  quiebre_margen_cero_pct: number
+  quiebre_van_cero_pct?: number | null
+  quiebre_texto: string
+  margen_en_mas_30_pct: number
+  margen_en_mas_30_clp: number
+  pierde_si_sube_30pct: boolean
+  accion_sugerida: string
+  puntos: { variacion_pct: number; margen_pct: number; margen_clp: number }[]
+}
+
+export interface SensibilidadArana {
+  metodo: string
+  variaciones_pct: number[]
+  margen_base_pct: number
+  margen_base_clp: number
+  variable_critica_especifica: {
+    id: string; nombre: string; quiebre_margen_cero_pct: number; accion_sugerida: string
+  } | null
+  alertas_alza_30pct: {
+    id: string; nombre: string; quiebre_margen_cero_pct: number
+    margen_en_mas_30_pct: number; margen_en_mas_30_clp: number; accion_sugerida: string
+  }[]
+  variables: VariableArana[]
+}
+
+export type SeveridadMatriz = 'critico' | 'alto' | 'medio' | 'bajo'
+
+export interface RiesgoMatrizItem {
+  id: string
+  nombre: string
+  categoria: string
+  probabilidad_pct: number
+  probabilidad_nivel: 'alta' | 'media' | 'baja'
+  impacto_p90_margen_pp: number
+  impacto_p90_clp: number
+  impacto_nivel: 'bajo' | 'medio' | 'alto'
+  severidad: SeveridadMatriz
+  puntaje_0_100: number
+  factor_dominante: string
+  criterio_probabilidad: string
+  mitigacion: string
+  base?: 'datos' | 'supuesto_editable'
+}
+
+export interface MatrizRiesgo {
+  resumen: {
+    puntaje_riesgo_total_0_100: number
+    conteo_severidad: Record<SeveridadMatriz, number>
+    riesgo_principal: {
+      id: string; nombre: string; severidad: SeveridadMatriz; puntaje_0_100: number
+      impacto_p90_margen_pp: number; impacto_p90_clp: number
+    }
+  }
+  celdas_3x3: Record<'alta' | 'media' | 'baja', Record<'bajo' | 'medio' | 'alto', string[]>>
+  riesgos: RiesgoMatrizItem[]
+}
+
+export interface ReduccionIncertidumbre {
+  principio: string
+  accion_mayor_reduccion: {
+    id: string; nombre: string; reduccion_amplitud_pp: number; reduccion_amplitud_pct: number
+    mejora_p10_pp: number; reduccion_prob_perdida_pp: number
+  } | null
+  palancas: {
+    id: string; nombre: string; tipo: string; ya_aplicada: boolean
+    reduccion_amplitud_pp: number; reduccion_amplitud_pct: number
+    mejora_p10_pp: number; reduccion_prob_perdida_pp: number
+  }[]
+}
+
+export interface InformeRiesgoRespuesta {
+  archivo_sugerido: string
+  generado_ms: number
+  html: string
+  resumen: {
+    codigo: string
+    nombre: string
+    semaforo_integrado: SemaforoIntegrado
+    veredicto: string
+    puntaje_riesgo_total_0_100: number
+    margen_esperado_pct: number | null
+    prob_perdida_pct: number | null
+    variables_en_perdida_con_alza_30pct: string[]
+  }
+}
+
+export interface FlujoCajaMensualItem {
+  mes: number
+  avance_curva_s_pct: number
+  ingresos_edp_clp: number
+  retencion_devuelta_clp: number
+  egresos_clp: number
+  flujo_neto_clp: number
+  caja_acumulada_clp: number
+  flujo_descontado_clp: number
+}
+
+export interface FlujoCajaVan {
+  metodo: string
+  parametros: {
+    tasa_exigencia_anual_pct: number
+    tasa_mensual_equivalente_pct: number
+    desfase_pago_meses: number
+    retencion_pct: number
+    plazo_obra_meses: number
+    horizonte_caja_meses: number
+  }
+  resumen: {
+    van_base_clp: number
+    van_base_sobre_oferta_pct: number
+    van_esperado_clp: number
+    van_esperado_sobre_oferta_pct: number
+    van_mediano_clp: number
+    van_p10_clp: number
+    van_p90_clp: number
+    cvar_10_van_clp: number
+    prob_van_negativo_pct: number
+    vp_ingresos_clp: number
+    vp_egresos_base_clp: number
+    capital_trabajo_max_clp: number
+    mes_mayor_exposicion: number
+    mes_recuperacion_caja: number | null
+    tir_anual_base_pct: number | null
+    crea_valor_esperado: boolean
+  }
+  sensibilidad_exigencia: {
+    tasa_exigencia_anual_pct: number
+    tasa_mensual_pct: number
+    van_base_clp: number
+    van_esperado_clp: number
+    crea_valor: boolean
+    es_actual: boolean
+  }[]
+  flujo_mensual: FlujoCajaMensualItem[]
 }
 
 export interface ResultadoRiesgo {
@@ -456,12 +631,19 @@ export interface ResultadoRiesgo {
   } | null
   codigo: string
   semaforo_integrado: SemaforoIntegrado
+  motivos_semaforo?: string[]
   parametros_simulacion: {
+    presupuesto_oficial_clp?: number
     presupuesto_actualizado_clp: number; oferta_evaluada_clp: number; razon_oferta_sobre_actualizado: number
     costo_esperado_base_clp: number; costo_ofertar_clp: number; plazo_meses: number; tipo_contrato: string
+    reajuste_polinomico?: boolean; cobertura_reajuste?: number; peso_materiales?: number
     n_competidores_esperados: number; origen_competencia: string; n_iteraciones: number
   }
   desierta_m7: { probabilidad: number; veces_tasa_base: number; nivel: NivelM7; unidad_conocida: boolean; institucion_usada: string; contribuciones: Record<string, number> }
+  desierta_brecha_o1?: {
+    disponible: boolean; probabilidad: number | null; tasa_base_o1?: number; veces_tasa_base?: number
+    nivel: NivelM7 | null; confianza: string; advertencia?: string | null
+  }
   probabilidad_ganar: { prob_ganar: number; estado: string; advertencia: string | null }
   monte_carlo_oferta: {
     margen_planificado_pct: number; margen_esperado_pct: number; margen_esperado_clp: number; margen_mediano_pct: number
@@ -469,6 +651,10 @@ export interface ResultadoRiesgo {
     prob_perdida_pct: number; prob_bajo_meta_pct: number; margen_meta_pct: number
     tornado_spearman: { factor: string; descripcion: string; correlacion_spearman: number; impacto_absoluto: number }[]
   }
+  flujo_caja_van?: FlujoCajaVan
+  sensibilidad_arana?: SensibilidadArana
+  matriz_riesgo?: MatrizRiesgo
+  reduccion_incertidumbre?: ReduccionIncertidumbre
   valor_esperado_oferta: { valor_esperado_clp: number; conviene_ofertar_por_ve: boolean }
   recomendaciones_precio: { optimo_valor_esperado: PuntoCurva; conservador_max_15pct_perdida: PuntoCurva }
   curva_valor_esperado: PuntoCurva[]
@@ -499,8 +685,15 @@ export const api = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ cliente }),
-    }),
+    }).finally(avisarCambioIA),
   clisIA: () => pedir<CliIA[]>('/api/ia/clis'),
+  cuentaIA: (cliente: string) => pedir<CuentaIA>(`/api/ia/cuenta?cliente=${encodeURIComponent(cliente)}`),
+  cerrarSesionIA: (cliente: string) =>
+    pedir<{ ok: boolean }>('/api/ia/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cliente }) }),
+  verificarIA: (cliente: string) =>
+    pedir<{ ok: boolean | null; detalle: string }>('/api/conector/verificar', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cliente }),
+    }),
   prepararRevision: (codigo: string) => pedir<PreparacionRevision>('/api/revision/preparar', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ codigo }),
   }),
@@ -568,12 +761,18 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(entrada),
     }),
+  generarInformeRiesgo: (entrada: EntradaRiesgo & { resultado?: ResultadoRiesgo }) =>
+    pedir<InformeRiesgoRespuesta>('/api/riesgo/informe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(entrada),
+    }),
   desconectarIA: (cliente: string) =>
     pedir<RespuestaConector>('/api/conector/desinstalar', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ cliente }),
-    }),
+    }).finally(avisarCambioIA),
   crearSesionChat: (cliente = 'claude-code') =>
     pedir<SesionChatAPI>('/api/chat/sesiones', {
       method: 'POST',
@@ -604,6 +803,12 @@ export const api = {
   conversacion: (sesionId: string) => pedir<ConversacionGuardada>(`/api/chat/conversaciones/${encodeURIComponent(sesionId)}`),
   eliminarSesionChat: (sesionId: string) =>
     pedir<{ ok: boolean }>(`/api/chat/sesiones/${encodeURIComponent(sesionId)}`, { method: 'DELETE' }),
+  verificarRENAC: (rut: string, forzarRecarga = false) =>
+    pedir<PerfilRENAC>('/api/postulacion/renac', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rut, forzar_recarga: forzarRecarga }),
+    }),
   verificarVigenciaMOP: (rut: string, forzarRecarga = false) =>
     pedir<PerfilMOP>('/api/postulacion/vigencia', {
       method: 'POST',
@@ -620,13 +825,13 @@ export const api = {
     pedir<ResultadoEvaluacionPostulacion>('/api/postulacion/evaluar', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(params),
+      body: JSON.stringify({ ...params, minvu: leerEmpresaMOP().minvu }),
     }),
   prepararPostulacion: (codigo: string, rut?: string) =>
     pedir<PaquetePostulacion>('/api/postulacion/preparar', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ codigo, rut: rut || undefined }),
+      body: JSON.stringify({ codigo, rut: rut || undefined, minvu: leerEmpresaMOP().minvu }),
     }),
   /** Envía un mensaje en una sesión y entrega cada evento SSE del agente en vivo. */
   enviarMensajeChat: async (
@@ -688,13 +893,24 @@ export const api = {
   },
 }
 
-export function usePeticion<T>(f: () => Promise<T>) {
+/** Se emite al conectar o desconectar una IA en «Conecta tu IA»: quien muestre su estado lo vuelve a pedir. */
+export const EVENTO_IA = 'ccpgpt:ia-cambio'
+function avisarCambioIA() {
+  window.dispatchEvent(new Event(EVENTO_IA))
+}
+
+/** Pide una vez al montar; con `recargarCon`, vuelve a pedir cada vez que ocurre ese evento de window. */
+export function usePeticion<T>(f: () => Promise<T>, recargarCon?: string) {
   const [datos, setDatos] = useState<T | null>(null)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
-    f().then(setDatos).catch((e) => setError(String(e.message ?? e)))
+    const pedirYa = () => f().then((d) => { setDatos(d); setError(null) }).catch((e) => setError(String(e.message ?? e)))
+    pedirYa()
+    if (!recargarCon) return
+    window.addEventListener(recargarCon, pedirYa)
+    return () => window.removeEventListener(recargarCon, pedirYa)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [recargarCon])
   return { datos, error }
 }
 

@@ -136,7 +136,7 @@ function FilaCharla({ c, archivada, onCambio }: {
         ) : (
           <button type="button" className="charla__titulo" onClick={abrir}>{c.titulo ?? 'Conversación'}</button>
         )}
-        {c.fragmento && <p className="charla__fragmento">{c.fragmento}</p>}
+        {c.fragmento && <p className="charla__fragmento">{sinMarkdown(c.fragmento)}</p>}
         <p className="charla__meta">
           {fechaCorta(c.actualizada_en, true)}
           {c.n_mensajes ? ` · ${c.n_mensajes} mensajes` : ''}
@@ -151,4 +151,13 @@ function FilaCharla({ c, archivada, onCambio }: {
       </div>
     </li>
   )
+}
+
+/** El extracto de la búsqueda viene del texto de la charla en markdown: se muestra sin asteriscos ni almohadillas. */
+function sinMarkdown(texto: string): string {
+  return texto
+    .replace(/\*\*|__|`/g, '')
+    .replace(/(^|\s)[*_](\S)/g, '$1$2')
+    .replace(/(^|\n)\s*#{1,6}\s+/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
 }

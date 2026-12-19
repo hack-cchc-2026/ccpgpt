@@ -18,8 +18,13 @@ import sys
 from datetime import date
 
 import memoria
+from agente.reglas.informe_riesgo import construir_informe_html
 from agente.reglas.presupuesto import actualizar_presupuesto_global
-from agente.reglas.riesgo_hibrido import evaluar_desierta_m7, evaluar_riesgo_hibrido
+from agente.reglas.riesgo_hibrido import (
+    _normalizar_institucion_m7,
+    evaluar_desierta_m7,
+    evaluar_riesgo_hibrido,
+)
 
 EDIFICACION = re.compile(
     r"ESCUELA|LICEO|COLEGIO|JARD[IÍ]N|SALA CUNA|CESFAM|CECOSF|HOSPITAL|CONSULTORIO|EDIFICIO|"
@@ -65,8 +70,14 @@ def _evaluar(e: dict) -> dict:
     base = presente["monto_actualizado_clp"] if presente else monto
 
     oferta_pct = e.get("oferta_pct")
+    inst = _normalizar_institucion_m7(None, e.get("organismo"))
+    tipo_mandante = inst if inst != "Otra" else None
+    tasa_exig = float(e["exigencia_pct"]) if e.get("exigencia_pct") is not None else 15.0
+    desfase_pago = int(e["desfase_pago_meses"]) if e.get("desfase_pago_meses") is not None else 1
+    retencion = float(e["retencion_pct"]) if e.get("retencion_pct") is not None else 0.05
     res = evaluar_riesgo_hibrido(
         presupuesto_actualizado_clp=base,
+        presupuesto_oficial_clp=float(monto),
         codigo=e["codigo"],
         division=division,
         oferta_clp=base * oferta_pct if oferta_pct else None,
@@ -76,8 +87,12 @@ def _evaluar(e: dict) -> dict:
         reajuste_polinomico=bool(e.get("reajuste")),
         n_competidores=int(e["competidores"]) if e.get("competidores") else None,
         margen_meta_pct=float(e.get("margen_meta") or 8.0),
+        tipo_mandante=tipo_mandante,
         mandante=e.get("organismo"),
-        n_iteraciones=2000,
+        n_iteraciones=3000,
+        tasa_exigencia_anual_pct=tasa_exig,
+        desfase_pago_meses=desfase_pago,
+        retencion_pct=retencion,
     )
     res.pop("mercado_vivo", None)
     salida = {
@@ -88,9 +103,22 @@ def _evaluar(e: dict) -> dict:
         **res,
     }
     supuestos = {k: e.get(k) for k in ("monto", "oferta_pct", "costo_pct", "plazo_meses", "tipo_contrato", "reajuste",
-                                       "competidores", "margen_meta", "rezago_meses", "division")}
+                                       "competidores", "margen_meta", "rezago_meses", "division",
+                                       "exigencia_pct", "desfase_pago_meses", "retencion_pct")}
     memoria.guardar_riesgo(e["codigo"], supuestos, salida)
     return salida
+
+
+def _informe(e: dict) -> dict:
+    """Genera al instante el informe HTML imprimible a PDF sin pasar por un LLM."""
+    resultado = e.get("resultado")
+    if not isinstance(resultado, dict) or "monte_carlo_oferta" not in resultado:
+        resultado = _evaluar(e)
+    return construir_informe_html(
+        resultado,
+        nombre=e.get("nombre") or resultado.get("nombre"),
+        mandante=e.get("organismo") or resultado.get("mandante"),
+    )
 
 
 # Tipos de obra y palabras de infraestructura: un pedido sin código debe nombrar al menos una,
@@ -428,6 +456,9 @@ def main() -> None:
         elif e.get("accion") == "mop_vigencia":
             from agente.reglas.postulacion_mop import verificar_vigencia_mop
             out = verificar_vigencia_mop(str(e.get("rut") or ""), forzar_recarga=bool(e.get("forzar_recarga", False)))
+        elif e.get("accion") == "renac_vigencia":
+            from agente.reglas.renac_minvu import verificar_renac
+            out = verificar_renac(str(e.get("rut") or ""), forzar_recarga=bool(e.get("forzar_recarga", False)))
         elif e.get("accion") == "postulacion_evaluar":
             from agente.reglas.postulacion_mop import evaluar_licitaciones_para_ofertante
             out = evaluar_licitaciones_para_ofertante(
@@ -436,15 +467,18 @@ def main() -> None:
                 region=e.get("region") or None,
                 limite=int(e.get("limite") or 8),
                 forzar_recarga_mop=bool(e.get("forzar_recarga_mop", False)),
+                minvu=e.get("minvu"),
             )
         elif e.get("accion") == "postulacion_preparar":
             from conector.sesion import ErrorConector, Sesion
             try:
-                out = Sesion().preparar_postulacion(str(e.get("codigo") or ""), e.get("rut") or None)
+                out = Sesion().preparar_postulacion(str(e.get("codigo") or ""), e.get("rut") or None, e.get("minvu"))
             except ErrorConector as err:
                 raise ValueError(str(err)) from err
         elif e.get("accion") == "semaforo":
             out = _semaforo(e.get("items") or [])
+        elif e.get("accion") == "informe":
+            out = _informe(e)
         else:
             out = _evaluar(e)
         print(json.dumps(out, ensure_ascii=False))

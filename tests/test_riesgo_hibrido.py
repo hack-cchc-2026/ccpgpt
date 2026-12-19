@@ -557,3 +557,140 @@ def test_matriz_incluye_desierta_o1_y_margen_insuficiente():
                                 cobertura_reajuste=0.9, n_iteraciones=600, semilla=42)
     assert r2["matriz_riesgo"]["resumen"]["conteo_severidad_con_datos"]["critico"] >= 1
     assert r2["matriz_riesgo"]["resumen"]["puntaje_riesgo_total_0_100"] >= 60
+
+
+def test_sensibilidad_arana_calcula_quiebre_exacto_y_reacciona_a_reajuste():
+    r_sin = evaluar_riesgo_hibrido(
+        presupuesto_actualizado_clp=1_000_000_000,
+        oferta_clp=1_000_000_000,
+        costo_estimado_clp=880_000_000,
+        pesos_canasta={"grupo:95": 0.6, "grupo:99": 0.4},
+        peso_materiales=0.55,
+        reajuste_polinomico=False,
+        plazo_meses=12,
+        n_iteraciones=500,
+        semilla=11,
+    )
+    arana = r_sin["sensibilidad_arana"]
+    por_id = {v["id"]: v for v in arana["variables"]}
+    assert {"costo_directo_total", "materiales_total", "mano_obra_y_equipos", "extension_plazo", "grupo:95", "grupo:99"} <= set(por_id)
+
+    # Oferta=1000, Costo=880 -> margen=120; con materiales peso=0.55 sin reajuste:
+    # quiebre = 120 / (880 * 0.55) = 24.79% -> con +30% entra en pérdida.
+    mat = por_id["materiales_total"]
+    assert mat["quiebre_margen_cero_pct"] == pytest.approx(24.8, abs=0.2)
+    assert mat["pierde_si_sube_30pct"] is True
+    assert mat["margen_en_mas_30_pct"] < 0.0
+    assert any(a["id"] == "materiales_total" for a in arana["alertas_alza_30pct"])
+
+    # Con reajuste polinómico (80% cubierto), la pendiente cae a 0.55 * 0.20 = 0.11 y resiste +30%
+    r_con = evaluar_riesgo_hibrido(
+        presupuesto_actualizado_clp=1_000_000_000,
+        oferta_clp=1_000_000_000,
+        costo_estimado_clp=880_000_000,
+        pesos_canasta={"grupo:95": 0.6, "grupo:99": 0.4},
+        peso_materiales=0.55,
+        reajuste_polinomico=True,
+        cobertura_reajuste=0.80,
+        plazo_meses=12,
+        n_iteraciones=500,
+        semilla=11,
+    )
+    mat_con = next(v for v in r_con["sensibilidad_arana"]["variables"] if v["id"] == "materiales_total")
+    assert mat_con["quiebre_margen_cero_pct"] > 100.0
+    assert mat_con["pierde_si_sube_30pct"] is False
+
+
+def test_informe_determinista_y_tool_mcp(tmp_path):
+    from pathlib import Path
+    from agente.reglas.informe_riesgo import construir_informe_html
+    from conector.servidor import ejecutar
+    from conector.sesion import Sesion
+
+    r = evaluar_riesgo_hibrido(
+        presupuesto_actualizado_clp=600_000_000,
+        presupuesto_oficial_clp=500_000_000,
+        codigo="1369-30-O126",
+        pesos_canasta={"grupo:95": 0.5, "grupo:99": 0.5},
+        tipo_mandante="MOP",
+        n_iteraciones=600,
+        semilla=21,
+    )
+    inf = construir_informe_html(r, nombre="Puente prueba", mandante="Dirección de Vialidad")
+    assert inf["generado_ms"] < 500.0
+    assert "svg-arana" in inf["html"]
+    assert "Matriz de riesgo" in inf["html"]
+    assert "Quiebre (margen 0%)" in inf["html"]
+    assert inf["archivo_sugerido"] == "informe_riesgo_1369-30-O126.html"
+
+    # Llamada vía dispatcher MCP riesgo_informe_generar
+    ses = Sesion(db_ruta=tmp_path / "c.sqlite", ocr=(None, None))
+    texto, es_error = ejecutar(ses, "riesgo_informe_generar", {
+        "monto_clp": 500_000_000,
+        "codigo": "TEST-INF-26",
+        "nombre": "Obra informe rápido",
+        "institucion": "MOP",
+        "n_iteraciones": 400,
+    })
+    assert not es_error, texto
+    datos = json.loads(texto)
+    ruta_inf = Path(datos["ruta_informe"])
+    assert ruta_inf.exists()
+    assert "Obra informe rápido" in ruta_inf.read_text(encoding="utf-8")
+    ruta_inf.unlink(missing_ok=True)
+
+
+def test_flujo_caja_van_exigencia_propietario_y_tir():
+    from agente.reglas.riesgo_hibrido import _van_flujos
+
+    r_12 = evaluar_riesgo_hibrido(
+        presupuesto_actualizado_clp=1_000_000_000,
+        oferta_clp=1_000_000_000,
+        costo_estimado_clp=880_000_000,
+        costo_ofertar_clp=5_000_000,
+        plazo_meses=12,
+        tasa_exigencia_anual_pct=12.0,
+        desfase_pago_meses=1,
+        retencion_pct=0.05,
+        n_iteraciones=800,
+        semilla=33,
+    )
+    r_25 = evaluar_riesgo_hibrido(
+        presupuesto_actualizado_clp=1_000_000_000,
+        oferta_clp=1_000_000_000,
+        costo_estimado_clp=880_000_000,
+        costo_ofertar_clp=5_000_000,
+        plazo_meses=12,
+        tasa_exigencia_anual_pct=25.0,
+        desfase_pago_meses=1,
+        retencion_pct=0.05,
+        n_iteraciones=800,
+        semilla=33,
+    )
+    v12 = r_12["flujo_caja_van"]
+    v25 = r_25["flujo_caja_van"]
+
+    # 13 períodos (mes 0 a mes 13 con 1 mes de desfase); suma de curva S = 100%
+    assert len(v12["flujo_mensual"]) == 14
+    assert sum(f["avance_curva_s_pct"] for f in v12["flujo_mensual"]) == pytest.approx(100.0, abs=0.1)
+    assert v12["resumen"]["capital_trabajo_max_clp"] > 0
+
+    # A mayor exigencia del propietario, menor VAN base y menor VAN esperado
+    assert v25["resumen"]["van_base_clp"] < v12["resumen"]["van_base_clp"]
+    assert v25["resumen"]["van_esperado_clp"] < v12["resumen"]["van_esperado_clp"]
+
+    # Sensibilidad por exigencia estrictamente decreciente
+    sens = v12["sensibilidad_exigencia"]
+    for a, b in zip(sens, sens[1:]):
+        assert b["van_base_clp"] <= a["van_base_clp"]
+
+    # Si existe TIR base, evaluar el VAN a esa TIR debe dar ~0
+    tir = v12["resumen"]["tir_anual_base_pct"]
+    if tir is not None:
+        flujos = [f["flujo_neto_clp"] for f in v12["flujo_mensual"]]
+        assert abs(_van_flujos(flujos, tir)) < 50_000
+
+    # Quiebre VAN = 0 es más estricto que quiebre margen nominal = 0% cuando exigencia > 0
+    mat = next(v for v in r_12["sensibilidad_arana"]["variables"] if v["id"] == "materiales_total")
+    assert mat["quiebre_van_cero_pct"] is not None
+    assert mat["quiebre_van_cero_pct"] < mat["quiebre_margen_cero_pct"]

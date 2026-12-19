@@ -62,6 +62,8 @@ _Z_CUADRATURA = tuple(
     statistics.NormalDist().inv_cdf((i + 0.5) / _N_CUADRATURA) for i in range(_N_CUADRATURA)
 )
 GRILLA_RAZONES_DEFECTO = (0.88, 0.92, 0.96, 1.00, 1.05, 1.10, 1.15)
+VARIACIONES_ARANA_DEFECTO = (-20, -10, 0, 10, 20, 30, 40)
+GRILLA_EXIGENCIA_VAN_PCT = (8.0, 10.0, 12.0, 15.0, 18.0, 22.0, 25.0, 30.0)
 
 
 # --- Utilidades estadísticas (biblioteca estándar) --------------------------------------
@@ -603,6 +605,7 @@ def _generar_escenarios_base(
             "contrib_mat": contrib_mat,
             "desvio_obra": desvio_obra,
             "impacto_atraso": impacto_atraso,
+            "meses_extra": meses_extra,
         })
 
     return escenarios, glosas
@@ -684,6 +687,422 @@ def evaluar_escenarios_para_oferta(
         salida["tornado_spearman"] = tornado
 
     return salida
+
+
+# --- Flujo de caja mensual (Curva S) y VAN según exigencia del propietario --------------
+
+def _pesos_curva_s(plazo_meses: int) -> list[float]:
+    """Incrementos mensuales de Curva S suave S(t) = 0,5·(1 - cos(π·t/N)), suman exactamente 1."""
+    n = max(1, int(plazo_meses))
+    acum = [0.5 * (1.0 - math.cos(math.pi * t / n)) for t in range(n + 1)]
+    return [acum[t] - acum[t - 1] for t in range(1, n + 1)]
+
+
+def _tasa_mensual(tasa_anual_pct: float) -> float:
+    return (1.0 + tasa_anual_pct / 100.0) ** (1.0 / 12.0) - 1.0
+
+
+def _van_flujos(flujos: list[float], tasa_anual_pct: float) -> float:
+    rm = _tasa_mensual(tasa_anual_pct)
+    base = 1.0 + rm
+    return sum(fc / (base ** t) for t, fc in enumerate(flujos))
+
+
+def _calcular_tir_anual_pct(flujos: list[float]) -> float | None:
+    """TIR anual equivalente (%) por bisección determinista si el VAN cruza cero en [-50%, 500%]."""
+    if not flujos or not (any(f < 0 for f in flujos) and any(f > 0 for f in flujos)):
+        return None
+    lo, hi = -50.0, 500.0
+    v_lo, v_hi = _van_flujos(flujos, lo), _van_flujos(flujos, hi)
+    if v_lo == 0.0:
+        return round(lo, 2)
+    if v_hi == 0.0:
+        return round(hi, 2)
+    # En un proyecto normal (egresos iniciales, ingresos posteriores), VAN(lo) > 0 > VAN(hi).
+    if v_lo * v_hi > 0:
+        return None
+    for _ in range(60):
+        mid = 0.5 * (lo + hi)
+        v_mid = _van_flujos(flujos, mid)
+        if abs(v_mid) < 1e-4:
+            return round(mid, 2)
+        if v_lo * v_mid <= 0:
+            hi, v_hi = mid, v_mid
+        else:
+            lo, v_lo = mid, v_mid
+    return round(0.5 * (lo + hi), 2)
+
+
+def construir_flujo_caja_van(
+    *,
+    oferta_clp: float,
+    costo_base: float,
+    costo_ofertar_clp: float,
+    plazo_meses: int,
+    escenarios: list[dict],
+    tasa_exigencia_anual_pct: float = 15.0,
+    desfase_pago_meses: int = 1,
+    retencion_pct: float = 0.05,
+) -> dict:
+    """Proyecta la caja mensual (Curva S + desfase de cobro EDP + retenciones) y calcula el VAN.
+
+    Descuenta los flujos a la exigencia anual del propietario (`tasa_exigencia_anual_pct`),
+    estima capital de trabajo máximo, TIR, distribución Monte Carlo del VAN (P10, P90,
+    P(VAN < 0)) y sensibilidad del VAN ante distintas tasas de exigencia.
+    """
+    if oferta_clp <= 0 or costo_base <= 0:
+        raise ValueError("oferta_clp y costo_base deben ser mayores a cero.")
+    tasa_exig = _validar_finito("tasa_exigencia_anual_pct", tasa_exigencia_anual_pct)
+    if not (0.0 <= tasa_exig <= 100.0):
+        raise ValueError("tasa_exigencia_anual_pct debe estar entre 0 y 100%.")
+    if isinstance(desfase_pago_meses, bool) or not (0 <= int(desfase_pago_meses) <= 6):
+        raise ValueError("desfase_pago_meses debe estar entre 0 y 6 meses.")
+    ret = _validar_finito("retencion_pct", retencion_pct)
+    if not (0.0 <= ret <= 0.25):
+        raise ValueError("retencion_pct debe estar entre 0 y 0,25.")
+
+    n_meses = int(plazo_meses)
+    desf = int(desfase_pago_meses)
+    t_fin = n_meses + desf
+    pesos = _pesos_curva_s(n_meses)
+    rm = _tasa_mensual(tasa_exig)
+    base_d = 1.0 + rm
+
+    # Serie mensual determinista (escenario base)
+    flujo_mensual: list[dict] = []
+    flujos_netos_base: list[float] = []
+    acum = 0.0
+    cap_trabajo_max = 0.0
+    mes_max_exp = 0
+    vp_ingresos_edp = 0.0
+    vp_retencion_base = 0.0
+    vp_egresos_base = 0.0
+    retencion_total_clp = oferta_clp * ret
+
+    for t in range(0, t_fin + 1):
+        ing_edp = 0.0
+        ing_ret = 0.0
+        egr = 0.0
+        avance_pct = 0.0
+        if t == 0:
+            egr = float(costo_ofertar_clp)
+        else:
+            if 1 <= t <= n_meses:
+                avance_pct = pesos[t - 1] * 100.0
+                egr = costo_base * pesos[t - 1]
+            t_avance = t - desf
+            if 1 <= t_avance <= n_meses:
+                ing_edp = oferta_clp * pesos[t_avance - 1] * (1.0 - ret)
+            if t == t_fin:
+                ing_ret = retencion_total_clp
+
+        ing_total = ing_edp + ing_ret
+        fc = ing_total - egr
+        acum += fc
+        if -acum > cap_trabajo_max:
+            cap_trabajo_max = -acum
+            mes_max_exp = t
+
+        factor_desc = base_d ** t
+        fc_desc = fc / factor_desc
+        if t >= 1:
+            vp_ingresos_edp += ing_edp / factor_desc
+            vp_retencion_base += ing_ret / factor_desc
+            vp_egresos_base += egr / factor_desc
+
+        flujos_netos_base.append(fc)
+        flujo_mensual.append({
+            "mes": t,
+            "avance_curva_s_pct": round(avance_pct, 2),
+            "ingresos_edp_clp": round(ing_edp),
+            "retencion_devuelta_clp": round(ing_ret),
+            "egresos_clp": round(egr),
+            "flujo_neto_clp": round(fc),
+            "caja_acumulada_clp": round(acum),
+            "flujo_descontado_clp": round(fc_desc),
+        })
+
+    # Mes de recuperación definitiva de caja (último cruce a positivo)
+    mes_recup: int | None = None
+    if flujo_mensual and flujo_mensual[-1]["caja_acumulada_clp"] >= 0:
+        for row in reversed(flujo_mensual):
+            if row["caja_acumulada_clp"] < 0:
+                mes_recup = row["mes"] + 1
+                break
+        if mes_recup is None:
+            mes_recup = 0
+
+    vp_ingresos_total = vp_ingresos_edp + vp_retencion_base
+    van_base = vp_ingresos_total - vp_egresos_base - costo_ofertar_clp
+    tir_anual = _calcular_tir_anual_pct(flujos_netos_base)
+
+    # Distribución Monte Carlo del VAN (incorporando sobrecosto y atraso en cobro de retención)
+    vans_mc: list[float] = []
+    for sc in escenarios:
+        atraso_m = float(sc.get("meses_extra") or 0.0)
+        vp_ret_sc = (
+            retencion_total_clp / (base_d ** (t_fin + atraso_m))
+            if retencion_total_clp > 0
+            else 0.0
+        )
+        van_sc = (vp_ingresos_edp + vp_ret_sc) - (vp_egresos_base * sc["factor_costo"]) - costo_ofertar_clp
+        vans_mc.append(van_sc)
+
+    n_sc = max(1, len(vans_mc))
+    vans_ord = sorted(vans_mc)
+    van_esp = sum(vans_mc) / n_sc
+    n_neg = sum(1 for v in vans_mc if v < 0.0)
+    n_p10 = max(1, int(math.floor(0.10 * n_sc)))
+    cvar10_van = sum(vans_ord[:n_p10]) / n_p10
+
+    # Sensibilidad del VAN según distintas exigencias del propietario
+    tasas_eval = sorted({*GRILLA_EXIGENCIA_VAN_PCT, round(tasa_exig, 1)})
+    factor_costo_prom = sum(sc["factor_costo"] for sc in escenarios) / n_sc if escenarios else 1.0
+    atraso_prom = sum(float(sc.get("meses_extra") or 0.0) for sc in escenarios) / n_sc if escenarios else 0.0
+
+    sens_exigencia: list[dict] = []
+    for r_anual in tasas_eval:
+        rm_k = _tasa_mensual(r_anual)
+        bd_k = 1.0 + rm_k
+        v_base_k = _van_flujos(flujos_netos_base, r_anual)
+        vp_edp_k = sum(
+            (oferta_clp * pesos[t - desf - 1] * (1.0 - ret)) / (bd_k ** t)
+            for t in range(1 + desf, t_fin + 1)
+        )
+        vp_ret_k = retencion_total_clp / (bd_k ** (t_fin + atraso_prom)) if retencion_total_clp > 0 else 0.0
+        vp_egr_k = sum((costo_base * pesos[t - 1]) / (bd_k ** t) for t in range(1, n_meses + 1))
+        v_esp_k = (vp_edp_k + vp_ret_k) - (vp_egr_k * factor_costo_prom) - costo_ofertar_clp
+        sens_exigencia.append({
+            "tasa_exigencia_anual_pct": round(r_anual, 1),
+            "tasa_mensual_pct": round(rm_k * 100.0, 3),
+            "van_base_clp": round(v_base_k),
+            "van_esperado_clp": round(v_esp_k),
+            "crea_valor": v_esp_k > 0.0,
+            "es_actual": abs(r_anual - tasa_exig) < 0.05,
+        })
+
+    return {
+        "metodo": (
+            "Flujo de caja mensual con Curva S suave (egresos), Estados de Pago desfasados y "
+            "retención devuelta al cierre, descontado a la exigencia anual del propietario."
+        ),
+        "parametros": {
+            "tasa_exigencia_anual_pct": round(tasa_exig, 2),
+            "tasa_mensual_equivalente_pct": round(rm * 100.0, 3),
+            "desfase_pago_meses": desf,
+            "retencion_pct": round(ret * 100.0, 1),
+            "plazo_obra_meses": n_meses,
+            "horizonte_caja_meses": t_fin,
+        },
+        "resumen": {
+            "van_base_clp": round(van_base),
+            "van_base_sobre_oferta_pct": round((van_base / oferta_clp) * 100.0, 2),
+            "van_esperado_clp": round(van_esp),
+            "van_esperado_sobre_oferta_pct": round((van_esp / oferta_clp) * 100.0, 2),
+            "van_mediano_clp": round(_percentil(vans_ord, 0.50)),
+            "van_p10_clp": round(_percentil(vans_ord, 0.10)),
+            "van_p90_clp": round(_percentil(vans_ord, 0.90)),
+            "cvar_10_van_clp": round(cvar10_van),
+            "prob_van_negativo_pct": round(100.0 * n_neg / n_sc, 2),
+            "vp_ingresos_clp": round(vp_ingresos_total),
+            "vp_egresos_base_clp": round(vp_egresos_base),
+            "capital_trabajo_max_clp": round(cap_trabajo_max),
+            "mes_mayor_exposicion": mes_max_exp,
+            "mes_recuperacion_caja": mes_recup,
+            "tir_anual_base_pct": tir_anual,
+            "crea_valor_esperado": van_esp > 0.0,
+        },
+        "sensibilidad_exigencia": sens_exigencia,
+        "flujo_mensual": flujo_mensual,
+    }
+
+
+# --- Análisis de sensibilidad univariado (gráfico de araña y punto de quiebre) ----------
+
+def construir_sensibilidad_arana(
+    *,
+    oferta_clp: float,
+    costo_base: float,
+    canasta: dict[str, float],
+    glosas: dict[str, str],
+    peso_materiales: float,
+    reajuste_polinomico: bool,
+    cobertura_reajuste: float,
+    plazo_meses: int,
+    tasa_financiera_anual_pct: float | None = None,
+    variaciones_pct: tuple[int | float, ...] = VARIACIONES_ARANA_DEFECTO,
+    vp_ingresos_netos_clp: float | None = None,
+    vp_egresos_base_clp: float | None = None,
+) -> dict:
+    """Sensibilidad determinista tipo gráfico de araña (ceteris paribus) y punto de quiebre.
+
+    Barre cada factor de costo de -20% a +40% (incluyendo +30%) manteniendo el resto en su
+    valor base, y calcula el porcentaje exacto de alza que lleva el margen a 0% (quiebre).
+    """
+    if oferta_clp <= 0 or costo_base <= 0:
+        raise ValueError("oferta_clp y costo_base deben ser mayores a cero.")
+
+    frac_no_cubierta = (1.0 - cobertura_reajuste) if reajuste_polinomico else 1.0
+    tasa_gg_mensual = (
+        0.005 + (_validar_finito("tasa_financiera_anual_pct", tasa_financiera_anual_pct) / 100.0) / 12.0
+        if tasa_financiera_anual_pct is not None
+        else 0.012
+    )
+    margen_base_clp = oferta_clp - costo_base
+    margen_base_pct = (margen_base_clp / oferta_clp) * 100.0
+
+    # Definición de variables del gráfico de araña: (id, nombre, categoria, pendiente sobre costo_base, accion)
+    especificaciones: list[tuple[str, str, str, float, str]] = [
+        (
+            "costo_directo_total",
+            "Costo directo total / cubicaciones",
+            "ejecucion",
+            1.0,
+            "Auditar cubicaciones contra planos y EETT antes de cerrar la oferta.",
+        ),
+    ]
+
+    if peso_materiales > 0:
+        etiqueta_mat = (
+            f"Materiales e insumos (neto reajuste {int(round(cobertura_reajuste * 100))}%)"
+            if reajuste_polinomico and cobertura_reajuste > 0
+            else "Materiales e insumos (sin reajuste)"
+        )
+        accion_mat = (
+            "Verificar cobertura de la fórmula polinómica y rezago de publicación INE."
+            if reajuste_polinomico and cobertura_reajuste > 0
+            else "Cerrar precios fijos o acopio anticipado con proveedores en insumos críticos."
+        )
+        especificaciones.append((
+            "materiales_total",
+            etiqueta_mat,
+            "materiales",
+            peso_materiales * frac_no_cubierta,
+            accion_mat,
+        ))
+
+    peso_mo = max(0.0, 1.0 - peso_materiales)
+    if peso_mo > 0:
+        especificaciones.append((
+            "mano_obra_y_equipos",
+            "Mano de obra, sueldos y subcontratos",
+            "mano_obra",
+            peso_mo,
+            "Cerrar cartas compromiso con subcontratos clave y validar rendimientos de cuadrillas.",
+        ))
+
+    especificaciones.append((
+        "extension_plazo",
+        f"Plazo de obra ({plazo_meses} meses → GG + financiero)",
+        "plazo",
+        plazo_meses * tasa_gg_mensual,
+        "Asegurar línea de capital de trabajo y holgura en ruta crítica.",
+    ))
+
+    # Si hay desglose real por grupos IPMIC (itemizado), sumar los 3 insumos más pesados
+    grupos_ordenados = sorted(
+        ((k, w) for k, w in canasta.items() if k.startswith("grupo:") and w >= 0.05),
+        key=lambda x: x[1],
+        reverse=True,
+    )[:3]
+    for clave, w in grupos_ordenados:
+        pend = peso_materiales * w * frac_no_cubierta
+        if pend <= 1e-4:
+            continue
+        nombre_g = glosas.get(clave) or clave
+        especificaciones.append((
+            clave,
+            f"Insumo: {nombre_g}",
+            "insumo",
+            pend,
+            f"Negociar precio fijo con proveedor para {nombre_g} antes de presentar oferta.",
+        ))
+
+    variables: list[dict] = []
+    for var_id, nombre, categoria, pendiente, accion in especificaciones:
+        if pendiente <= 1e-6:
+            continue
+        puntos = []
+        for dv in variaciones_pct:
+            costo_esc = max(0.0, costo_base * (1.0 + pendiente * (dv / 100.0)))
+            m_clp = oferta_clp - costo_esc
+            m_pct = (m_clp / oferta_clp) * 100.0
+            puntos.append({
+                "variacion_pct": round(float(dv), 1),
+                "margen_pct": round(m_pct, 2),
+                "margen_clp": round(m_clp),
+            })
+
+        quiebre_pct = ((oferta_clp - costo_base) / (costo_base * pendiente)) * 100.0
+        quiebre_van_pct: float | None = None
+        if vp_ingresos_netos_clp is not None and vp_egresos_base_clp is not None and vp_egresos_base_clp > 0:
+            quiebre_van_pct = round(
+                ((vp_ingresos_netos_clp - vp_egresos_base_clp) / (vp_egresos_base_clp * pendiente)) * 100.0,
+                1,
+            )
+        costo_mas_30 = max(0.0, costo_base * (1.0 + pendiente * 0.30))
+        m_30_clp = oferta_clp - costo_mas_30
+        m_30_pct = (m_30_clp / oferta_clp) * 100.0
+        perdida_30 = m_30_clp < 0.0
+
+        if quiebre_pct <= 0.0:
+            quiebre_txt = "Ya en pérdida en el escenario base"
+        elif quiebre_pct > 200.0:
+            quiebre_txt = "> +200% (baja sensibilidad)"
+        else:
+            quiebre_txt = f"+{quiebre_pct:.1f}% lleva margen a 0%"
+
+        variables.append({
+            "id": var_id,
+            "nombre": nombre,
+            "categoria": categoria,
+            "peso_efectivo_costo_pct": round(pendiente * 100.0, 1),
+            "quiebre_margen_cero_pct": round(quiebre_pct, 1),
+            "quiebre_van_cero_pct": quiebre_van_pct,
+            "quiebre_texto": quiebre_txt,
+            "margen_en_mas_30_pct": round(m_30_pct, 2),
+            "margen_en_mas_30_clp": round(m_30_clp),
+            "pierde_si_sube_30pct": perdida_30,
+            "accion_sugerida": accion,
+            "puntos": puntos,
+        })
+
+    variables.sort(key=lambda v: v["peso_efectivo_costo_pct"], reverse=True)
+    alertas_30 = [
+        {
+            "id": v["id"],
+            "nombre": v["nombre"],
+            "quiebre_margen_cero_pct": v["quiebre_margen_cero_pct"],
+            "margen_en_mas_30_pct": v["margen_en_mas_30_pct"],
+            "margen_en_mas_30_clp": v["margen_en_mas_30_clp"],
+            "accion_sugerida": v["accion_sugerida"],
+        }
+        for v in variables
+        if v["pierde_si_sube_30pct"]
+    ]
+    mas_critica = next((v for v in variables if v["id"] != "costo_directo_total"), variables[0] if variables else None)
+
+    return {
+        "metodo": (
+            "Sensibilidad determinista univariada (ceteris paribus): varía cada factor de costo "
+            "manteniendo el resto constante para identificar el punto de quiebre (margen = 0%)."
+        ),
+        "variaciones_pct": [round(float(dv), 1) for dv in variaciones_pct],
+        "margen_base_pct": round(margen_base_pct, 2),
+        "margen_base_clp": round(margen_base_clp),
+        "variable_critica_especifica": (
+            {
+                "id": mas_critica["id"],
+                "nombre": mas_critica["nombre"],
+                "quiebre_margen_cero_pct": mas_critica["quiebre_margen_cero_pct"],
+                "accion_sugerida": mas_critica["accion_sugerida"],
+            }
+            if mas_critica
+            else None
+        ),
+        "alertas_alza_30pct": alertas_30,
+        "variables": variables,
+    }
 
 
 # --- Matriz de riesgo cuantitativa (Probabilidad × Impacto) -----------------------------
@@ -1270,6 +1689,9 @@ def evaluar_riesgo_hibrido(
     contexto_presupuesto: dict | None = None,
     presupuesto_oficial_clp: float | None = None,
     acoplamiento_cola: float = 0.25,
+    tasa_exigencia_anual_pct: float = 15.0,
+    desfase_pago_meses: int = 1,
+    retencion_pct: float = 0.05,
 ) -> dict:
     """Combina M7 + Logit brecha O1 + Monte Carlo con acoplamiento de colas + P(ganar) calibrado."""
     presupuesto_actualizado_clp = _validar_finito("presupuesto_actualizado_clp", presupuesto_actualizado_clp)
@@ -1509,7 +1931,30 @@ def evaluar_riesgo_hibrido(
         curva, key=lambda x: x["margen_p10_pct"]
     )
 
-    # 5. Matriz de riesgo (Probabilidad × Impacto) y Reducción de incertidumbre
+    # 5. Flujo de caja VAN (exigencia del propietario), Araña, Matriz de riesgo y Reducción de incertidumbre
+    flujo_caja_van = construir_flujo_caja_van(
+        oferta_clp=oferta_eval,
+        costo_base=costo_base,
+        costo_ofertar_clp=costo_estudiar,
+        plazo_meses=plazo_meses,
+        escenarios=escenarios,
+        tasa_exigencia_anual_pct=tasa_exigencia_anual_pct,
+        desfase_pago_meses=desfase_pago_meses,
+        retencion_pct=retencion_pct,
+    )
+    sensibilidad_arana = construir_sensibilidad_arana(
+        oferta_clp=oferta_eval,
+        costo_base=costo_base,
+        canasta=canasta,
+        glosas=glosas,
+        peso_materiales=peso_materiales,
+        reajuste_polinomico=reajuste_polinomico,
+        cobertura_reajuste=cobertura_reajuste,
+        plazo_meses=plazo_meses,
+        tasa_financiera_anual_pct=tasa_fin_anual,
+        vp_ingresos_netos_clp=flujo_caja_van["resumen"]["vp_ingresos_clp"] - costo_estudiar,
+        vp_egresos_base_clp=flujo_caja_van["resumen"]["vp_egresos_base_clp"],
+    )
     matriz_riesgo = construir_matriz_riesgo(
         escenarios=escenarios,
         oferta_clp=oferta_eval,
@@ -1628,6 +2073,9 @@ def evaluar_riesgo_hibrido(
             "brecha_mercado_esperada_sobre_oficial": round(brecha_mercado, 4),
             "origen_brecha_mercado": origen_brecha,
             "tasa_financiera_anual_pct": tasa_fin_anual,
+            "tasa_exigencia_anual_pct": round(float(tasa_exigencia_anual_pct), 2),
+            "desfase_pago_meses": int(desfase_pago_meses),
+            "retencion_pct": round(float(retencion_pct) * 100.0, 1),
             "n_iteraciones": n_iteraciones,
             "semilla": semilla,
             "canasta_ine": canasta,
@@ -1638,6 +2086,8 @@ def evaluar_riesgo_hibrido(
         "definiciones_desierta": DEFINICIONES_DESIERTA,
         "probabilidad_ganar": ganar_obj,
         "monte_carlo_oferta": mc_objetivo,
+        "flujo_caja_van": flujo_caja_van,
+        "sensibilidad_arana": sensibilidad_arana,
         "matriz_riesgo": matriz_riesgo,
         "reduccion_incertidumbre": reduccion_incertidumbre,
         "valor_esperado_oferta": {
@@ -1675,6 +2125,9 @@ def evaluar_riesgo_hibrido_caso(
     semilla: int = 20261219,
     datos_mercado: dict | None = None,
     presupuesto: dict | None = None,
+    tasa_exigencia_anual_pct: float = 15.0,
+    desfase_pago_meses: int = 1,
+    retencion_pct: float = 0.05,
 ) -> dict:
     """Pipeline completo sobre una licitación indexada: Presupuesto al Presente → M7 + Monte Carlo.
 
@@ -1725,6 +2178,9 @@ def evaluar_riesgo_hibrido_caso(
         semilla=semilla,
         datos_mercado=datos_mercado,
         contexto_presupuesto=pres,
+        tasa_exigencia_anual_pct=tasa_exigencia_anual_pct,
+        desfase_pago_meses=desfase_pago_meses,
+        retencion_pct=retencion_pct,
     )
 
     return {

@@ -4,9 +4,11 @@ import { api, usePeticion } from '../api.ts'
 import { perfilEmpresa } from '../datos/ilustrativos.ts'
 import { fechaCorta, formatoEntero } from '../formato.ts'
 import { guardarPerfilMOP, guardarRutEmpresa, limpiarEmpresaMOP, useEmpresaMOP } from '../ui/empresa.ts'
+import { TarjetaMINVU } from './PerfilMINVU.tsx'
 
 export function PerfilVista() {
-  const { rut, perfil, actualizadoEn } = useEmpresaMOP()
+  const { rut, perfil, actualizadoEn, minvu } = useEmpresaMOP()
+  const [registro, setRegistro] = useState<'mop' | 'minvu'>(() => (minvu && !perfil ? 'minvu' : 'mop'))
   const [forzarRecarga, setForzarRecarga] = useState(false)
   const [cargando, setCargando] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -35,11 +37,12 @@ export function PerfilVista() {
     <div className="postulacion">
       <section className="encabezado post-encabezado">
         <div>
-          <span className="chat-bienvenida__eyebrow mono">IDENTIDAD DE LA CONSTRUCTORA · DS 75</span>
+          <span className="chat-bienvenida__eyebrow mono">IDENTIDAD DE LA CONSTRUCTORA · DS 75 · DS 127</span>
           <h1>Mi empresa</h1>
           <p>
-            Verifica tu RUT en el Registro de Contratistas MOP una sola vez. Toda la plataforma usa ese certificado para
-            cruzar elegibilidad DS 75 en Explorar, Seguimiento y cada Expediente.
+            Registra tu constructora una sola vez: verifica tu RUT en el Registro de Contratistas MOP (DS 75) o en el
+            Registro Nacional de Contratistas MINVU (RENAC, DS 127). Toda la plataforma usa ese registro en
+            Explorar, Seguimiento y cada Expediente.
           </p>
         </div>
         <div className="seg-acciones">
@@ -52,7 +55,19 @@ export function PerfilVista() {
         </div>
       </section>
 
+      <div className="segmentos" role="tablist" aria-label="Registro de contratistas" style={{ alignSelf: 'flex-start' }}>
+        <button type="button" role="tab" aria-selected={registro === 'mop'} aria-pressed={registro === 'mop'} onClick={() => setRegistro('mop')}>
+          Registro MOP · DS 75{perfil?.estado === 'inscrito' ? ' ✓' : ''}
+        </button>
+        <button type="button" role="tab" aria-selected={registro === 'minvu'} aria-pressed={registro === 'minvu'} onClick={() => setRegistro('minvu')}>
+          Registro MINVU · DS 127{minvu ? ' ✓' : ''}
+        </button>
+      </div>
+
+      {registro === 'minvu' && <TarjetaMINVU rut={rut} minvu={minvu} />}
+
       {/* BLOQUE PRINCIPAL: VIGENCIA MOP EN VIVO */}
+      {registro === 'mop' && (
       <section className="tarjeta vidrio post-bloque" data-tour="empresa">
         <div className="riesgo__cabeza">
           <div>
@@ -195,10 +210,16 @@ export function PerfilVista() {
         ) : (
           <p className="aviso">
             Aún no verificas un RUT. Ingresa el RUT de tu constructora arriba para activar el semáforo de elegibilidad
-            DS 75 en cada licitación del Seguimiento y el Expediente.
+            DS 75 en cada licitación del Seguimiento y el Expediente. ¿Tu constructora está inscrita en el MINVU y no
+            en el MOP?{' '}
+            <button type="button" className="enlace" onClick={() => setRegistro('minvu')}>
+              Declara tu registro MINVU
+            </button>
+            .
           </p>
         )}
       </section>
+      )}
 
       {/* BLOQUE SECUNDARIO: CONEXIÓN IA + PERFIL DE REFERENCIA */}
       <div className="ficha-grid">
@@ -207,7 +228,7 @@ export function PerfilVista() {
           <p className="texto">
             {conectados.length > 0
               ? `Conectada en ${conectados.map((c) => c.nombre).join(', ')}. El agente usa la cuenta de tu empresa bajo su propio contrato, sin claves de API externas.`
-              : 'Conecta Claude, ChatGPT, Codex o Cursor en un clic para analizar bases y cruzar herramientas desde tu propia IA.'}
+              : 'Conecta Claude Code, Codex (ChatGPT) o Gemini CLI con tu cuenta para analizar bases y cruzar herramientas desde tu propia IA.'}
           </p>
           <div className="post-lic__acciones">
             <Link to="/conectar" className="btn btn--secondary btn--sm">

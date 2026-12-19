@@ -109,6 +109,9 @@ Cómo trabajar con este conector:
   postulacion_evaluar_ofertante antes de recomendar proyectos. Nunca excluyas licitaciones por
   categoría o estado de inscripción MOP: muéstralas todas e indica cada brecha normativa DS 75.
   Usa postulacion_preparar para armar el paquete de postulación (ficha + admisibilidad + DS 75).
+  Las obras SERVIU/MINVU exigen el Registro Nacional de Contratistas MINVU (DS 127), no el DS 75:
+  usa renac_verificar para leer en vivo sus registros y categorías; si no pasas «minvu», el cruce
+  de obras SERVIU/MINVU consulta el RENAC por el RUT.
 - Inteligencia competitiva de rivales: cuando el usuario nombre competidores interesados o pegue
   un Acta de Visita a Terreno, usa competidores_analizar para devolver su historial público de
   precios en Mercado Público/MOP, el piso esperado de la mínima oferta rival y la probabilidad de
@@ -116,6 +119,19 @@ Cómo trabajar con este conector:
 """
 
 _OBJ = {"type": "object", "additionalProperties": False}
+
+# Inscripción MINVU (DS 127) declarada por la empresa desde su certificado.
+_MINVU_SCHEMA = {
+    "type": ["object", "null"],
+    "description": ("Inscripción opcional en el Registro Nacional de Contratistas MINVU (DS 127), usada para "
+                    "obras SERVIU/MINVU. Registros A1, A2, B1, B2, B3, C1, C2, C3; categorías 1ª a 4ª."),
+    "properties": {
+        "inscripciones": {"type": "array", "items": {"type": "object", "properties": {
+            "registro": {"type": "string", "enum": ["A1", "A2", "B1", "B2", "B3", "C1", "C2", "C3"]},
+            "categoria": {"type": "string", "enum": ["1ª", "2ª", "3ª", "4ª"]}},
+            "required": ["registro", "categoria"]}},
+        "emitido": {"type": ["string", "null"], "description": "Fecha de emisión del certificado (AAAA-MM-DD); vale 60 días."}},
+}
 PROPIAS = [
     {"name": "casos_listar",
      "description": "Lista las licitaciones ya descargadas (con licitacion_descargar o el extractor): "
@@ -452,9 +468,53 @@ PROPIAS = [
                              "description": "Cantidad de comparables recientes cuando usar_mercado_vivo=true (default 5)."},
          "refrescar_ine": {"type": ["boolean", "null"],
                            "description": "Si es true, descarga el último CSV oficial del INE IPMIC antes de calcular (default false)."},
+         "tasa_exigencia_anual_pct": {"type": ["number", "null"],
+                                      "description": "Tasa anual de exigencia del propietario para descontar flujos y calcular el VAN (default 15%)."},
+         "desfase_pago_meses": {"type": ["integer", "null"],
+                                "description": "Meses de desfase en el cobro de Estados de Pago (default 1 mes)."},
+         "retencion_pct": {"type": ["number", "null"],
+                           "description": "Fracción de retención por garantía en EDP devuelta al cierre (default 0.05 = 5%)."},
          "n_iteraciones": {"type": ["integer", "null"], "description": "Escenarios Monte Carlo (default 3000)."}},
          "required": []},
      "annotations": {"readOnlyHint": True}},
+    {"name": "riesgo_informe_generar",
+     "description": (
+         "Genera al instante (<100 ms, determinista y sin LLM) un informe ejecutivo HTML listo "
+         "para imprimir o guardar en PDF con: presupuesto al presente (INE IPMIC), semáforo M7/O1, "
+         "Monte Carlo del margen, caja de flujos futuros y VAN según exigencia del propietario, "
+         "gráfico de araña con puntos de quiebre (margen = 0% y VAN = 0), matriz de riesgo 3x3 "
+         "con mitigaciones, Tornado de Spearman, palancas de reducción de incertidumbre y curva "
+         "de Valor Esperado. Recibe los mismos parámetros que riesgo_hibrido_evaluar y guarda el "
+         "archivo en estado/informes/."),
+     "inputSchema": {**_OBJ, "properties": {
+         "fecha_base": {"type": ["string", "null"], "description": "Mes base del presupuesto (ej. '2024-03')."},
+         "fecha_destino": {"type": ["string", "null"], "description": "Mes objetivo (null = último mes INE)."},
+         "rezago_meses": {"type": ["integer", "null"], "description": "Rezago supuesto si no hay fecha_base (default 12)."},
+         "plazo_meses": {"type": ["integer", "null"], "description": "Plazo de ejecución en meses (default 12)."},
+         "oferta_clp": {"type": ["number", "null"], "description": "Precio a evaluar en CLP."},
+         "costo_estimado_clp": {"type": ["number", "null"], "description": "Costo base estimado en CLP."},
+         "costo_ofertar_clp": {"type": ["number", "null"], "description": "Costo de estudiar y ofertar."},
+         "tipo_contrato": {"type": ["string", "null"], "enum": ["suma_alzada", "precios_unitarios", None],
+                           "description": "Tipo de contrato (default suma_alzada)."},
+         "reajuste_polinomico": {"type": ["boolean", "null"], "description": "Reajuste polinómico de materiales."},
+         "n_competidores": {"type": ["integer", "null"], "description": "Competidores esperados."},
+         "margen_meta_pct": {"type": ["number", "null"], "description": "Margen mínimo objetivo en %."},
+         "monto_clp": {"type": ["number", "null"], "description": "Opcional: monto directo en CLP sin abrir un caso."},
+         "codigo": {"type": ["string", "null"], "description": "Código de la licitación a incluir en el informe."},
+         "nombre": {"type": ["string", "null"], "description": "Nombre de la obra para el encabezado del informe."},
+         "comprador": {"type": ["string", "null"], "description": "Organismo mandante."},
+         "division": {"type": ["string", "null"], "enum": ["41", "42", "43", None], "description": "División IPMIC (41/42/43)."},
+         "institucion": {"type": ["string", "null"], "enum": ["MOP", "SERVIU", "MINVU Subsecretaría", "Otra", None],
+                         "description": "Institución para el semáforo M7."},
+         "tasa_exigencia_anual_pct": {"type": ["number", "null"],
+                                      "description": "Tasa anual de exigencia del propietario para el VAN (default 15%)."},
+         "desfase_pago_meses": {"type": ["integer", "null"],
+                                "description": "Meses de desfase en el cobro de Estados de Pago (default 1 mes)."},
+         "retencion_pct": {"type": ["number", "null"],
+                           "description": "Fracción de retención por garantía devuelta al cierre (default 0.05 = 5%)."},
+         "n_iteraciones": {"type": ["integer", "null"], "description": "Escenarios Monte Carlo (default 3000)."}},
+         "required": []},
+     "annotations": {"readOnlyHint": False}},
     {"name": "mercado_consultar",
      "description": (
          "Extractor de información de mercado en vivo (sin ticket ni CAPTCHA): "
@@ -533,6 +593,19 @@ PROPIAS = [
          "n_iteraciones": {"type": ["integer", "null"]}},
          "required": []},
      "annotations": {"readOnlyHint": True}},
+    {"name": "renac_verificar",
+     "description": (
+         "Consulta en vivo el RENAC, Registro Nacional de Contratistas del MINVU (DS 127), en "
+         "appregistrostecnicos.minvu.cl para un RUT chileno. Devuelve razón social, rol, región, "
+         "estado (vigente, no vigente, sin inscripción) y cada inscripción con registro (A1…C3), "
+         "categoría (1ª a 4ª), resolución y fecha; las vigentes vienen además como «declaracion», "
+         "lista para el parámetro «minvu» del cruce. Caché diaria en SQLite."),
+     "inputSchema": {**_OBJ, "properties": {
+         "rut": {"type": "string", "description": "RUT de la empresa con dígito verificador, ej. 76.123.456-K."},
+         "forzar_recarga": {"type": ["boolean", "null"],
+                            "description": "Si es true, omite la caché diaria y vuelve a consultar el RENAC."}},
+         "required": ["rut"]},
+     "annotations": {"readOnlyHint": True, "openWorldHint": True}},
     {"name": "mop_vigencia_verificar",
      "description": (
          "Consulta el Registro de Contratistas y Consultores del MOP "
@@ -559,7 +632,8 @@ PROPIAS = [
                            "description": "Palabra clave de obra (ej. 'pavimentacion', 'escuela', 'obra')."},
          "region": {"type": ["string", "null"], "description": "Región opcional para filtrar en Mercado Público."},
          "limite": {"type": ["integer", "null"], "description": "Cantidad máxima de licitaciones (1 a 20, defecto 8)."},
-         "forzar_recarga_mop": {"type": ["boolean", "null"], "description": "Recargar perfil MOP sin caché diaria."}},
+         "forzar_recarga_mop": {"type": ["boolean", "null"], "description": "Recargar perfil MOP sin caché diaria."},
+         "minvu": _MINVU_SCHEMA},
          "required": ["rut"]},
      "annotations": {"readOnlyHint": True, "openWorldHint": True}},
     {"name": "postulacion_preparar",
@@ -570,7 +644,8 @@ PROPIAS = [
          "la vigencia MOP y requisitos DS 75 de la ficha."),
      "inputSchema": {**_OBJ, "properties": {
          "codigo": {"type": "string", "description": "Código de Mercado Público, ej. 5048-20-O126."},
-         "rut": {"type": ["string", "null"], "description": "RUT opcional de la constructora para cruce MOP/DS 75."}},
+         "rut": {"type": ["string", "null"], "description": "RUT opcional de la constructora para cruce MOP/DS 75."},
+         "minvu": _MINVU_SCHEMA},
          "required": ["codigo"]},
      "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True, "openWorldHint": True}},
     {"name": "competidores_analizar",
@@ -681,19 +756,24 @@ def _ejecutar(sesion: Sesion, nombre: str, args: dict) -> tuple[str, bool]:
             return json.dumps(sesion.actualizar_presupuesto(args), ensure_ascii=False), False
         if nombre == "riesgo_hibrido_evaluar":
             return json.dumps(sesion.evaluar_riesgo_hibrido(args), ensure_ascii=False), False
+        if nombre == "riesgo_informe_generar":
+            return json.dumps(sesion.generar_informe_riesgo(args), ensure_ascii=False), False
         if nombre == "mercado_consultar":
             return json.dumps(sesion.mercado(args), ensure_ascii=False), False
         if nombre == "oferta_revisar_admisibilidad":
             return json.dumps(sesion.revisar_admisibilidad(args), ensure_ascii=False), False
         if nombre == "diagnostico_armar":
             return json.dumps(sesion.diagnostico_armar(args), ensure_ascii=False), False
+        if nombre == "renac_verificar":
+            return json.dumps(sesion.verificar_renac(args.get("rut", ""), bool(args.get("forzar_recarga", False))),
+                              ensure_ascii=False), False
         if nombre == "mop_vigencia_verificar":
             return json.dumps(sesion.verificar_vigencia_mop(args.get("rut", ""), bool(args.get("forzar_recarga", False))),
                               ensure_ascii=False), False
         if nombre == "postulacion_evaluar_ofertante":
             return json.dumps(sesion.evaluar_postulacion_ofertante(args), ensure_ascii=False), False
         if nombre == "postulacion_preparar":
-            return json.dumps(sesion.preparar_postulacion(args.get("codigo", ""), args.get("rut")),
+            return json.dumps(sesion.preparar_postulacion(args.get("codigo", ""), args.get("rut"), args.get("minvu")),
                               ensure_ascii=False), False
         if nombre == "competidores_analizar":
             return json.dumps(sesion.analizar_competidores(args), ensure_ascii=False), False
