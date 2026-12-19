@@ -12,7 +12,8 @@ Los nombres, correos y teléfonos de funcionarios se descartan aquí, antes de g
 import re
 from html.parser import HTMLParser
 
-from extractor.normalizar import EMAIL, entero, fecha_iso, porcentaje, texto
+from extractor.normalizar import (EMAIL, codigo_moneda, entero, fecha_iso,
+                                  numero_decimal, porcentaje, texto)
 
 URL = "https://www.mercadopublico.cl/Procurement/Modules/RFB/DetailsAcquisition.aspx?idlicitacion={}"
 VACIOS = {"br", "img", "input", "meta", "link", "hr", "area", "base", "col", "source", "wbr"}
@@ -25,7 +26,8 @@ CAMPOS = {
     "Etapas": "etapas_apertura", "TR": "toma_razon", "Publicidad": "publicidad_ofertas",
     "TipoMOP": "ambito", "NumeroContratoMOP": "codigo_safi",
     "TipoContratacionMOP": "tipo_contratacion", "FuenteFinanciamientoMOP": "financiamiento",
-    "TipoGastosMOP": "tipo_gasto", "Razon": "mandante", "Unidad": "unidad_compra",
+    "TipoGastosMOP": "tipo_gasto", "PresupuestoMOP": "monto_estimado_texto",
+    "Razon": "mandante", "Unidad": "unidad_compra",
     "Comuna": "comuna", "Region": "region", "Estimacion": "estimacion_base",
     "Financiamiento": "financiamiento", "MontoEstimado": "monto_estimado_texto",
     "ContratoRenovacion": "contrato_renovacion", "Observacion": "observaciones_monto",
@@ -132,11 +134,18 @@ def leer(html: str, codigo: str) -> dict | None:
         icono = re.search(r'id="imgEstado"[^>]*iconos_estados/(\w+)\.', html)
         ficha["estado"] = icono.group(1).replace("_", " ").capitalize() if icono else None
 
+    monto_original = numero_decimal(ficha.get("monto_estimado_texto"))
+    moneda_cod = codigo_moneda(ficha.get("moneda"))
+    monto_clp = (round(monto_original)
+                 if monto_original is not None and moneda_cod in (None, "CLP") else None)
+
     return {
         **{k: v for k, v in ficha.items() if k != "monto_estimado_texto"},
         "codigo": codigo,
         "nombre": texto(t.get("lblNombreLicitacion")) or ficha.get("nombre"),
-        "monto_estimado_clp": entero(ficha.get("monto_estimado_texto")),
+        "moneda_codigo": moneda_cod,
+        "monto_estimado_original": monto_original,
+        "monto_estimado_clp": monto_clp,
         "fechas": fechas,
         "fechas_otras": [{"nombre": o.get("nombre"), "fecha": fecha_iso(o.get("fecha"))}
                          for o in otras],

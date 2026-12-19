@@ -42,6 +42,50 @@ def entero(valor: str | None) -> int | None:
     return int(digitos) if digitos else None
 
 
+def numero_decimal(valor: str | None) -> float | None:
+    """Lee un monto chileno o decimal: '6559,09' -> 6559.09, '1.390.000.000' -> 1390000000.0."""
+    valor = texto(valor)
+    if not valor:
+        return None
+    limpio = re.sub(r"[^\d.,]", "", valor)
+    if not limpio:
+        return None
+    if "," in limpio:
+        # Formato chileno: punto de miles y coma decimal (ej. 1.234,56 o 6559,09)
+        limpio = limpio.replace(".", "").replace(",", ".")
+    elif limpio.count(".") > 1:
+        # Múltiples puntos = separador de miles (ej. 1.390.000.000)
+        limpio = limpio.replace(".", "")
+    elif "." in limpio:
+        izq, der = limpio.split(".", 1)
+        # Un solo punto con 3 dígitos a la derecha y >=1 a la izquierda suele ser miles (ej. 90.000)
+        if len(der) == 3 and len(izq) >= 1:
+            limpio = izq + der
+    try:
+        return float(limpio)
+    except ValueError:
+        return None
+
+
+def codigo_moneda(valor: str | None) -> str | None:
+    """Normaliza etiquetas de moneda de Mercado Público / OCDS a código ISO/estándar."""
+    valor = texto(valor)
+    if not valor:
+        return None
+    p = _plano(valor)
+    if p in ("CLP", "PESO", "PESOS", "PESO CHILENO", "PESOS CHILENOS", "$"):
+        return "CLP"
+    if p in ("CLF", "UF", "UNIDAD DE FOMENTO", "UNIDADES DE FOMENTO") or "FOMENTO" in p:
+        return "CLF"
+    if p in ("UTM", "UNIDAD TRIBUTARIA MENSUAL") or "TRIBUTARIA" in p:
+        return "UTM"
+    if p in ("USD", "US$", "DOLAR", "DOLARES", "DOLAR ESTADOUNIDENSE") or "DOLAR" in p:
+        return "USD"
+    if p in ("EUR", "EURO", "EUROS"):
+        return "EUR"
+    return p
+
+
 def porcentaje(valor: str | None) -> float | None:
     valor = texto(valor)
     if not valor:
