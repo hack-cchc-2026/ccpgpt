@@ -6,6 +6,7 @@
   python -m bip 20064586 --salida resultados/       # además guarda .json y .md
   python -m bip "ruta 148" --listar                 # solo candidatos
   python -m bip --actualizar                        # baja el último corte mensual del BIP
+  python -m bip --revisar                           # solo revisa si el portal publicó un corte nuevo
 
 Desde Python:
   from bip import rastrear
@@ -22,6 +23,7 @@ La primera ejecución descarga ~335 MB a datos/bip/; después cada consulta es l
 Todos los montos del resultado están en pesos, salvo que "moneda" diga otra cosa.
 """
 import argparse
+import datetime
 import difflib
 import functools
 import json
@@ -248,20 +250,80 @@ def _descargar(url, destino, aviso):
     parcial.replace(destino)
 
 
-def actualizar(aviso=print, forzar=False):
-    """Descarga el último corte mensual del BIP y lo deja en datos/bip/bip.parquet."""
-    carpeta = DATOS / "bip"
-    carpeta.mkdir(parents=True, exist_ok=True)
-    r = requests.get(CKAN, params={"id": DATASET}, timeout=60)
+# El portal publica la foto del mes M entre el día 1 y 5 del mes M+1, a veces con semanas de atraso
+# y a veces se salta un mes (no hubo julio 2026). Revisar cuesta una consulta de pocos KB.
+REVISION_HORAS = 24          # cada cuánto se pregunta al portal si hay un corte nuevo
+EDAD_MAX_DIAS = 70           # foto del mes M con más días que esto desde fin de M: el portal se atrasó
+COMANDO_ACTUALIZAR = "python -m bip --actualizar"
+
+
+def _pedir_catalogo():
+    r = requests.get(CKAN, params={"id": DATASET}, timeout=30)
     r.raise_for_status()
+    return r.json()
+
+
+def corte_publicado(obtener=None):
+    """(corte AAAAMM, url) más reciente que publica el portal. obtener() devuelve el JSON de package_show."""
     cortes = []
-    for x in r.json()["result"]["resources"]:
+    for x in (obtener or _pedir_catalogo)()["result"]["resources"]:
         m = re.search(r"(\d{6})\.rdata$", x["url"], re.I)
         if m:
             cortes.append((m.group(1), x["url"]))
     if not cortes:
         raise RuntimeError("El catálogo CKAN no publica ningún corte .rdata")
-    corte, url = max(cortes)
+    return max(cortes)
+
+
+def _fin_de_mes(corte):
+    anio, mes = int(corte[:4]), int(corte[4:6])
+    siguiente = datetime.date(anio + (mes == 12), mes % 12 + 1, 1)
+    return siguiente - datetime.timedelta(days=1)
+
+
+def revisar_corte(forzar=False, obtener=None, ahora=None):
+    """¿La base local es la última que publica el portal? Pregunta al portal a lo más cada REVISION_HORAS
+    (el resultado queda en datos/bip/revision.json) y nunca descarga. Sin red, responde con lo último sabido."""
+    ahora = ahora or datetime.datetime.now()
+    carpeta = DATOS / "bip"
+    meta_f, rev_f = carpeta / "corte.json", carpeta / "revision.json"
+    local = json.loads(meta_f.read_text())["corte"] if meta_f.exists() else None
+    rev = json.loads(rev_f.read_text()) if rev_f.exists() else {}
+    revisado = datetime.datetime.fromisoformat(rev["revisado"]) if rev.get("revisado") else None
+    error = None
+    if forzar or revisado is None or ahora - revisado >= datetime.timedelta(hours=REVISION_HORAS):
+        try:
+            publicado, _ = corte_publicado(obtener)
+            rev = {"revisado": ahora.isoformat(timespec="seconds"), "corte_publicado": publicado}
+            carpeta.mkdir(parents=True, exist_ok=True)
+            rev_f.write_text(json.dumps(rev))
+        except Exception as e:                     # sin red o portal caído: no bloquea la consulta
+            error = "%s: %s" % (type(e).__name__, e)
+    publicado = rev.get("corte_publicado")
+    edad = (ahora.date() - _fin_de_mes(local)).days if local else None
+    hay_nuevo = bool(local and publicado and publicado > local)
+    if not local:
+        aviso = "No hay base del BIP en este equipo. Corre «%s» (~336 MB)." % COMANDO_ACTUALIZAR
+    elif hay_nuevo:
+        aviso = ("Hay un corte más nuevo del BIP (%s) que el de este equipo (%s). Avisa al usuario que corra "
+                 "«%s» para actualizar (~336 MB)." % (publicado, local, COMANDO_ACTUALIZAR))
+    elif edad is not None and edad > EDAD_MAX_DIAS:
+        aviso = ("La base del BIP es del corte %s (datos de hace %d días) y el portal no ha publicado uno más "
+                 "nuevo: dilo al citar montos o etapas recientes." % (local, edad))
+    else:
+        aviso = None
+    return {"corte_local": local, "corte_publicado": publicado, "al_dia": bool(local) and not hay_nuevo,
+            "hay_corte_nuevo": hay_nuevo, "edad_dias": edad, "revisado": rev.get("revisado"),
+            "error_revision": error, "aviso": aviso}
+
+
+def actualizar(aviso=print, forzar=False):
+    """Descarga el último corte mensual del BIP y lo deja en datos/bip/bip.parquet."""
+    carpeta = DATOS / "bip"
+    carpeta.mkdir(parents=True, exist_ok=True)
+    corte, url = corte_publicado()
+    (carpeta / "revision.json").write_text(json.dumps(
+        {"revisado": datetime.datetime.now().isoformat(timespec="seconds"), "corte_publicado": corte}))
     meta = carpeta / "corte.json"
     if not forzar and (carpeta / "bip.parquet").exists() and meta.exists() \
             and json.loads(meta.read_text())["corte"] == corte:
@@ -834,7 +896,13 @@ def main(argv=None):
     ap.add_argument("--listar", action="store_true", help="muestra candidatos sin extraer")
     ap.add_argument("--solo-bip", action="store_true", help="no consulta Mercado Público")
     ap.add_argument("--actualizar", action="store_true", help="descarga el último corte mensual del BIP")
+    ap.add_argument("--revisar", action="store_true",
+                    help="solo pregunta al portal si hay un corte nuevo (no descarga); código 5 si lo hay")
     a = ap.parse_args(argv)
+    if a.revisar:
+        r = revisar_corte(forzar=True)
+        print(json.dumps(r, ensure_ascii=False, indent=2))
+        return 5 if r["hay_corte_nuevo"] or not r["corte_local"] else (1 if r["error_revision"] else 0)
     if not a.nombre and not a.actualizar:
         ap.error("falta el nombre del proyecto")
     try:

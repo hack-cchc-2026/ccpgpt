@@ -5,6 +5,7 @@ De lo que escriba el usuario a todo el historial del proyecto en el Banco Integr
 ```bash
 pip install -e ".[bip]"
 python -m bip --actualizar                                  # una vez al mes: baja ~335 MB a datos/bip/
+python -m bip --revisar                                     # solo pregunta si hay corte nuevo (no descarga)
 python -m bip "oye, ¿qué pasó con el cesfam de pan de asucar?" --salida resultados/
 ```
 
@@ -61,3 +62,8 @@ Límite: lee hasta 30 resultados por nombre y región; `consultas[].hay_mas` avi
 Fuente: base histórica abierta del BIP (Ministerio de Desarrollo Social y Familia, CC-BY), corte mensual.
 Montos en pesos, salvo que `moneda` diga otra cosa. La ficha PDF reajusta el gasto de años anteriores, así que su costo
 total puede diferir del de la base (hasta 8% en las fichas comparadas).
+
+**Cuándo actualizar:** el portal publica la foto del mes M entre el día 1 y 5 del mes M+1 (a veces semanas tarde; julio
+2026 no salió). `proyecto_historial` pregunta al portal a lo más una vez al día (`datos/bip/revision.json`) y devuelve
+`base_bip` con el corte local, el publicado y un `aviso` si hay uno nuevo o si la base tiene más de 70 días. Nunca
+descarga sola: la descarga la decide el usuario con `--actualizar`.

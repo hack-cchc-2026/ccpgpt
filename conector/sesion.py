@@ -227,9 +227,13 @@ class Sesion:
             raise ErrorConector("Falta la base del BIP (~335 MB, una vez al mes). Pide al usuario que corra "
                                 "«python -m bip --actualizar» en la carpeta del repositorio.")
         r = bip_tool.rastrear(consulta)
+        base = bip_tool.revisar_corte()          # a lo más una consulta liviana al portal por día
         if r["estado"] != "ok":
-            return {k: r.get(k) for k in ("estado", "mensaje", "interpretacion", "coincidencias", "obras", "candidatos")}
-        return _resumir_proyecto(r)
+            out = {k: r.get(k) for k in ("estado", "mensaje", "interpretacion", "coincidencias", "obras", "candidatos")}
+        else:
+            out = _resumir_proyecto(r)
+        out["base_bip"] = {k: base[k] for k in ("corte_local", "corte_publicado", "al_dia", "edad_dias", "aviso")}
+        return out
 
     def expediente_seia(self, expediente: str) -> dict:
         from sea import almacen
