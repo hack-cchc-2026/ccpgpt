@@ -1,4 +1,5 @@
 /** Cliente del puente local (frontend/servidor/agente.ts). Tipos según docs/contrato-puente.md. */
+import type { Decision } from './decisiones.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 export type Perfil = 'mandante' | 'ofertante'
@@ -219,6 +220,13 @@ export interface HerramientaChat {
   errorTexto?: string | null
 }
 
+/** Conversación del copiloto guardada en la memoria del agente (estado/memoria.sqlite). */
+export interface ConversacionGuardada {
+  sesion_id: string; ia_cliente: string; titulo: string | null; creada_en: string; actualizada_en: string
+  n_mensajes?: number; codigos?: string[]
+  mensajes?: { orden: number; rol: 'usuario' | 'asistente'; texto: string; herramientas: HerramientaChat[]; estado: string | null; error: string | null; duracion_ms: number | null; creado_en: string }[]
+}
+
 export type EventoChatSSE =
   | { tipo: 'inicio'; datos: { turnoId: string; sessionId: string; claudeSessionId: string | null; model: string | null } }
   | { tipo: 'pensando'; datos: { activo: boolean; delta?: string } }
@@ -266,7 +274,33 @@ export interface PlanConsulta {
   intento: number
   /** App de IA que interpretó el pedido; null si se usaron las reglas. */
   interpretado_por?: string | null
+  /** Lo que quiere hacer la persona, según la IA de la empresa (o las reglas si no respondió). */
+  intencion?: 'revisar' | 'consultar'
+  intencion_por?: 'ia' | 'reglas'
   aviso_ia?: string | null
+  /** Id de la consulta en la memoria del agente (estado/memoria.sqlite). */
+  consulta_id?: number
+}
+
+export interface PreparacionRevision {
+  codigo: string; nombre: string | null; mandante: string | null; estado: string | null; cierre: string | null
+  adjuntos: string | null; documentos: { tipo: string | null; nombre: string | null }[]; url_ficha: string | null
+  monto_clp?: number | null; moneda?: string | null; publicacion?: string | null; cierre_foro?: string | null
+  /** Lo que trae la ficha pública: garantías, criterios, requisitos, fechas, reclamos por pago… */
+  ficha?: Record<string, unknown>
+}
+/** Lo que el agente ya trabajó en una licitación (memoria del agente). */
+export interface MemoriaLicitacion {
+  codigo_mp: string
+  revisiones: { revision_id: string; ia_cliente: string; con_bases: boolean; estado: 'corriendo' | 'listo' | 'error'; resumen: string | null; error: string | null; iniciada_en: string; segundos: number | null; pasos: { herramienta: string; detalle?: string | null }[]; hallazgos: string[] }[]
+  ultimo_riesgo: { semaforo: string | null; prob_desierta: number | null; margen_esperado_pct: number | null; prob_perdida_pct: number | null; precio_recomendado_clp: number | null; creado_en: string } | null
+  respuestas: { pregunta: string; texto: string; ia_cliente: string; creada_en: string }[]
+  decisiones: Record<string, unknown>
+  preguntas_foro: Record<string, string>
+}
+
+export interface TrabajoRevision {
+  estado: 'corriendo' | 'listo' | 'error'; lineas: string[]; pasos: { herramienta: string; detalle?: string }[]; resumen: string | null; segundos: number
 }
 
 export type EstadoLogin = { estado: 'sin_iniciar' | 'esperando' | 'listo' | 'error'; url: string | null; mensaje?: string }
@@ -289,7 +323,10 @@ export interface AnioBIP { anio: number; postula_a: string; situacion: string | 
 export interface HistoriaBIP {
   estado: 'ok' | 'ambiguo' | 'no_encontrado' | 'error'
   mensaje?: string
-  fuente?: { base: string; corte: string }
+  /** Corte oficial del BIP en el CKAN: la tool lo baja sola si falta o si se publicó uno nuevo. */
+  fuente?: { base: string; corte: string; url?: string; corte_publicado?: string | null; actualizado_ahora?: boolean; avisos?: string[] }
+  /** Si vino de la memoria del agente: cuándo se consultó (vale mientras el CKAN no publique otro corte). */
+  guardada_en?: string
   candidatos: CandidatoBIP[]
   proyecto?: {
     codigo_bip: string; nombre: string; otros_nombres: string[]; tipologia: string | null; region: string | null
@@ -393,9 +430,32 @@ export const api = {
       body: JSON.stringify({ cliente }),
     }),
   clisIA: () => pedir<CliIA[]>('/api/ia/clis'),
-  responderIA: (cliente: string, pregunta: string, contexto: string) =>
-    pedir<{ respuesta: string; cliente: string | null }>('/api/ia/responder', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cliente, pregunta, contexto }),
+  prepararRevision: (codigo: string) => pedir<PreparacionRevision>('/api/revision/preparar', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ codigo }),
+  }),
+  traerAnexos: (codigo: string) => pedir<TrabajoRevision>('/api/revision/anexos', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ codigo }),
+  }),
+  estadoAnexos: (codigo: string) => pedir<TrabajoRevision>(`/api/revision/anexos/${encodeURIComponent(codigo)}`),
+  lanzarRevision: (cliente: string, codigo: string, pedido: string, con_bases: boolean, consulta_id?: number) => pedir<{ id: string }>('/api/revision', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cliente, codigo, pedido, con_bases, consulta_id }),
+  }),
+  memoriaLicitacion: (codigo: string) => pedir<MemoriaLicitacion>(`/api/memoria/licitacion/${encodeURIComponent(codigo)}`),
+  decisiones: (caso: string) => pedir<Record<string, Decision>>(`/api/memoria/decisiones/${encodeURIComponent(caso)}`),
+  decidir: (caso: string, hallazgo_id: string, decision: Decision | null) => pedir<{ ok: boolean }>(`/api/memoria/decisiones/${encodeURIComponent(caso)}`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hallazgo_id, decision }),
+  }),
+  importarDecisiones: (decisiones: Record<string, Decision>) => pedir<{ importadas: number }>('/api/memoria/decisiones/importar', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ decisiones }),
+  }),
+  estadoRevision: (id: string) => pedir<TrabajoRevision>(`/api/revision/${encodeURIComponent(id)}`),
+  responderIA: (cliente: string, pregunta: string, contexto: string, extra: { codigo_mp?: string | null; consulta_id?: number; forzar?: boolean } = {}) =>
+    pedir<{ respuesta: string; cliente: string | null; guardada_en?: string; con_memoria?: boolean }>('/api/ia/responder', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cliente, pregunta, contexto, ...extra }),
+    }),
+  preguntasForo: (cliente: string, hallazgos: { id: string; doc: string; pagina: number; cita: string; explicacion: string }[], caso?: string, forzar?: boolean) =>
+    pedir<{ preguntas: Record<string, string>; cliente: string | null; guardadas?: boolean }>('/api/ia/foro', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cliente, hallazgos, caso, forzar }),
     }),
   loginIA: (cliente: string) =>
     pedir<EstadoLogin>('/api/ia/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cliente }) }),
@@ -408,11 +468,11 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ prompt, aclaraciones, cliente }),
     }),
-  historiaBIP: (consulta: string) =>
+  historiaBIP: (consulta: string, forzar = false) =>
     pedir<HistoriaBIP>('/api/bip', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ consulta }),
+      body: JSON.stringify({ consulta, forzar }),
     }),
   semaforoRiesgo: (items: { codigo: string; monto: number | null; moneda?: string | null; organismo?: string | null }[]) =>
     pedir<SemaforoM7[]>('/api/riesgo/semaforo', {
@@ -440,6 +500,11 @@ export const api = {
     }),
   detenerTurnoChat: (sesionId: string) =>
     pedir<{ ok: boolean }>(`/api/chat/sesiones/${encodeURIComponent(sesionId)}/detener`, { method: 'POST' }),
+  carpeta: () => pedir<{ carpeta: string | null }>('/api/carpeta'),
+  conversaciones: (limite = 8) => pedir<ConversacionGuardada[]>(`/api/chat/conversaciones?limite=${limite}`),
+  borrarConversacion: (sesionId: string) =>
+    pedir<{ ok: boolean }>(`/api/chat/conversaciones/${encodeURIComponent(sesionId)}`, { method: 'DELETE' }),
+  conversacion: (sesionId: string) => pedir<ConversacionGuardada>(`/api/chat/conversaciones/${encodeURIComponent(sesionId)}`),
   eliminarSesionChat: (sesionId: string) =>
     pedir<{ ok: boolean }>(`/api/chat/sesiones/${encodeURIComponent(sesionId)}`, { method: 'DELETE' }),
   verificarVigenciaMOP: (rut: string, forzarRecarga = false) =>

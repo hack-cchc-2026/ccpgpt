@@ -13,10 +13,12 @@ def _bloquear(*args, **kwargs):
 
 
 @pytest.fixture(autouse=True)
-def sin_red(monkeypatch):
+def sin_red(monkeypatch, tmp_path_factory):
     monkeypatch.setattr(socket.socket, "connect", _bloquear)
     monkeypatch.setattr(socket.socket, "connect_ex", _bloquear)
     monkeypatch.setattr(socket, "create_connection", _bloquear)
     monkeypatch.setattr(socket, "getaddrinfo", _bloquear)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.setenv("CCPGPT_OCR", "0")              # el OCR real es lento y solo corre en macOS
+    # La carpeta de licitaciones que eligió la persona (estado/carpeta.json) no entra a los tests.
+    monkeypatch.setenv("CCPGPT_CARPETA_CONFIG", str(tmp_path_factory.mktemp("cfg") / "carpeta.json"))

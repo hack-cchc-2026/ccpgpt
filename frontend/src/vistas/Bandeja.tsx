@@ -213,7 +213,8 @@ function Oportunidades() {
 
   const pasaFiltro = (o: Oportunidad, id: string) => {
     if (id === 'semana') { const c = cierreRelativo(o.cierre); return c.urgente && !c.pasado }
-    if (id === 'revisadas') return !!o.revisada
+    // Solo cuentan las revisiones reales del agente: los hallazgos de un ejemplo son de muestra.
+    if (id === 'revisadas') return !!o.revisada && !o.ficticia
     return true
   }
   const enRegion = todas.filter((o) => !region || o.region === region)
@@ -292,7 +293,11 @@ function Oportunidades() {
         </div>
 
         {visibles.length === 0 ? (
-          <p className="vacio">No hay oportunidades con estos filtros.</p>
+          <p className="vacio">
+            {filtro === 'revisadas'
+              ? 'El agente todavía no revisa las bases de ninguna licitación. Pídeselo a la IA de tu empresa desde su chat, por ejemplo «revisa las bases de la licitación 1048-93-LR26», y los hallazgos aparecerán aquí.'
+              : 'No hay oportunidades con estos filtros.'}
+          </p>
         ) : (
           <table className="tabla">
             <thead>
@@ -314,7 +319,12 @@ function Oportunidades() {
                     <td title={fechaCorta(o.cierre, true)} className={cierre.urgente ? 'urgente' : 'tenue'}>{cierre.texto}</td>
                     <td><CeldaM7 s={semaforos[o.codigo]} /></td>
                     <td>
-                      {o.revisada ? (
+                      {o.ficticia ? (
+                        <span className="sevs sevs--ejemplo" title="Hallazgos de muestra: el agente no revisó esta licitación">
+                          <span className="tenue">Ejemplo</span>
+                          {(['alta', 'media', 'baja'] as Severidad[]).filter((s) => o.revisada?.[s]).map((s) => <Sev key={s} s={s} texto={String(o.revisada?.[s])} />)}
+                        </span>
+                      ) : o.revisada ? (
                         <span className="sevs">
                           {(['alta', 'media', 'baja'] as Severidad[]).filter((s) => o.revisada?.[s]).map((s) => <Sev key={s} s={s} texto={String(o.revisada?.[s])} />)}
                         </span>

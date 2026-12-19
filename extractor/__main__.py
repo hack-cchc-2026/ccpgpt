@@ -15,11 +15,12 @@ import sys
 from pathlib import Path
 
 from extractor import adjuntos as adj
+from extractor import carpeta
 from extractor.foto import TIPOS_DOC, ErrorExtraccion, adjuntar, extraer
 
-# Misma carpeta que usa el conector MCP: CCPGPT_FOTOS (la primera) o fotos/ del repo.
-DIR_FOTOS = Path(next((p for p in os.environ.get("CCPGPT_FOTOS", "").split(os.pathsep) if p),
-                      Path(__file__).resolve().parent.parent / "fotos"))
+# Misma carpeta que usa el conector MCP: CCPGPT_FOTOS, la carpeta de licitaciones que eligió la
+# persona (herramienta carpeta_licitaciones) o fotos/ del repo.
+DIR_FOTOS = carpeta.principal()
 
 
 def _resumen(foto: dict) -> str:

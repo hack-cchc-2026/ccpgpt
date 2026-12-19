@@ -9,6 +9,7 @@
  */
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -126,7 +127,7 @@ function iniciarLogin(cliente: string): Promise<{ estado: string; url: string | 
 
 export function crearPuente(opciones: Opciones) {
   const corridas = new Map<string, Corrida>()
-  const chat = crearGestorChat({ raiz: opciones.raiz, python: opciones.python })
+  const chat = crearGestorChat({ raiz: opciones.raiz, python: opciones.python, memoria: (e) => correrMemoria(e) })
   const casosDir = path.join(opciones.raiz, 'evals', 'casos')
   const fotosDir = path.join(opciones.raiz, 'fotos')
   const grabacionesDir = path.join(opciones.raiz, 'evals', 'grabaciones')
@@ -417,6 +418,135 @@ export function crearPuente(opciones: Opciones) {
   }
 
   /** Llama al motor de riesgo (M7 + Monte Carlo) por stdin/stdout, sin tocar el harness. */
+  // --- Revisión de bases desde el panel -------------------------------------------------
+  // 1) Anexos: «python -m extractor adjuntos» abre el listado en el navegador de la persona; ella
+  //    resuelve el CAPTCHA y descarga; el extractor importa los archivos. Nadie más toca el CAPTCHA.
+  // 2) Agente: la IA de la empresa (Claude Code o Codex, con su sesión) trabaja solo con las
+  //    herramientas del conector MCP; los hallazgos quedan en estado/conector.sqlite.
+  type Trabajo = { estado: 'corriendo' | 'listo' | 'error'; lineas: string[]; pasos: { herramienta: string; detalle?: string }[]; resumen: string | null; inicio: number; proceso: ChildProcess }
+  const anexos = new Map<string, Trabajo>()
+  const revisiones = new Map<string, Trabajo>()
+
+  function traerAnexos(codigo: string): Trabajo {
+    anexos.get(codigo)?.proceso.kill()
+    const proceso = spawn(opciones.python, ['-m', 'extractor', 'adjuntos', codigo, '--timeout', '600'], {
+      cwd: opciones.raiz, env: { ...process.env, PYTHONPATH: opciones.raiz }, stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    const tr: Trabajo = { estado: 'corriendo', lineas: [], pasos: [], resumen: null, inicio: Date.now(), proceso }
+    anexos.set(codigo, tr)
+    const leer = (b: Buffer) => tr.lineas.push(...b.toString().split('\n').map((l) => l.trimEnd()).filter(Boolean))
+    proceso.stdout?.on('data', leer)
+    proceso.stderr?.on('data', leer)
+    proceso.on('error', (e) => { tr.estado = 'error'; tr.lineas.push(e.message) })
+    proceso.on('close', (c) => { if (tr.estado === 'corriendo') tr.estado = c === 0 ? 'listo' : 'error' })
+    return tr
+  }
+
+  function promptRevision(codigo: string, pedido: string, conBases: boolean) {
+    return [
+      `Revisa la licitación ${codigo} de Mercado Público como constructora (ofertante) que evalúa postular.`,
+      pedido ? `Lo que pidió la persona: «${pedido.slice(0, 600)}».` : '',
+      'Pasos:',
+      `1) licitacion_descargar con ${codigo} solo si casos_listar no la muestra.`,
+      `2) caso_abrir con codigo ${codigo} y modo ofertante (no preguntes el modo: es ofertante).`,
+      conBases
+        ? '3) Lee las bases, EETT e itemizado con docs_buscar y docs_leer_pagina. Busca: garantías (seriedad, fiel cumplimiento, montos y vigencias), multas y sus topes, plazo de ejecución, experiencia y requisitos técnicos o financieros exigidos, visita a terreno obligatoria, causales de inadmisibilidad, forma de pago, anticipos, retenciones y reajuste, y discrepancias entre documentos o con la ficha (usa dato_validar).'
+        : '3) No hay bases descargadas: revisa solo la ficha con licitacion_ver y dato_validar (garantías, requisitos, criterios, cláusulas, fechas y montos). No registres hallazgos que necesiten citar documentos que no existen.',
+      '4) Registra cada riesgo real con hallazgo_registrar, con la cita textual exacta y su página. Si una cita es rechazada, vuelve a leer la página y corrige; nunca inventes una cita ni una cifra.',
+      '5) Termina con hallazgos_ver y escribe el resumen final en español de Chile, de tú: 2 o 3 párrafos cortos separados por una línea en blanco, máximo 180 palabras. Lo más grave primero, qué puede dejar a la empresa fuera o hacerla perder plata, y qué revisar antes del cierre. Si faltaron las bases, dile que las traiga con el botón «Traer las bases» del panel; nunca menciones comandos ni herramientas. Sin markdown.',
+      'No le hagas preguntas a la persona: trabaja con lo que hay y di lo que faltó.',
+    ].filter(Boolean).join('\n')
+  }
+
+  function lanzarRevision(cliente: string, codigo: string, pedido: string, conBases: boolean, consultaId: number | null): string {
+    const id = `rev-${Date.now()}`
+    // Memoria del agente: la revisión queda guardada desde que parte, con sus pasos, resumen y hallazgos.
+    correrMemoria({ op: 'iniciar_revision', revision_id: id, codigo_mp: codigo, ia_cliente: cliente, pedido, con_bases: conBases, consulta_id: consultaId })
+      .catch((e) => console.warn('[memoria] no se guardó el inicio de la revisión:', e))
+    const prompt = promptRevision(codigo, pedido, conBases)
+    const servidor = { command: opciones.python, args: ['-m', 'conector'], env: { PYTHONPATH: opciones.raiz } }
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ccpgpt-revision-'))
+    const env = { ...entornoLimpio(), MCP_TOOL_TIMEOUT: '600000' }
+    const [cmd, args] = cliente === 'codex'
+      ? ['codex', ['exec', '--skip-git-repo-check', '-s', 'read-only', '--ephemeral', '--json',
+          '-c', `mcp_servers.ccpgpt.command=${JSON.stringify(servidor.command)}`,
+          '-c', 'mcp_servers.ccpgpt.args=["-m","conector"]',
+          '-c', `mcp_servers.ccpgpt.env={PYTHONPATH=${JSON.stringify(opciones.raiz)}}`,
+          '-c', 'mcp_servers.ccpgpt.tool_timeout_sec=600', prompt]] as const
+      : ['claude', ['-p', prompt, '--mcp-config', JSON.stringify({ mcpServers: { ccpgpt: { type: 'stdio', ...servidor } } }),
+          '--strict-mcp-config', '--allowedTools', 'mcp__ccpgpt', '--tools', '', '--no-session-persistence',
+          '--output-format', 'stream-json', '--verbose']] as const
+    const proceso = spawn(cmd, [...args], { cwd: tmp, env, stdio: ['ignore', 'pipe', 'pipe'] })
+    const tr: Trabajo = { estado: 'corriendo', lineas: [], pasos: [], resumen: null, inicio: Date.now(), proceso }
+    revisiones.set(id, tr)
+    let resto = ''
+    let ultimoTexto = ''
+    proceso.stdout?.on('data', (b: Buffer) => {
+      resto += b.toString()
+      const lineas = resto.split('\n')
+      resto = lineas.pop() ?? ''
+      for (const l of lineas) {
+        let ev: Record<string, any>
+        try { ev = JSON.parse(l) } catch { continue }
+        if (cliente === 'codex') {
+          const it = ev.item ?? {}
+          if (ev.type === 'item.started' && it.type === 'mcp_tool_call') tr.pasos.push({ herramienta: String(it.tool) })
+          if (ev.type === 'item.completed' && it.type === 'agent_message') ultimoTexto = String(it.text ?? '')
+          if (ev.type === 'turn.failed' || ev.type === 'error') tr.lineas.push(String(ev.error?.message ?? ev.message ?? 'Codex falló'))
+        } else {
+          if (ev.type === 'assistant') {
+            for (const c of ev.message?.content ?? []) {
+              if (c.type === 'tool_use') tr.pasos.push({ herramienta: String(c.name).replace(/^mcp__ccpgpt__/, ''), detalle: c.input?.consulta ?? c.input?.pagina?.toString() })
+              if (c.type === 'text') ultimoTexto = String(c.text)
+            }
+          }
+          if (ev.type === 'result') {
+            if (ev.is_error) tr.lineas.push(String(ev.result ?? 'Claude falló'))
+            else ultimoTexto = String(ev.result ?? ultimoTexto)
+          }
+        }
+      }
+    })
+    proceso.stderr?.on('data', (b: Buffer) => { tr.lineas.push(...b.toString().split('\n').filter(Boolean).slice(-5)) })
+    proceso.on('error', (e) => { tr.estado = 'error'; tr.lineas.push(e.message) })
+    const reloj = setTimeout(() => { proceso.kill(); tr.lineas.push('La revisión pasó de 20 minutos y se detuvo.') }, 20 * 60_000)
+    proceso.on('close', (c) => {
+      clearTimeout(reloj)
+      fs.rmSync(tmp, { recursive: true, force: true })
+      tr.resumen = ultimoTexto.trim() || null
+      tr.estado = c === 0 && tr.resumen ? 'listo' : 'error'
+      correrMemoria({
+        op: 'terminar_revision', revision_id: id, estado: tr.estado, resumen: tr.resumen,
+        error: tr.estado === 'error' ? (tr.lineas.at(-1) ?? 'La revisión no terminó bien.') : null,
+        segundos: Math.round((Date.now() - tr.inicio) / 1000), pasos: tr.pasos,
+      }).catch((e) => console.warn('[memoria] no se guardó el cierre de la revisión:', e))
+    })
+    return id
+  }
+
+  const vistaTrabajo = (tr: Trabajo) => ({ estado: tr.estado, lineas: tr.lineas.slice(-12), pasos: tr.pasos, resumen: tr.resumen, segundos: Math.round((Date.now() - tr.inicio) / 1000) })
+
+  /** Memoria del agente (memoria.py → estado/memoria.sqlite): lee y guarda lo que produce el panel. */
+  function correrMemoria(entrada: Record<string, unknown>): Promise<any> {
+    return new Promise((resolver, rechazar) => {
+      const p = spawn(opciones.python, [path.join(import.meta.dirname, 'memoria.py')], { cwd: opciones.raiz })
+      let out = ''
+      let err = ''
+      const reloj = setTimeout(() => p.kill(), 20_000)
+      p.stdout.on('data', (d) => (out += d))
+      p.stderr.on('data', (d) => (err += d))
+      p.on('error', rechazar)
+      p.on('close', (codigo) => {
+        clearTimeout(reloj)
+        if (codigo !== 0) return rechazar(new Error(err.trim().split('\n').at(-1) || `memoria terminó con ${codigo}`))
+        try { resolver(JSON.parse(out)) } catch (e) { rechazar(e) }
+      })
+      p.stdin.end(JSON.stringify(entrada))
+    })
+  }
+  // Al arrancar, una revisión que quedó «corriendo» ya no tiene proceso: queda como error.
+  correrMemoria({ op: 'cerrar_huerfanas' }).catch(() => {})
+
   function correrRiesgo(entrada: unknown, limiteMs = 30_000): Promise<unknown> {
     return new Promise((resolver, rechazar) => {
       const p = spawn(opciones.python, [path.join(import.meta.dirname, 'puente_motor.py')], {
@@ -470,13 +600,56 @@ export function crearPuente(opciones: Opciones) {
 
       // POST /api/chat/sesiones/:id/mensajes {mensaje}: ejecuta un turno agéntico y transmite por SSE
       if (req.method === 'POST' && partes[1] === 'chat' && partes[2] === 'sesiones' && partes[4] === 'mensajes' && partes.length === 5) {
-        const sesion = chat.obtenerSesion(partes[3])
+        const sesion = await chat.obtenerORestaurar(partes[3])
         if (!sesion) return json(res, 404, { error: 'sesión de chat no encontrada; inicia una nueva conversación' })
         const { mensaje } = await leerCuerpo(req)
         if (!esTexto(mensaje) || !mensaje.trim()) {
           return json(res, 400, { error: 'escribe un mensaje para el agente' })
         }
-        return chat.ejecutarTurnoSSE(sesion, mensaje.trim(), req, res)
+        // Memoria del agente: lo ya trabajado en cada licitación que se nombra, una vez por conversación.
+        const recuerdos: string[] = []
+        // Primer turno de una charla nueva: índice de las conversaciones anteriores, para que las recuerde.
+        if (!sesion.claudeSessionId && !sesion.recordadas.has('*')) {
+          sesion.recordadas.add('*')
+          const previas = await correrMemoria({ op: 'chat_recientes', excepto: sesion.id, limite: 6 }).catch(() => null)
+          if (Array.isArray(previas) && previas.length) {
+            recuerdos.push(`Conversaciones anteriores con el copiloto en este equipo (memoria del agente; úsalas solo si la persona se refiere a ellas o tocan su pregunta):\n${JSON.stringify(previas).slice(0, 6000)}`)
+          }
+        }
+        for (const c of [...new Set(mensaje.toUpperCase().match(/\b\d{1,7}-\d{1,4}-[A-Z]{1,2}\d{2}\b/g) ?? [])].slice(0, 3)) {
+          if (sesion.recordadas.has(c)) continue
+          sesion.recordadas.add(c)
+          const m = await correrMemoria({ op: 'para_la_ia', codigo_mp: c, excepto_chat: sesion.id }).catch(() => null)
+          if (m?.memoria) recuerdos.push(`Memoria del agente sobre ${c} (de sesiones anteriores, guardada en este equipo):\n${JSON.stringify(m.memoria).slice(0, 8000)}`)
+        }
+        return chat.ejecutarTurnoSSE(sesion, mensaje.trim(), req, res, recuerdos.join('\n\n'))
+      }
+
+      // GET /api/carpeta: carpeta de licitaciones que eligió la persona (herramienta carpeta_licitaciones)
+      if (req.method === 'GET' && partes[1] === 'carpeta' && partes.length === 2) {
+        let carpeta: string | null = null
+        try {
+          carpeta = JSON.parse(fs.readFileSync(path.join(opciones.raiz, 'estado', 'carpeta.json'), 'utf-8')).carpeta ?? null
+        } catch {
+          carpeta = null
+        }
+        return json(res, 200, { carpeta })
+      }
+
+      // GET /api/chat/conversaciones: las últimas conversaciones guardadas en la memoria del agente
+      if (req.method === 'GET' && partes[1] === 'chat' && partes[2] === 'conversaciones' && partes.length === 3) {
+        return json(res, 200, await correrMemoria({ op: 'chat_listar', limite: Number(url.searchParams.get('limite')) || 20 }))
+      }
+      // DELETE /api/chat/conversaciones/:id: borra una conversación de la memoria
+      if (req.method === 'DELETE' && partes[1] === 'chat' && partes[2] === 'conversaciones' && partes.length === 4) {
+        const id = decodeURIComponent(partes[3])
+        chat.eliminarSesion(id)
+        return json(res, 200, await correrMemoria({ op: 'chat_borrar', sesion_id: id }))
+      }
+      // GET /api/chat/conversaciones/:id: una conversación completa, para retomarla
+      if (req.method === 'GET' && partes[1] === 'chat' && partes[2] === 'conversaciones' && partes.length === 4) {
+        const r = await correrMemoria({ op: 'chat_ver', sesion_id: decodeURIComponent(partes[3]) })
+        return json(res, r.error ? 404 : 200, r)
       }
 
       // POST /api/chat/sesiones/:id/detener: detiene el turno activo
@@ -527,10 +700,77 @@ export function crearPuente(opciones: Opciones) {
 
       // POST /api/ia/responder {cliente, pregunta, contexto}: la IA de la empresa redacta la respuesta
       if (req.method === 'POST' && partes[1] === 'ia' && partes[2] === 'responder') {
-        const { cliente, pregunta, contexto } = await leerCuerpo(req)
-        const r = await correrRiesgo({ accion: 'responder', cliente, pregunta, contexto }, 120_000)
+        const { cliente, pregunta, contexto, codigo_mp, consulta_id, forzar } = await leerCuerpo(req)
+        const r = await correrRiesgo({ accion: 'responder', cliente, pregunta, contexto, codigo_mp, consulta_id, forzar }, 120_000)
         const conError = r && typeof r === 'object' && 'error' in r
         return json(res, conError ? 422 : 200, r)
+      }
+
+      // POST /api/ia/foro {cliente, hallazgos:[{id,doc,pagina,cita,explicacion}]}: preguntas formales para el foro
+      if (req.method === 'POST' && partes[1] === 'ia' && partes[2] === 'foro') {
+        const { cliente, hallazgos, caso, forzar } = await leerCuerpo(req)
+        const r = await correrRiesgo({ accion: 'preguntas_foro', cliente, hallazgos, caso, forzar }, 120_000)
+        const conError = r && typeof r === 'object' && 'error' in r
+        return json(res, conError ? 422 : 200, r)
+      }
+
+      // POST /api/revision/preparar {codigo}: baja la ficha pública y dice si ya están las bases
+      if (req.method === 'POST' && partes[1] === 'revision' && partes[2] === 'preparar') {
+        const { codigo } = await leerCuerpo(req)
+        const r = await correrRiesgo({ accion: 'preparar_revision', codigo }, 90_000)
+        const conError = r && typeof r === 'object' && 'error' in r
+        return json(res, conError ? 422 : 200, r)
+      }
+      // POST /api/revision/anexos {codigo}: abre el listado de anexos para que la persona pase el CAPTCHA
+      if (req.method === 'POST' && partes[1] === 'revision' && partes[2] === 'anexos' && partes.length === 3) {
+        const { codigo } = await leerCuerpo(req)
+        const c = String(codigo ?? '').toUpperCase()
+        if (!/^[0-9A-Z-]{5,30}$/.test(c)) return json(res, 400, { error: 'Código inválido.' })
+        return json(res, 200, vistaTrabajo(traerAnexos(c)))
+      }
+      // GET /api/revision/anexos/:codigo
+      if (req.method === 'GET' && partes[1] === 'revision' && partes[2] === 'anexos' && partes.length === 4) {
+        const tr = anexos.get(decodeURIComponent(partes[3]).toUpperCase())
+        return json(res, tr ? 200 : 404, tr ? vistaTrabajo(tr) : { error: 'Sin descarga en curso.' })
+      }
+      // POST /api/revision {cliente, codigo, pedido, con_bases}: lanza la revisión del agente
+      if (req.method === 'POST' && partes[1] === 'revision' && partes.length === 2) {
+        const { cliente, codigo, pedido, con_bases, consulta_id } = await leerCuerpo(req)
+        const c = String(codigo ?? '').toUpperCase()
+        if (!/^[0-9A-Z-]{5,30}$/.test(c)) return json(res, 400, { error: 'Código inválido.' })
+        if (!['claude-code', 'codex'].includes(String(cliente))) return json(res, 400, { error: 'Elige Claude o ChatGPT (Codex).' })
+        return json(res, 200, { id: lanzarRevision(String(cliente), c, String(pedido ?? ''), !!con_bases, typeof consulta_id === 'number' ? consulta_id : null) })
+      }
+      // GET /api/revision/:id
+      if (req.method === 'GET' && partes[1] === 'revision' && partes.length === 3) {
+        const tr = revisiones.get(partes[2])
+        if (tr) return json(res, 200, vistaTrabajo(tr))
+        // El panel se reinició: lo que quedó de la revisión está en la memoria del agente.
+        const m = await correrMemoria({ op: 'ver_revision', revision_id: partes[2] })
+        if (m.error) return json(res, 404, m)
+        return json(res, 200, { estado: m.estado, lineas: m.error ? [m.error] : [], pasos: m.pasos, resumen: m.resumen, segundos: m.segundos ?? 0 })
+      }
+
+      // GET /api/memoria/licitacion/:codigo: lo que el agente ya trabajó en esa licitación
+      if (req.method === 'GET' && partes[1] === 'memoria' && partes[2] === 'licitacion' && partes.length === 4) {
+        const c = decodeURIComponent(partes[3]).toUpperCase()
+        if (!/^[0-9A-Z-]{1,40}$/.test(c)) return json(res, 400, { error: 'Código inválido.' })
+        return json(res, 200, await correrMemoria({ op: 'licitacion', codigo_mp: c }))
+      }
+      // POST /api/memoria/decisiones/importar {decisiones}: las que estaban en el navegador, una vez
+      if (req.method === 'POST' && partes[1] === 'memoria' && partes[2] === 'decisiones' && partes[3] === 'importar') {
+        const { decisiones } = await leerCuerpo(req)
+        return json(res, 200, await correrMemoria({ op: 'importar_decisiones', decisiones }))
+      }
+      // GET|PUT /api/memoria/decisiones/:caso  (PUT {hallazgo_id, decision | null})
+      if (partes[1] === 'memoria' && partes[2] === 'decisiones' && partes.length === 4 && (req.method === 'GET' || req.method === 'PUT')) {
+        const caso = decodeURIComponent(partes[3])
+        if (!/^[0-9A-Za-z-]{1,40}$/.test(caso)) return json(res, 400, { error: 'Caso inválido.' })
+        if (req.method === 'GET') return json(res, 200, await correrMemoria({ op: 'decisiones', codigo_mp: caso }))
+        const { hallazgo_id, decision } = await leerCuerpo(req)
+        if (!esTexto(hallazgo_id) || !hallazgo_id) return json(res, 400, { error: 'Falta el hallazgo.' })
+        const r = await correrMemoria({ op: 'decidir', codigo_mp: caso, hallazgo_id, decision: decision ?? null })
+        return json(res, r.error ? 422 : 200, r)
       }
 
       // GET /api/ia/clis: apps de IA con línea de comandos y sesión iniciada (sin clave de API)
@@ -561,8 +801,9 @@ export function crearPuente(opciones: Opciones) {
 
       // POST /api/bip {consulta}: vida del proyecto (BIP + Mercado Público + SEIA)
       if (req.method === 'POST' && partes[1] === 'bip' && partes.length === 2) {
-        const { consulta } = await leerCuerpo(req)
-        const r = await correrRiesgo({ accion: 'bip', consulta }, 120_000)
+        const { consulta, forzar } = await leerCuerpo(req)
+        // la primera vez, o cuando el CKAN publica un corte nuevo (~330 MB), la tool lo baja e indexa: puede tardar minutos
+        const r = await correrRiesgo({ accion: 'bip', consulta, forzar }, 15 * 60_000)
         const conError = r && typeof r === 'object' && 'error' in r
         return json(res, conError ? 422 : 200, r)
       }

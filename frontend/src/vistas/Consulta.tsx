@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useLocation } from 'react-router-dom'
-import { api, type CliIA, type HerramientaChat, type OpcionRecomendada } from '../api.ts'
+import { api, type CliIA, type ConversacionGuardada, type HerramientaChat, type OpcionRecomendada, type PreparacionRevision, type TrabajoRevision } from '../api.ts'
+import { fechaCorta } from '../formato.ts'
+import { escribirMemoria, unaVez, useMemoria } from '../ui/memoria.ts'
+import { alAbrirChat, avisarChatActual, avisarChats, useChatsRecientes } from '../ui/chats.ts'
 import { extraerTextoYOpciones, MarkdownChat } from './MarkdownChat.tsx'
 import { derivarEstadoPanel, PanelHallazgos } from './PanelHallazgos.tsx'
 
@@ -24,6 +27,21 @@ interface MensajeAsistente {
 }
 
 type MensajeChat = MensajeUsuario | MensajeAsistente
+
+/** Conversación abierta en esta pestaña: al volver al menú, o tras recargar, se retoma desde la memoria del agente. */
+const CHAT_ACTUAL = 'ccpgpt:chat-actual'
+
+function desdeMemoria(c: ConversacionGuardada): MensajeChat[] {
+  return (c.mensajes ?? []).map((m) => m.rol === 'usuario'
+    ? { id: `u-${m.orden}`, rol: 'usuario', texto: m.texto, ts: Date.parse(m.creado_en) || 0 }
+    : {
+        id: `a-${m.orden}`, rol: 'asistente', textoCrudo: m.texto, herramientas: m.herramientas ?? [],
+        estado: m.estado === 'error' ? 'error' : 'listo', error: m.error, duracionMs: m.duracion_ms ?? undefined,
+        ts: Date.parse(m.creado_en) || 0,
+      })
+}
+
+const CODIGO_MP = /\b\d{1,7}-\d{1,4}-[A-Z]{1,2}\d{2}\b/gi
 
 const EJEMPLOS = [
   {
@@ -79,12 +97,10 @@ export function Consulta() {
   const [ocupado, setOcupado] = useState(false)
   const [panelAbierto, setPanelAbierto] = useState(false)
 
-  const { state: routeState } = useLocation()
-  const promptInicialRef = useRef<string | null>(
-    typeof (routeState as { promptInicial?: unknown } | null)?.promptInicial === 'string'
-      ? String((routeState as { promptInicial: string }).promptInicial)
-      : null,
-  )
+  // Otra vista (Postulación) puede abrir el copiloto con una pregunta lista. El copiloto queda montado
+  // entre menús, así que se lee en cada navegación (location.key), no solo al montar.
+  const ubicacion = useLocation()
+  const promptAtendidoRef = useRef<string | null>(null)
   const abortRef = useRef<AbortController | null>(null)
   const sesionRef = useRef<string | null>(null)
   const panelCerradoManualRef = useRef(false)
@@ -93,16 +109,41 @@ export function Consulta() {
 
   useEffect(() => {
     sesionRef.current = sesionId
+    if (sesionId) sessionStorage.setItem(CHAT_ACTUAL, sesionId)
+    avisarChatActual(sesionId)
   }, [sesionId])
 
-  useEffect(() => {
-    return () => {
-      abortRef.current?.abort()
-      if (sesionRef.current) {
-        api.eliminarSesionChat(sesionRef.current).catch(() => undefined)
-      }
-    }
+  // Memoria del agente: la conversación no se borra al cambiar de menú. Si un turno seguía corriendo, el
+  // servidor lo termina y lo guarda; al volver se lee de la memoria (y se sigue mirando hasta que llegue).
+  const [retomando, setRetomando] = useState(false)
+  const anteriores = useChatsRecientes(6)
+  const cargarConversacion = useCallback(async (id: string) => {
+    const c = await api.conversacion(id)
+    const ms = desdeMemoria(c)
+    sesionRef.current = id
+    setSesionId(id)
+    setMensajes(ms)
+    setPanelAbierto(ms.some((m) => m.rol === 'asistente' && m.herramientas.length > 0))
+    return ms
   }, [])
+  useEffect(() => {
+    const id = sessionStorage.getItem(CHAT_ACTUAL)
+    if (id) {
+      cargarConversacion(id)
+        .then((ms) => { if (ms.at(-1)?.rol === 'usuario') setRetomando(true) })
+        .catch(() => sessionStorage.removeItem(CHAT_ACTUAL))
+    }
+  }, [cargarConversacion])
+  useEffect(() => {
+    if (!retomando || !sesionId) return
+    const t = setInterval(() => {
+      api.conversacion(sesionId).then((c) => {
+        const ms = desdeMemoria(c)
+        if (ms.at(-1)?.rol === 'asistente') { setMensajes(ms); setRetomando(false) }
+      }).catch(() => setRetomando(false))
+    }, 3000)
+    return () => clearInterval(t)
+  }, [retomando, sesionId])
 
   // Todas las herramientas ejecutadas a lo largo de la conversación alimentan el panel derecho.
   const todasHerramientas = useMemo(
@@ -143,7 +184,7 @@ export function Consulta() {
   const enviarPrompt = useCallback(
     async (textoOriginal: string) => {
       const texto = textoOriginal.trim()
-      if (!texto || ocupado || !ia) return
+      if (!texto || ocupado || retomando || !ia) return
 
       const idUser = `u-${Date.now()}`
       const idAsst = `a-${Date.now() + 1}`
@@ -171,6 +212,7 @@ export function Consulta() {
           (ev) => {
             if (ev.tipo === 'inicio') {
               actualizarAsistente((m) => ({ ...m, modelo: ev.datos.model ?? m.modelo }))
+              avisarChats() // la charla nueva ya está en la memoria: aparece en la barra lateral
             } else if (ev.tipo === 'herramienta_inicio') {
               if (!panelCerradoManualRef.current) setPanelAbierto(true)
               actualizarAsistente((m) => {
@@ -281,20 +323,13 @@ export function Consulta() {
       } finally {
         abortRef.current = null
         setOcupado(false)
+        avisarChats()
         setTimeout(() => textareaRef.current?.focus(), 40)
       }
     },
-    [ocupado, ia, asegurarSesion],
+    [ocupado, retomando, ia, asegurarSesion],
   )
 
-  // Si llegamos desde Postulación u otra vista con un prompt inicial, lo lanzamos automáticamente.
-  useEffect(() => {
-    if (ia && promptInicialRef.current && mensajes.length === 0 && !ocupado) {
-      const p = promptInicialRef.current
-      promptInicialRef.current = null
-      enviarPrompt(p)
-    }
-  }, [ia, mensajes.length, ocupado, enviarPrompt])
 
   const detener = useCallback(() => {
     abortRef.current?.abort()
@@ -306,9 +341,13 @@ export function Consulta() {
   const nuevaConversacion = useCallback(() => {
     abortRef.current?.abort()
     if (sesionRef.current) {
+      // Libera el proceso; la conversación queda guardada y se puede retomar desde la portada del chat.
       api.eliminarSesionChat(sesionRef.current).catch(() => undefined)
       sesionRef.current = null
     }
+    sessionStorage.removeItem(CHAT_ACTUAL)
+    avisarChats()
+    setRetomando(false)
     setSesionId(null)
     setMensajes([])
     setEntrada('')
@@ -317,6 +356,32 @@ export function Consulta() {
     panelCerradoManualRef.current = false
     setTimeout(() => textareaRef.current?.focus(), 40)
   }, [])
+
+  // La barra lateral abre una conversación guardada o empieza una nueva. Si había un turno en curso se
+  // detiene: lo que alcanzó a responder queda guardado en su conversación.
+  useEffect(() => alAbrirChat((id) => {
+    if (id === null) return nuevaConversacion()
+    if (id === sesionRef.current) return
+    abortRef.current?.abort()
+    if (sesionRef.current) api.eliminarSesionChat(sesionRef.current).catch(() => undefined)
+    setRetomando(false)
+    setEntrada('')
+    panelCerradoManualRef.current = false
+    cargarConversacion(id)
+      .then((ms) => { if (ms.at(-1)?.rol === 'usuario') setRetomando(true) })
+      .catch(() => undefined)
+  }), [nuevaConversacion, cargarConversacion])
+
+  // Si llegamos desde Postulación u otra vista con un prompt inicial, lo lanzamos en una charla nueva
+  // (la que estaba abierta queda guardada en la barra lateral).
+  useEffect(() => {
+    const p = (ubicacion.state as { promptInicial?: unknown } | null)?.promptInicial
+    if (ubicacion.pathname !== '/consulta' || typeof p !== 'string' || !p.trim()) return
+    if (promptAtendidoRef.current === ubicacion.key || !ia || ocupado || retomando) return
+    promptAtendidoRef.current = ubicacion.key
+    if (mensajes.length > 0) nuevaConversacion()
+    enviarPrompt(p)
+  }, [ubicacion, ia, ocupado, retomando, mensajes.length, nuevaConversacion, enviarPrompt])
 
   function onSubmit(e: FormEvent) {
     e.preventDefault()
@@ -356,6 +421,19 @@ export function Consulta() {
       </section>
     )
   }
+
+  // Licitación de la que se está hablando: la última que usó una herramienta o que se nombró en el chat.
+  const codigoActivo = (() => {
+    for (const h of [...todasHerramientas].reverse()) {
+      const v = h.input?.codigo ?? h.input?.caso_id ?? h.input?.codigo_mp
+      if (typeof v === 'string' && v.match(CODIGO_MP)) return v.toUpperCase()
+    }
+    for (const m of [...mensajes].reverse()) {
+      const c = (m.rol === 'usuario' ? m.texto : '').match(CODIGO_MP)
+      if (c) return c[0].toUpperCase()
+    }
+    return null
+  })()
 
   const vacio = mensajes.length === 0
   const placeholder =
@@ -412,6 +490,17 @@ export function Consulta() {
                 El agente busca en vivo en Mercado Público, BIP y SEIA. A medida que encuentra datos o detecta vacíos, se
                 abre la ventana de hallazgos a la derecha para que elijas con un clic o le digas «selecciona ese por favor».
               </p>
+              {anteriores.length > 0 && (
+                <div className="chat-anteriores">
+                  <span className="chat-opciones__t">Conversaciones guardadas</span>
+                  {anteriores.map((c) => (
+                    <button key={c.sesion_id} type="button" className="chat-anterior" onClick={() => cargarConversacion(c.sesion_id).catch(() => undefined)}>
+                      <span>{c.titulo ?? 'Conversación'}</span>
+                      <span className="nota">{fechaCorta(c.actualizada_en, true)} · {c.n_mensajes} mensajes{c.codigos?.length ? ` · ${c.codigos.slice(0, 2).join(', ')}` : ''}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
               <div className="chat-ejemplos">
                 {EJEMPLOS.map((ej) => (
                   <button
@@ -497,11 +586,20 @@ export function Consulta() {
                   </article>
                 )
               })}
+              {retomando && (
+                <div className="chat-pensando">
+                  <span className="punto punto--trabajando" />
+                  <span>El copiloto sigue respondiendo esta pregunta; aparecerá aquí cuando termine…</span>
+                </div>
+              )}
               <div ref={finChatRef} />
             </div>
           )}
         </div>
 
+        {codigoActivo && (
+          <BasesChat key={codigoActivo} codigo={codigoActivo} ocupado={ocupado || retomando} onRevisar={enviarPrompt} />
+        )}
         <form className="chat-composer" onSubmit={onSubmit}>
           <textarea
             ref={textareaRef}
@@ -517,12 +615,12 @@ export function Consulta() {
             }}
             placeholder={placeholder}
             aria-label="Escribe un mensaje al copiloto"
-            disabled={ocupado}
+            disabled={ocupado || retomando}
             autoFocus
           />
           <div className="chat-composer__pie">
             <span className="nota">
-              Enter para enviar · Shift+Enter para salto de línea · Memoria activa en esta charla
+              Enter para enviar · Shift+Enter para salto de línea · La charla queda guardada en la memoria del agente
             </span>
             {ocupado ? (
               <button type="button" className="btn btn--secondary btn--sm" onClick={detener}>
@@ -550,6 +648,77 @@ export function Consulta() {
           }}
         />
       )}
+    </div>
+  )
+}
+
+/**
+ * Bases de la licitación de la que se habla: Mercado Público pide un CAPTCHA para bajarlas, así que la persona
+ * lo resuelve en su navegador y el panel importa los archivos; después el copiloto las revisa en el chat.
+ */
+function BasesChat({ codigo, ocupado, onRevisar }: { codigo: string; ocupado: boolean; onRevisar: (prompt: string) => void }) {
+  const [prep, setPrep] = useMemoria<PreparacionRevision | null>(`revision:${codigo}:prep`, null)
+  const [error, setError] = useState<string | null>(null)
+  const [anexos, setAnexos] = useMemoria<TrabajoRevision | null>(`revision:${codigo}:anexos`, null)
+  const [carpeta, setCarpeta] = useState<string | null>(null)
+  useEffect(() => { api.carpeta().then((c) => setCarpeta(c.carpeta)).catch(() => setCarpeta(null)) }, [prep])
+  const destino = carpeta ? `${carpeta}/${codigo}` : null
+  const preparar = useCallback((otraVez = false) => {
+    if (otraVez) escribirMemoria(`revision:${codigo}:prep`, null)
+    unaVez(`revision:${codigo}:prep:${otraVez ? Date.now() : 0}`, () => api.prepararRevision(codigo))
+      .then((p) => { setPrep(p); setError(null) }).catch((e: Error) => setError(e.message))
+  }, [codigo, setPrep])
+  useEffect(() => { if (!prep) preparar() }, [prep, preparar])
+
+  const trayendo = anexos?.estado === 'corriendo'
+  useEffect(() => {
+    if (!trayendo) return
+    const t = setInterval(() => {
+      api.estadoAnexos(codigo).then((a) => { setAnexos(a); if (a.estado !== 'corriendo') preparar(true) })
+        .catch(() => setAnexos((a) => a && { ...a, estado: 'error', lineas: [...a.lineas, 'Se perdió la descarga (el panel se reinició). Vuelve a pulsar «Traer las bases».'] }))
+    }, 2000)
+    return () => clearInterval(t)
+  }, [trayendo, codigo, preparar, setAnexos])
+
+  const docs = prep?.documentos ?? []
+  const traer = () => api.traerAnexos(codigo).then(setAnexos).catch((e: Error) => setError(e.message))
+  const revisar = () => onRevisar(
+    `Ya están las bases de ${codigo}. Ábrela con caso_abrir y revisa las bases con docs_buscar y docs_leer_pagina: garantías, multas y topes, plazo, ` +
+    'experiencia y requisitos exigidos, visita a terreno, causales de inadmisibilidad, forma de pago, reajuste y discrepancias con la ficha. ' +
+    'Registra cada riesgo real con hallazgo_registrar, con su cita textual y página.')
+
+  return (
+    <div className="chat-bases" aria-live="polite">
+      <span className="mono chat-bases__codigo">{codigo}</span>
+      {error && !prep ? <span className="nota">No pude revisar las bases: {error}</span>
+        : !prep ? <span className="nota">Revisando si ya están las bases…</span>
+        : trayendo ? (
+          <span className="nota">
+            Se abrió el listado de anexos en tu navegador: marca «Seleccionar todos», escribe el CAPTCHA y pulsa «Descargar seleccionados».
+            El panel toma los archivos de tu carpeta Descargas{destino ? <> y los guarda en <span className="mono">{destino}</span></> : null}.
+          </span>
+        ) : docs.length > 0 ? (
+          <>
+            <span className="nota">
+              Bases cargadas: {docs.length} documento{docs.length === 1 ? '' : 's'} ({[...new Set(docs.map((d) => d.tipo ?? 'otro'))].join(', ').replaceAll('_', ' ')}).
+              {destino ? <> Nuevas descargas: <span className="mono">{destino}</span>.</> : ' Pídele al copiloto que elija una carpeta para guardar los archivos.'}
+            </span>
+            <span className="chat-bases__acciones">
+              <button type="button" className="btn btn--secondary btn--sm" disabled={ocupado} onClick={revisar}>Revisar las bases</button>
+              <button type="button" className="enlace" onClick={traer}>Traer más</button>
+            </span>
+          </>
+        ) : (
+          <>
+            <span className="nota">
+              {anexos?.estado === 'error' ? `${anexos.lineas.at(-1) ?? 'No llegó ninguna descarga.'} ` : ''}
+              Faltan las bases: Mercado Público pide un CAPTCHA, así que este paso lo haces tú.
+            </span>
+            <span className="chat-bases__acciones">
+              <button type="button" className="btn btn--secondary btn--sm" onClick={traer}>Traer las bases</button>
+            </span>
+          </>
+        )}
     </div>
   )
 }

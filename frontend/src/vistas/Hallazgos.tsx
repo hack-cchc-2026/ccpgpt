@@ -15,7 +15,7 @@ const MODOS: Record<ModoCliente, string> = { vivo: 'En vivo', repetir: 'Grabado'
 const ROL = 'Revisor técnico'
 
 export function HallazgosGlass() {
-  const { perfil, caso, licitacion, esReal, origen, hallazgos, corrida, decisiones: { de, decidir } } = useCaso()
+  const { perfil, caso, licitacion, esReal, origen, hallazgos, corrida, decisiones: { de, decidir, error: errorDecisiones } } = useCaso()
 
   // la selección por defecto es el primer hallazgo; el visor sigue a la selección salvo que el usuario navegue
   const [sel, setSel] = useState<string | null>(null)
@@ -31,11 +31,12 @@ export function HallazgosGlass() {
     <>
       <div className="hallazgos-grid">
         <div className="columna" data-tour="hallazgos">
+          {errorDecisiones && <p className="aviso aviso--caja">{errorDecisiones}</p>}
           {esReal && origen === 'conector' ? (
             <p className="aviso">
               {hallazgos.length > 0
-                ? 'Hallazgos registrados por el conector MCP (verificados con F4). Aprueba, edita o descarta cada uno.'
-                : 'Licitación descargada desde Mercado Público por el conector MCP. Revísala en tu IA con caso_abrir y recarga esta vista para aprobar sus hallazgos.'}
+                ? 'Hallazgos registrados por el agente, con cada cita comprobada. Aprueba, edita o descarta cada uno: tu decisión queda guardada en la memoria del agente.'
+                : 'Licitación descargada desde Mercado Público. Pide la revisión de bases en «Pregúntale al agente» (o en el chat de la IA de tu empresa) y recarga esta vista para aprobar sus hallazgos.'}
             </p>
           ) : esReal ? (
             <BarraAgente corrida={corrida} onLanzar={() => { setSel(null); setVisorManual(null) }} />
@@ -257,7 +258,7 @@ function Visor({ caso, documentos, doc, pagina, cita, onCambiar }: {
   if (!actual) {
     return (
       <aside className="visor vidrio">
-        <div className="visor__vacio" ref={caja}>Esta licitación ficticia no tiene documentos cargados.</div>
+        <div className="visor__vacio" ref={caja}>Todavía no hay documentos cargados. Trae las bases desde la revisión en «Pregúntale al agente».</div>
       </aside>
     )
   }
