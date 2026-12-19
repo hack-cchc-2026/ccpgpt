@@ -73,6 +73,7 @@ function Marco({ caso, licitacion, origen, iniciales, ilustrativos }: {
 
       <Pestanas items={[
         { to: base, texto: 'Hallazgos', fin: true },
+        { to: `${base}/riesgo`, texto: '¿Conviene ofertar?' },
         { to: `${base}/presupuesto`, texto: 'Presupuesto' },
         perfil === 'mandante'
           ? { to: `${base}/informe`, texto: 'Informe' }

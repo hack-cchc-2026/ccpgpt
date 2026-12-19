@@ -103,6 +103,72 @@ export interface RespuestaConector {
   clientes: ClienteIA[]
 }
 
+
+// --- Motor de riesgo (M7 + Monte Carlo + valor esperado) ---
+export type NivelM7 = 'bajo' | 'medio' | 'alto'
+export type SemaforoIntegrado = 'favorable' | 'cautela' | 'alto_riesgo'
+
+export interface SemaforoM7 { codigo: string; probabilidad?: number; veces?: number; nivel?: NivelM7; error?: string }
+
+export interface EntradaRiesgo {
+  codigo: string
+  monto: number | null
+  moneda?: string | null
+  organismo?: string | null
+  nombre?: string | null
+  publicacion?: string | null
+  division?: '41' | '42' | '43'
+  rezago_meses?: number
+  oferta_pct?: number
+  costo_pct?: number
+  plazo_meses?: number
+  tipo_contrato?: 'suma_alzada' | 'precios_unitarios'
+  reajuste?: boolean
+  competidores?: number
+  margen_meta?: number
+}
+
+export interface PuntoCurva {
+  razon_sobre_presupuesto_actualizado: number
+  oferta_clp: number
+  prob_ganar_pct: number
+  margen_esperado_pct: number
+  margen_esperado_clp: number
+  margen_p10_pct: number
+  prob_perdida_si_gana_pct: number
+  valor_esperado_clp: number
+}
+
+export interface ResultadoRiesgo {
+  monto_publicado_clp: number
+  division: string
+  rezago_meses: number
+  presupuesto_al_presente: {
+    monto_actualizado_clp: number; delta_clp: number; delta_pct: number
+    fecha_base_usada: string; fecha_destino_usada: string; meses_desfase: number
+    serie: { glosa: string }
+  } | null
+  codigo: string
+  semaforo_integrado: SemaforoIntegrado
+  parametros_simulacion: {
+    presupuesto_actualizado_clp: number; oferta_evaluada_clp: number; razon_oferta_sobre_actualizado: number
+    costo_esperado_base_clp: number; costo_ofertar_clp: number; plazo_meses: number; tipo_contrato: string
+    n_competidores_esperados: number; origen_competencia: string; n_iteraciones: number
+  }
+  desierta_m7: { probabilidad: number; veces_tasa_base: number; nivel: NivelM7; unidad_conocida: boolean; institucion_usada: string; contribuciones: Record<string, number> }
+  probabilidad_ganar: { prob_ganar: number; estado: string; advertencia: string | null }
+  monte_carlo_oferta: {
+    margen_planificado_pct: number; margen_esperado_pct: number; margen_esperado_clp: number; margen_mediano_pct: number
+    margen_p10_pct: number; margen_p90_pct: number; cvar_10_pct: number; cvar_10_clp: number
+    prob_perdida_pct: number; prob_bajo_meta_pct: number; margen_meta_pct: number
+    tornado_spearman: { factor: string; descripcion: string; correlacion_spearman: number; impacto_absoluto: number }[]
+  }
+  valor_esperado_oferta: { valor_esperado_clp: number; conviene_ofertar_por_ve: boolean }
+  recomendaciones_precio: { optimo_valor_esperado: PuntoCurva; conservador_max_15pct_perdida: PuntoCurva }
+  curva_valor_esperado: PuntoCurva[]
+  advertencias: string[]
+}
+
 async function pedir<T>(url: string, init?: RequestInit): Promise<T> {
   const r = await fetch(url, init)
   const datos = await r.json()
@@ -127,6 +193,18 @@ export const api = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ cliente }),
+    }),
+  semaforoRiesgo: (items: { codigo: string; monto: number | null; moneda?: string | null; organismo?: string | null }[]) =>
+    pedir<SemaforoM7[]>('/api/riesgo/semaforo', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items }),
+    }),
+  evaluarRiesgo: (entrada: EntradaRiesgo) =>
+    pedir<ResultadoRiesgo>('/api/riesgo/evaluar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(entrada),
     }),
   desconectarIA: (cliente: string) =>
     pedir<RespuestaConector>('/api/conector/desinstalar', {

@@ -871,3 +871,76 @@ button.ranking__fila:hover, button.ranking__fila.activo { background: color-mix(
 .ia-app { grid-template-columns: 36px 1fr auto; grid-template-areas: "sigla texto texto" "estado estado boton"; text-align: left; }
 .ia-app__sigla { grid-area: sigla; } .ia-app__texto { grid-area: texto; } .ia-app__estado { grid-area: estado; } .ia-app .btn { grid-area: boton; }
 .ia-app--ausente .ia-app__estado { grid-column: auto; }
+
+/* ---------- ¿Conviene ofertar? (motor de riesgo M7 + Monte Carlo) ---------- */
+.riesgo-bloque { display: flex; flex-direction: column; gap: 20px; transition: opacity 200ms var(--ease-ui); }
+.riesgo-bloque--calculando { opacity: .72; }
+.riesgo__cabeza { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.riesgo__cabeza .tarjeta__t { margin-bottom: 10px; }
+.veredicto { font-size: 12.5px; font-weight: 500; padding: 5px 11px; border-radius: 999px; white-space: nowrap; border: 1px solid currentColor; }
+.veredicto--ok { color: var(--ok); background: color-mix(in oklab, var(--ok) 12%, transparent); }
+.veredicto--media { color: var(--media); background: color-mix(in oklab, var(--media) 12%, transparent); }
+.veredicto--alta { color: var(--alta); background: color-mix(in oklab, var(--alta) 12%, transparent); }
+.riesgo .texto { max-width: 78ch; }
+.riesgo__cifras { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 20px 0 26px; }
+.riesgo__cifra { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--line); }
+.riesgo__cifra--destacada { border-color: color-mix(in oklab, var(--ink) 40%, transparent); background: color-mix(in oklab, var(--ink) 5%, transparent); }
+.riesgo__cifra-t { font-size: 12.5px; color: var(--muted); }
+.riesgo__cifra-n { font: 400 28px/1 var(--font-display); letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.riesgo__cifra .nota { margin-top: 0; }
+.riesgo__esqueleto { height: 220px; margin-top: 16px; border-radius: 14px; background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--ink) 6%, transparent), transparent) 0 0 / 200% 100%; animation: riesgo-brillo 1.4s linear infinite; }
+@keyframes riesgo-brillo { to { background-position: -200% 0; } }
+
+.curva-ve__area { position: relative; display: flex; gap: 6px; }
+.curva-ve__cero { position: absolute; left: 0; right: 0; height: 1px; background: var(--line); }
+.curva-ve__col { position: relative; flex: 1; height: 100%; border: 0; padding: 0; background: none; cursor: pointer; border-radius: 6px; }
+.curva-ve__barra { position: absolute; left: 18%; right: 18%; border-radius: 4px; background: color-mix(in oklab, var(--ink) 30%, transparent); transition: background-color 150ms var(--ease-ui); }
+.curva-ve__barra.neg { background: color-mix(in oklab, var(--alta) 45%, transparent); }
+.curva-ve__col.es-optimo .curva-ve__barra:not(.neg) { background: var(--ok); }
+.curva-ve__col.es-actual { box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--ink) 35%, transparent); }
+.curva-ve__tip { position: absolute; bottom: calc(100% + 6px); left: 50%; translate: -50% 4px; z-index: 3; display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); box-shadow: var(--sombra); font-size: 12px; color: var(--muted); white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity 150ms var(--ease-ui), translate 150ms var(--ease-ui); }
+.curva-ve__tip b { color: var(--ink); font-weight: 500; font-size: 13px; }
+.curva-ve__col:focus-visible .curva-ve__tip { opacity: 1; translate: -50% 0; }
+@media (hover: hover) and (pointer: fine) {
+  .curva-ve__col:hover .curva-ve__tip { opacity: 1; translate: -50% 0; }
+  .curva-ve__col:hover .curva-ve__barra:not(.neg) { background: color-mix(in oklab, var(--ink) 50%, transparent); }
+  .curva-ve__col.es-optimo:hover .curva-ve__barra:not(.neg) { background: var(--ok); }
+}
+.curva-ve__eje { display: flex; gap: 6px; margin-top: 8px; font: 400 11px/1 var(--font-mono); color: var(--muted); }
+.curva-ve__eje span { flex: 1; text-align: center; }
+.curva-ve__eje .es-optimo { color: var(--ok); }
+
+.supuestos { display: flex; flex-direction: column; gap: 18px; }
+.supuesto { display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
+.supuesto__cab { display: flex; justify-content: space-between; gap: 12px; }
+.supuesto__cab b { font-weight: 500; font-variant-numeric: tabular-nums; }
+.supuesto input[type="range"] { width: 100%; accent-color: var(--ink); }
+.supuesto--fila { flex-direction: row; align-items: center; justify-content: space-between; }
+.supuesto--check input { width: 18px; height: 18px; accent-color: var(--ink); }
+.segmentos { display: inline-flex; padding: 3px; border-radius: 999px; border: 1px solid var(--line); }
+.segmentos button { border: 0; background: none; color: var(--muted); font-size: 13px; height: 28px; padding: 0 12px; border-radius: 999px; cursor: pointer; transition: background-color 150ms var(--ease-ui), color 150ms var(--ease-ui); }
+.segmentos button[aria-pressed="true"] { background: color-mix(in oklab, var(--ink) 12%, transparent); color: var(--ink); }
+
+.tornado { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.tornado li { display: grid; grid-template-columns: minmax(0, 1fr) 90px 36px; gap: 12px; align-items: center; font-size: 13.5px; }
+.tornado__barra { height: 6px; border-radius: 3px; background: color-mix(in oklab, var(--ink) 8%, transparent); overflow: hidden; }
+.tornado__barra span { display: block; height: 100%; border-radius: 3px; background: color-mix(in oklab, var(--ink) 45%, transparent); }
+.tornado__n { font-size: 12px; color: var(--muted); text-align: right; }
+
+.limites summary { cursor: pointer; font-size: 15px; font-weight: 500; list-style: none; }
+.limites summary::-webkit-details-marker { display: none; }
+.limites summary::after { content: "＋"; float: right; color: var(--muted); }
+.limites[open] summary::after { content: "－"; }
+.limites ul { margin: 14px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.limites b { color: var(--ink); font-weight: 500; }
+
+.semaforo-m7 { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); }
+.semaforo-m7::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.semaforo-m7--bajo { color: var(--ok); }
+.semaforo-m7--medio { color: var(--media); }
+.semaforo-m7--alto { color: var(--alta); }
+
+@media (max-width: 1100px) { .riesgo__cifras { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (prefers-reduced-motion: reduce) { .riesgo__esqueleto { animation: none; } .curva-ve__tip { translate: -50% 0; } }
+.curva-ve__area { margin-top: 24px; }
+.curva-ve__valor { position: absolute; left: 0; right: 0; text-align: center; font: 500 11.5px/1 var(--font-mono); color: var(--ok); pointer-events: none; }

@@ -15,6 +15,7 @@ import { FichaLicitacion } from './vistas/Licitacion.tsx'
 import { Oferta } from './vistas/Oferta.tsx'
 import { PerfilVista } from './vistas/Perfil.tsx'
 import { Presupuesto } from './vistas/Presupuesto.tsx'
+import { RiesgoCaso } from './vistas/Riesgo.tsx'
 import { CLAVE_RECORRIDO, Recorrido } from './vistas/Recorrido.tsx'
 
 document.documentElement.dataset.perfil = 'ofertante'
@@ -100,6 +101,7 @@ createRoot(document.getElementById('root')!).render(
           <Route path="licitacion/:codigo" element={<FichaLicitacion />} />
           <Route path="caso/:caso" element={<CasoLayout />}>
             <Route index element={<HallazgosGlass />} />
+            <Route path="riesgo" element={<RiesgoCaso />} />
             <Route path="presupuesto" element={<Presupuesto />} />
             <Route path="informe" element={<Informe />} />
             <Route path="oferta" element={<Oferta />} />

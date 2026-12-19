@@ -339,6 +339,28 @@ export function crearPuente(opciones: Opciones) {
     return JSON.parse(stdout)
   }
 
+  /** Llama al motor de riesgo (M7 + Monte Carlo) por stdin/stdout, sin tocar el harness. */
+  function correrRiesgo(entrada: unknown): Promise<unknown> {
+    return new Promise((resolver, rechazar) => {
+      const p = spawn(opciones.python, [path.join(import.meta.dirname, 'riesgo_puente.py')], {
+        cwd: opciones.raiz,
+        env: { ...process.env, PYTHONPATH: opciones.raiz },
+      })
+      let out = ''
+      let err = ''
+      const reloj = setTimeout(() => p.kill(), 30_000)
+      p.stdout.on('data', (d) => (out += d))
+      p.stderr.on('data', (d) => (err += d))
+      p.on('error', rechazar)
+      p.on('close', (codigo) => {
+        clearTimeout(reloj)
+        if (codigo !== 0) return rechazar(new Error(err.trim().split('\n').at(-1) || `motor de riesgo terminó con ${codigo}`))
+        try { resolver(JSON.parse(out)) } catch (e) { rechazar(e) }
+      })
+      p.stdin.end(JSON.stringify(entrada))
+    })
+  }
+
   const middleware: Connect.NextHandleFunction = async (req, res, next) => {
     const url = new URL(req.url ?? '/', 'http://localhost')
     const partes = url.pathname.split('/').filter(Boolean) // ['api', ...]
@@ -352,6 +374,14 @@ export function crearPuente(opciones: Opciones) {
           modulos: MODULOS,
           tiene_grabaciones: hayGrabaciones(),
         })
+      }
+
+      // POST /api/riesgo/semaforo {items} | /api/riesgo/evaluar {codigo, monto, ...supuestos}
+      if (req.method === 'POST' && partes[1] === 'riesgo' && (partes[2] === 'semaforo' || partes[2] === 'evaluar') && partes.length === 3) {
+        const cuerpo = await leerCuerpo(req)
+        const r = await correrRiesgo({ ...cuerpo, accion: partes[2] })
+        const conError = r && typeof r === 'object' && !Array.isArray(r) && 'error' in r
+        return json(res, conError ? 422 : 200, r)
       }
 
       // GET /api/conector/clientes

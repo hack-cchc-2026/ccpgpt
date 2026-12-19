@@ -1,8 +1,10 @@
+import { useMemo } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { buscarFicha, distribucionOferentes, estadisticas, mercado, type FichaMP } from '../datos/mercado.ts'
 import { capitalizar, diasHasta, nombrePropio, fechaCorta, montoCorto, signoPct, TIPO_LICITACION } from '../formato.ts'
 import { Histograma } from '../ui/comunes.tsx'
 import { Columnas, Tira } from '../ui/graficos.tsx'
+import { AnalisisRiesgo } from './Riesgo.tsx'
 
 const urlMercado = (codigo: string) =>
   `https://www.mercadopublico.cl/Procurement/Modules/RFB/DetailsAcquisition.aspx?idlicitacion=${encodeURIComponent(codigo)}`
@@ -11,7 +13,11 @@ const urlMercado = (codigo: string) =>
 export function FichaLicitacion() {
   const { codigo = '' } = useParams()
   const f = buscarFicha(codigo)
-  if (!f) return <p className="tenue">Esta licitación no está en la muestra descargada.</p>
+  const base = useMemo(() => f && ({
+    codigo: f.codigo, monto: f.monto_estimado, moneda: f.moneda, organismo: f.organismo,
+    nombre: f.nombre, publicacion: f.fechas.publicacion,
+  }), [f])
+  if (!f || !base) return <p className="tenue">Esta licitación no está en la muestra descargada.</p>
 
   return (
     <>
@@ -47,6 +53,8 @@ export function FichaLicitacion() {
           </section>
         </div>
       </div>
+
+      <AnalisisRiesgo base={base} />
     </>
   )
 }
