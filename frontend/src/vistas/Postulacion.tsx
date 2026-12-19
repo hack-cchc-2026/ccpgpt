@@ -479,7 +479,7 @@ export function Postulacion() {
                         <button
                           type="button"
                           className={`btn-seguir${codigosSeguidos.has(lic.codigo) ? ' btn-seguir--activo' : ''}`}
-                          onClick={() => alternarSeguirEvaluada(lic)}
+                          onClick={(e) => { if (e.detail <= 1) alternarSeguirEvaluada(lic) }}
                         >
                           {codigosSeguidos.has(lic.codigo) ? 'En seguimiento ✓' : '+ Seguir proyecto'}
                         </button>

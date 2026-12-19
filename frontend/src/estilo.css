@@ -1736,13 +1736,14 @@ button.ranking__fila:hover, button.ranking__fila.activo { background: color-mix(
 @media (hover: hover) and (pointer: fine) {
   .lateral__alternar:hover, .lateral__nueva:hover { color: var(--ink); background: color-mix(in oklab, var(--ink) 7%, transparent); }
 }
-.lateral__nav { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: none; }
+.lateral__nav { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
 .lateral__grupo { margin: 16px 10px 6px; font: 500 10.5px/1 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); opacity: .75; }
 .lateral__nav > .lateral__grupo:first-child { margin-top: 0; }
 .lateral__fila { display: flex; align-items: center; gap: 2px; }
 .lateral__fila .lateral__item { flex: 1; min-width: 0; }
 .lateral__item .lateral__texto { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lateral__chats { list-style: none; margin: 4px 0 0; padding: 0 0 0 19px; display: grid; gap: 1px; }
+/* minmax(0, 1fr): el título largo de una charla se corta con «…» en vez de ensanchar el menú */
+.lateral__chats { list-style: none; margin: 4px 0 0; padding: 0 0 0 19px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
 .lateral__chat {
   display: block; width: 100%; padding: 6px 10px 6px 12px; border: 0; border-left: 1px solid var(--line); border-radius: 0 8px 8px 0;
   background: transparent; color: var(--muted); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer;
@@ -2605,4 +2606,47 @@ button.ranking__fila:hover, button.ranking__fila.activo { background: color-mix(
   .crono-fila { grid-template-columns: 1fr; }
   .agenda-item { grid-template-columns: 12px 1fr auto; }
   .agenda-item__tipo, .agenda-item__obra { grid-column: 2; }
+}
+
+/* Aviso para deshacer al quitar una obra del seguimiento */
+.aviso-deshacer {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  translate: -50% 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: min(560px, calc(100vw - 32px));
+  padding: 10px 10px 10px 16px;
+  border-radius: 14px;
+  box-shadow: var(--sombra);
+  font-size: 13.5px;
+  animation: aviso-deshacer-entra 180ms var(--ease-ui);
+}
+.aviso-deshacer span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@keyframes aviso-deshacer-entra { from { opacity: 0; translate: -50% 8px; } }
+@media (prefers-reduced-motion: reduce) { .aviso-deshacer { animation: none; } }
+
+/* Celular: menos margen alrededor del menú y del contenido */
+@media (max-width: 760px) {
+  .app { gap: 12px; padding: 10px 12px 10px 10px; }
+}
+
+/* Pantallas medianas (laptop de 13"): tablas más compactas para que la última columna (Seguir, Tu decisión) quepa */
+@media (max-width: 1200px) {
+  .tabla th, .tabla td { padding-inline: 10px; }
+  .tabla th { white-space: normal; }
+  .tabla td:first-child, .tabla th:first-child { padding-left: 16px; }
+  .tabla td:last-child, .tabla th:last-child { padding-right: 16px; }
+  /* Panel de control: hallazgos y riesgo pasan a dos líneas en vez de empujar «Tu decisión» fuera */
+  .tabla-caja:has(.panel-cartera__t) td:not(:first-child):not(:last-child) { white-space: normal; }
+  .tabla-caja:has(.panel-cartera__t) td:first-child { width: auto; min-width: 180px; }
+  .tabla-caja { overflow-x: auto; }
 }

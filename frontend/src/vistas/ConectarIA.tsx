@@ -12,7 +12,7 @@ const PEDIDOS = [
 const GARANTIAS = [
   ['Tus documentos no salen de tu equipo', 'Se leen aquí. La IA de tu empresa solo ve el texto que pide, dentro de su contrato de confidencialidad.'],
   ['Cada cita se comprueba', 'Si la cita no está en esa página, o cambia una cifra, el hallazgo se rechaza. Pasa con cualquier IA.'],
-  ['Tú apruebas', 'Lo que registre tu IA queda pendiente en Oportunidades hasta que lo revises.'],
+  ['Tú apruebas', 'Lo que registre tu IA queda pendiente en el expediente de cada licitación hasta que lo revises.'],
 ] as const
 
 /** Conectar la app de IA que la persona ya usa (servidor MCP local, sin clave de API). */

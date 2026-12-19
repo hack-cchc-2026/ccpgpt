@@ -21,10 +21,11 @@ export function Inicio() {
   const { datos: clientes } = usePeticion(api.clientesIA)
   const conectados = (clientes ?? []).filter((c) => c.conectado)
   const detectados = (clientes ?? []).filter((c) => c.detectado)
-  // entrar lanza el recorrido guiado sobre la plataforma real
+  // entrar lanza el recorrido guiado sobre la plataforma real, solo si aún no se ha visto o saltado
+  // (se puede volver a ver con «Ver el recorrido guiado» en el menú)
   const entrar = () => {
     sessionStorage.setItem(CLAVE_INICIO, '1')
-    sessionStorage.setItem(CLAVE_RECORRIDO, 'pendiente')
+    if (!localStorage.getItem(CLAVE_RECORRIDO)) sessionStorage.setItem(CLAVE_RECORRIDO, 'pendiente')
     navegar('/')
   }
   const irAConectar = () => {

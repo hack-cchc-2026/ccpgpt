@@ -734,7 +734,7 @@ function TarjetaCandidato({
           {c.origen}
         </span>
         <span className="mono cand-card__cod">{c.codigo}</span>
-        {c.estado && <span className="cand-card__est">{c.estado}</span>}
+        {c.estado && <span className="cand-card__est">{estadoLegible(c.estado)}</span>}
       </div>
       <h4 className="cand-card__nom">{c.nombre}</h4>
       <p className="cand-card__sub">
@@ -1041,4 +1041,20 @@ function VistaAnalisisPanel({
       )}
     </div>
   )
+}
+
+/** Los estados llegan como claves internas («pendiente_humano»): se muestran en palabras. */
+const ESTADOS_LEGIBLES: Record<string, string> = {
+  pendiente_humano: 'Por revisar',
+  registrados: 'Con hallazgos',
+  sin_bases: 'Sin bases',
+  sin_consultar: 'Sin consultar',
+  no_aplica: 'No aplica',
+}
+
+function estadoLegible(estado: string): string {
+  const conocido = ESTADOS_LEGIBLES[estado]
+  if (conocido) return conocido
+  const texto = estado.replaceAll('_', ' ')
+  return texto.charAt(0).toUpperCase() + texto.slice(1)
 }

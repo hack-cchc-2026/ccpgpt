@@ -221,7 +221,7 @@ function Oportunidades() {
         codigo: c.licitacion.codigo,
         organismo: c.licitacion.mandante ?? '—',
         lugar: licObj.comuna ?? null,
-        region: licObj.region ?? null,
+        region: regionCanonica(licObj.region),
         monto: c.licitacion.monto_estimado_clp,
         cierre: c.licitacion.fechas?.cierre_ofertas ?? null,
         fechas: {
@@ -231,6 +231,8 @@ function Oportunidades() {
         },
         revisada: hs.length > 0 ? contarSeveridades(hs) : undefined,
         hallazgosRaw: hs,
+        // los casos de evals son licitaciones sintéticas: se muestran como ejemplo, no como obra real
+        ficticia: c.origen === 'evals' || undefined,
       }
     })
   const codigosReales = new Set(realesOfertante.map((o) => o.codigo))
@@ -264,7 +266,7 @@ function Oportunidades() {
       codigo: f.codigo,
       organismo: f.organismo ?? '—',
       lugar: f.comuna,
-      region: f.region,
+      region: regionCanonica(f.region),
       monto: f.moneda === 'CLP' ? f.monto_estimado : null,
       cierre: f.fechas.cierre,
       codigoBip: f.codigo_bip,
@@ -300,7 +302,9 @@ function Oportunidades() {
       cobertura: o.hallazgosRaw?.length ? { bases: coberturaDesdeHallazgos(o.hallazgosRaw) } : undefined,
     })
   }
-  const regiones = [...new Set(todas.map((o) => o.region).filter((r): r is string => !!r))].sort((a, b) => a.localeCompare(b, 'es'))
+  // «obras abiertas»: lo que ya cerró solo se muestra si lo sigues (para no perderlo de vista)
+  const abiertas = todas.filter((o) => !o.cierre || diasHasta(o.cierre) >= 0 || codigosSeguidos.has(o.codigo))
+  const regiones = [...new Set(abiertas.map((o) => o.region).filter((r): r is string => !!r))].sort((a, b) => a.localeCompare(b, 'es'))
 
   const pasaFiltro = (o: Oportunidad, id: string) => {
     if (id === 'semana') { const c = cierreRelativo(o.cierre); return c.urgente && !c.pasado }
@@ -308,7 +312,7 @@ function Oportunidades() {
     if (id === 'revisadas') return (!!o.revisada && !o.ficticia) || revisadasSinHallazgos.has(o.codigo)
     return true
   }
-  const enRegion = todas.filter((o) => !region || o.region === region)
+  const enRegion = abiertas.filter((o) => !region || o.region === region)
   const visibles = enRegion.filter((o) => pasaFiltro(o, filtro))
 
   // Semáforo M7 para toda la lista: una sola llamada, se recalcula solo si cambian las obras.
@@ -334,7 +338,7 @@ function Oportunidades() {
     detalle: `${o.monto ? montoCorto(o.monto) : 'Monto no publicado'} · cierra ${dias === 0 ? 'hoy' : `en ${dias} ${dias === 1 ? 'día' : 'días'}`}`,
   }))
   const conteo = new Map<string, number>()
-  todas.forEach((o) => { if (o.region) conteo.set(o.region, (conteo.get(o.region) ?? 0) + 1) })
+  abiertas.forEach((o) => { if (o.region) conteo.set(o.region, (conteo.get(o.region) ?? 0) + 1) })
   const ordenRegiones = [...conteo.entries()].sort((a, b) => b[1] - a[1])
   const resto = ordenRegiones.slice(5).reduce((s, [, n]) => s + n, 0)
   const items = [
@@ -450,7 +454,7 @@ function Oportunidades() {
                       <button
                         type="button"
                         className={`btn-seguir${seguida ? ' btn-seguir--activo' : ''}`}
-                        onClick={() => alternarSeguir(o)}
+                        onClick={(e) => { if (e.detail <= 1) alternarSeguir(o) }}
                       >
                         {seguida ? 'Siguiendo ✓' : '+ Seguir'}
                       </button>
@@ -480,4 +484,23 @@ function CeldaM7({ s }: { s?: SemaforoM7 }) {
       {NIVEL_M7[s.nivel]} · {pct} %
     </span>
   )
+}
+
+/**
+ * Mercado Público escribe la misma región de varias formas («Biobío», «Región del Biobío»,
+ * «Libertador General Bernardo O´Higgins»…): se lleva a un solo nombre para filtrar y contar.
+ */
+function regionCanonica(region: string | null | undefined): string | null {
+  if (!region) return null
+  const limpia = region.trim()
+    .replace(/^regi[oó]n\s+(metropolitana\s+de\s+santiago|de\s+la\s+|del\s+|de\s+)?/i, (_m, g) => (/metropolitana/i.test(g ?? '') ? 'Metropolitana' : ''))
+    .trim()
+  const clave = limpia.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  if (clave.includes('higgins')) return "O'Higgins"
+  if (clave.startsWith('metropolitana')) return 'Metropolitana'
+  if (clave.startsWith('aysen')) return 'Aysén'
+  if (clave.endsWith('araucania')) return 'Araucanía'
+  if (clave.startsWith('magallanes')) return 'Magallanes'
+  if (clave.startsWith('arica')) return 'Arica y Parinacota'
+  return limpia.charAt(0).toUpperCase() + limpia.slice(1)
 }

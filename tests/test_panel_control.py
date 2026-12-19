@@ -77,7 +77,7 @@ def test_seguimiento_cambia_la_etapa_y_apaga_las_tareas(entorno):
     fila = p["cartera"][0]
     assert fila["etapa"] == "decidida" and fila["seguimiento"]["motivo"] == "No tenemos la experiencia exigida"
     assert not any(t["codigo"] == "1-1-LE26" for t in p["por_hacer"])
-    assert p["actividad"][0]["texto"] == "1-1-LE26 marcada como «no postular»"
+    assert p["actividad"][0]["texto"] == "1-1-LE26 pasó a «Descartada»"
 
     memoria.seguir("1-1-LE26", "postulada")
     assert panel_control.armar(HOY)["cartera"][0]["etapa"] == "postulada"
