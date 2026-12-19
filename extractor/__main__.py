@@ -2,6 +2,7 @@
 
   python -m extractor extraer 6-36-LP26 5048-94-O126        # una foto por código
   python -m extractor adjuntar 6-36-LP26 ~/Descargas/bases.pdf --tipo bases_administrativas
+  python -m extractor adjuntos 6-36-LP26     # abre el listado, tú pasas el CAPTCHA, importa solo
 
 Con varios códigos los consulta de a uno y al final imprime cuántos salieron completos,
 la latencia y las fallas por fuente: sirve como benchmark del extractor.
@@ -12,6 +13,7 @@ import statistics
 import sys
 from pathlib import Path
 
+from extractor import adjuntos as adj
 from extractor.foto import TIPOS_DOC, ErrorExtraccion, adjuntar, extraer
 
 DIR_FOTOS = Path(__file__).resolve().parent.parent / "fotos"
@@ -40,7 +42,38 @@ def main(argv=None) -> int:
     ad.add_argument("archivo", type=Path)
     ad.add_argument("--tipo", required=True, choices=sorted(TIPOS_DOC))
     ad.add_argument("--dir", type=Path, default=DIR_FOTOS)
+    ah = sub.add_parser("adjuntos", help="Abre el listado de anexos y registra lo que descargues")
+    ah.add_argument("codigo")
+    ah.add_argument("--descargas", type=Path, default=Path.home() / "Downloads")
+    ah.add_argument("--timeout", type=int, default=600, help="Segundos de espera (10 min)")
+    ah.add_argument("--archivos", type=Path, nargs="+",
+                    help="Importa estos archivos ya descargados, sin abrir ni esperar")
+    ah.add_argument("--dir", type=Path, default=DIR_FOTOS)
+    ah.add_argument("--guia", action="store_true",
+                    help="Abre una guía con dibujo (para quien no tiene la extensión)")
     a = ap.parse_args(argv)
+
+    if a.orden == "adjuntos":
+        codigo = a.codigo.strip().upper()
+        if a.archivos:
+            nuevos = a.archivos
+        else:
+            antes = adj._foto_actual(a.descargas)
+            adj.abrir_listado(a.dir / codigo, guia=a.guia)
+            print(adj.INSTRUCCIONES.format(codigo=codigo, descargas=a.descargas, quieto=20,
+                                           timeout=a.timeout), flush=True)
+            nuevos = adj.esperar_descargas(
+                a.descargas, antes, a.timeout,
+                avisar=lambda p: print(f"  llegó {p.name}", flush=True))
+            if not nuevos:
+                print("No llegó ninguna descarga.")
+                return 1
+        r = adj.importar(codigo, nuevos, a.dir)
+        for d in r["registrados"]:
+            print(f"  {d['doc_id']}  {d['tipo']:<22} {d['nombre_original']}")
+        for o in r["omitidos"]:
+            print(f"  omitido  {o['archivo']}: {o['motivo']}")
+        return 0
 
     if a.orden == "adjuntar":
         doc = adjuntar(a.codigo, a.archivo, a.tipo, a.dir)

@@ -14,10 +14,17 @@ código ──► extractor (red: solo GET, 2 dominios fijos) ──► fotos/<c
 
 ```bash
 .venv/bin/python -m extractor extraer 6-36-LP26 5048-94-O126
+.venv/bin/python -m extractor adjuntos 6-36-LP26
 .venv/bin/python -m extractor adjuntar 6-36-LP26 ~/Descargas/bases.pdf --tipo bases_administrativas
 ```
 
 `extraer` acepta varios códigos, los consulta de a uno e imprime el resumen del lote: cuántos quedaron con foto, la latencia mediana y el estado de cada fuente. Sirve como benchmark. `--json` entrega el resumen en JSON.
+
+`adjuntos` baja los documentos con una persona en el ciclo. Abre en su navegador el listado de anexos de la licitación, vigila `~/Downloads` (`--descargas` para otra carpeta) y registra en la foto lo que llegue: descomprime los zip, clasifica cada archivo por su nombre y lo pasa a `adjuntar`. Termina 20 s después de la última descarga, o a los 600 s (`--timeout`) si no llega nada. `--archivos` registra archivos ya bajados sin abrir el navegador.
+
+La persona solo escribe el CAPTCHA. Para guiarla está la extensión de Chrome en [`extension-chrome/`](../extension-chrome/README.md): sobre la misma página de Mercado Público marca todos los documentos, destaca el campo del código, muestra un panel con los pasos y hace que Enter pulse «Descargar seleccionados» (sin ella, Enter usa el «Ver» de la primera fila y baja un solo archivo). No lee la imagen ni rellena el campo. Quien no la tenga puede usar `adjuntos --guia`, que abre una página con los 3 pasos dibujados.
+
+Cuando faltan los adjuntos, `licitacion_ver` le dice al agente que pida al usuario correr `adjuntos`; el agente no puede bajarlos.
 
 ## Fuentes
 
@@ -47,7 +54,8 @@ Medido en vivo el 18-dic-2026 con 3 licitaciones reales: unos **2 s por licitaci
   - **Descargar seleccionados** (en lote) sí pide un CAPTCHA de imagen.
   - Pedida fuera de un navegador (`urllib` o `curl`), la página del listado no muestra las filas.
 
-  El extractor no baja adjuntos ni toca el CAPTCHA. La foto queda con `adjuntos.estado = "pendiente_humano"` y la `url_ficha`. Una persona los baja desde su navegador y los registra con `adjuntar`, que copia el archivo, calcula su sha256 y no duplica. Volver a extraer no borra lo registrado.
+  El extractor no baja adjuntos ni toca el CAPTCHA. La foto queda con `adjuntos.estado = "pendiente_humano"` y la `url_ficha`. Una persona los baja desde su navegador (comando `adjuntos`) o los registra uno a uno con `adjuntar`, que copia el archivo, calcula su sha256 y no duplica. Volver a extraer no borra lo registrado.
+  - Una descarga cancelada que deja un `.crdownload` hace que `adjuntos` espere hasta el timeout.
 - **Formatos:** `adjuntar` acepta PDF, o CSV para el itemizado, porque es lo que hoy lee `agente/ingesta`. Un `.docx` hay que convertirlo antes.
 - **Licitaciones adjudicadas:** la ficha deja de mostrar criterios, garantías y condiciones. Lo que queda es OCDS (monto adjudicado, número de oferentes) y las fechas.
 - **Datos personales:** se descartan los nombres, correos y teléfonos de los funcionarios de la ficha, y el RUT del organismo. De OCDS no se guardan contactos ni proveedores, porque también ofertan personas naturales. La respuesta cruda sí los trae, y por eso `fotos/` está en `.gitignore`. Las fixtures de `tests/fixtures/mercadopublico/` están saneadas.

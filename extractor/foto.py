@@ -29,10 +29,10 @@ TIPOS_DOC = {"bases_administrativas": "BA", "eett": "ET", "itemizado": "IT",
 EXTENSIONES = {"itemizado": {".csv"}}                   # lo que hoy lee agente/ingesta
 EXTENSION_POR_DEFECTO = {".pdf"}
 TELEFONO = re.compile(r"\+56[\s-]?9?[\s-]?\d{4}[\s-]?\d{4}\b")
-ADJUNTOS_MOTIVO = ("Los adjuntos se bajan desde un navegador: en la ficha (url_ficha), el ícono de "
-                   "anexos lista los archivos y el botón Ver de cada uno los descarga; la descarga "
-                   "en lote pide CAPTCHA. El extractor no los baja: una persona los registra con "
-                   "«python -m extractor adjuntar».")
+ADJUNTOS_MOTIVO = ("Los adjuntos (bases, EETT, itemizado) no están en la foto. Para traerlos, pide "
+                   "al usuario que corra «python -m extractor adjuntos CODIGO»: se le abre el "
+                   "listado en su navegador, él resuelve el CAPTCHA y pulsa «Descargar "
+                   "seleccionados», y el sistema los registra solo. Tú no puedes descargarlos.")
 
 
 class ErrorExtraccion(Exception):
@@ -163,7 +163,8 @@ def extraer(codigo: str, dir_fotos: Path, obtener=get, hoy: date | None = None) 
     return foto
 
 
-def adjuntar(codigo: str, ruta: Path, tipo: str, dir_fotos: Path) -> dict:
+def adjuntar(codigo: str, ruta: Path, tipo: str, dir_fotos: Path,
+             nombre_original: str | None = None, origen: str = "descarga_humana") -> dict:
     """Registra un adjunto bajado por una persona: lo copia a la foto con su sha256."""
     codigo, ruta = codigo.strip().upper(), Path(ruta)
     dir_foto = Path(dir_fotos) / codigo
@@ -185,8 +186,8 @@ def adjuntar(codigo: str, ruta: Path, tipo: str, dir_fotos: Path) -> dict:
     prefijo = TIPOS_DOC[tipo]
     n = 1 + sum(d["doc_id"].startswith(prefijo + "-") for d in foto["documentos"])
     doc = {"doc_id": f"{prefijo}-{n:02d}", "archivo": f"{prefijo}-{n:02d}{ext}", "tipo": tipo,
-           "sha256": sha, "nombre_original": ruta.name,
-           "registrado": date.today().isoformat(), "origen": "descarga_humana"}
+           "sha256": sha, "nombre_original": nombre_original or ruta.name,
+           "registrado": date.today().isoformat(), "origen": origen}
     shutil.copyfile(ruta, dir_foto / doc["archivo"])
     foto["documentos"].append(doc)
     foto["adjuntos"].update(estado="registrados", registrados=len(foto["documentos"]))

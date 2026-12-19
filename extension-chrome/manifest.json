@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "ccpgpt · Asistente de documentos de Mercado Público",
+  "version": "0.1.0",
+  "description": "Guía paso a paso sobre la página de anexos de Mercado Público: marca los documentos, destaca el campo del código y el botón de descarga. El código de la imagen lo escribe la persona.",
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.mercadopublico.cl/Procurement/Modules/Attachment/ViewAttachment*",
+        "https://www.mercadopublico.cl/Procurement/Modules/RFB/DetailsAcquisition.aspx*"
+      ],
+      "js": ["asistente.js"],
+      "css": ["asistente.css"],
+      "run_at": "document_idle"
+    }
+  ]
+}
