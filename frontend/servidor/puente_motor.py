@@ -203,13 +203,18 @@ def _bip(e: dict) -> dict:
     if not consulta:
         raise ValueError("Falta el nombre de la obra o el código BIP.")
     try:
-        from bip.bip_tool import DATOS, rastrear
+        import requests
+        from bip.bip_tool import rastrear
     except ImportError as err:
         raise ValueError(f"La herramienta del BIP no está instalada ({err}).") from err
-    if not (DATOS / "bip" / "bip.parquet").exists():
-        raise ValueError("Los datos del BIP no están descargados en este equipo (python -m bip --actualizar).")
 
-    r = rastrear(consulta, mercado_publico=bool(e.get("mercado_publico", True)))
+    # rastrear trae del CKAN el último corte oficial si falta o si hay uno nuevo.
+    try:
+        r = rastrear(consulta, mercado_publico=bool(e.get("mercado_publico", True)))
+    except requests.RequestException as err:
+        raise ValueError("Error de conexión con el BIP (CKAN del Ministerio de Desarrollo Social): el servicio no "
+                         "respondió o falló de su lado, no es un problema de tu consulta. Vuelve a intentar en "
+                         f"unos minutos. Detalle: {err}") from err
     salida = {k: r.get(k) for k in ("estado", "mensaje", "fuente", "coincidencias", "obras")}
     salida["candidatos"] = [
         {k: c.get(k) for k in ("codigo_bip", "nombre", "desde", "hasta", "region", "comuna", "codigos")}

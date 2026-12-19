@@ -252,19 +252,24 @@ class Sesion:
     # --- Proyectos de inversión: BIP + Mercado Público + SEIA ---------------------------
     def proyecto(self, consulta: str) -> dict:
         try:
+            import requests
             from bip import bip_tool
         except ImportError as e:
             raise ErrorConector("Falta instalar el tool del BIP: pip install -e \".[bip]\"") from e
-        if not (bip_tool.DATOS / "bip" / "bip.parquet").exists():      # son ~335 MB: no se bajan sin avisar
-            raise ErrorConector("Falta la base del BIP (~335 MB, una vez al mes). Pide al usuario que corra "
-                                "«python -m bip --actualizar» en la carpeta del repositorio.")
-        r = bip_tool.rastrear(consulta)
-        base = bip_tool.revisar_corte()          # a lo más una consulta liviana al portal por día
+        # rastrear trae del CKAN el último corte oficial si falta o si hay uno nuevo (~336 MB la primera vez)
+        try:
+            r = bip_tool.rastrear(consulta)
+        except requests.RequestException as e:
+            raise ErrorConexion("BIP", str(e)) from e
+        base = bip_tool.revisar_corte()          # ya revisado hoy: no vuelve a preguntar al portal
         if r["estado"] != "ok":
             out = {k: r.get(k) for k in ("estado", "mensaje", "interpretacion", "coincidencias", "obras", "candidatos")}
         else:
             out = _resumir_proyecto(r)
-        out["base_bip"] = {k: base[k] for k in ("corte_local", "corte_publicado", "al_dia", "edad_dias", "aviso")}
+        out["base_bip"] = {**{k: base[k] for k in ("corte_local", "corte_publicado", "al_dia", "edad_dias")},
+                           "fuente": bip_tool.FUENTE_CKAN,
+                           "actualizado_ahora": (r.get("fuente") or {}).get("actualizado_ahora", False),
+                           "aviso": " ".join((r.get("fuente") or {}).get("avisos") or []) or None}
         errores_mp = (r.get("mercado_publico") or {}).get("errores") or []
         if errores_mp:     # el BIP respondió, pero la parte de Mercado Público quedó incompleta
             out["avisos"] = [mensaje_sin_conexion("MP", "; ".join(errores_mp[:3]))]

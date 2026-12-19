@@ -47,7 +47,7 @@ def test_avisa_corte_nuevo_sin_descargar(datos):
     _local(datos, "202611")
     r = b.revisar_corte(obtener=_catalogo("202611", "202612"), ahora=AHORA + datetime.timedelta(days=17))
     assert r["hay_corte_nuevo"] and not r["al_dia"]
-    assert "202612" in r["aviso"] and b.COMANDO_ACTUALIZAR in r["aviso"]
+    assert "202612" in r["aviso"] and "CKAN" in r["aviso"]
     assert not (datos / "bip.parquet").exists()
 
 
@@ -69,4 +69,62 @@ def test_sin_red_no_falla_y_usa_lo_ultimo_sabido(datos):
 
 def test_sin_base_local(datos):
     r = b.revisar_corte(obtener=_catalogo("202611"), ahora=AHORA)
-    assert not r["al_dia"] and b.COMANDO_ACTUALIZAR in r["aviso"]
+    assert not r["al_dia"] and "CKAN" in r["aviso"]
+
+
+# --- asegurar_corte: la consulta trae sola el corte oficial del CKAN ---------------------------
+def _bajar_falso(datos, corte):
+    def bajar(aviso=print):
+        bajar.veces += 1
+        (datos / "corte.json").write_text(json.dumps({"corte": corte, "url": f"https://x/inversiones_{corte}.rdata"}))
+        return corte
+    bajar.veces = 0
+    return bajar
+
+
+def test_sin_corte_lo_trae_del_ckan(datos):
+    bajar = _bajar_falso(datos, "202611")
+    r = b.asegurar_corte(aviso=lambda *_: None, obtener=_catalogo("202610", "202611"), ahora=AHORA, bajar=bajar)
+    assert bajar.veces == 1 and r["actualizado_ahora"] and r["corte"] == "202611"
+    assert r["url"].endswith("inversiones_202611.rdata") and "CKAN" in r["origen"] and r["avisos"] == []
+
+
+def test_corte_nuevo_publicado_se_baja_solo(datos):
+    _local(datos, "202610")
+    bajar = _bajar_falso(datos, "202611")
+    r = b.asegurar_corte(aviso=lambda *_: None, obtener=_catalogo("202610", "202611"), ahora=AHORA, bajar=bajar)
+    assert bajar.veces == 1 and r["corte"] == "202611" and r["corte_publicado"] == "202611"
+
+
+def test_al_dia_no_descarga(datos):
+    _local(datos, "202611")
+    bajar = _bajar_falso(datos, "202611")
+    r = b.asegurar_corte(aviso=lambda *_: None, obtener=_catalogo("202611"), ahora=AHORA, bajar=bajar)
+    assert bajar.veces == 0 and not r["actualizado_ahora"] and r["corte"] == "202611"
+
+
+def test_ckan_caido_con_corte_previo_sigue_y_avisa(datos):
+    _local(datos, "202611")
+
+    def caido():
+        raise ConnectionError("portal caído")
+    bajar = _bajar_falso(datos, "202612")
+    r = b.asegurar_corte(aviso=lambda *_: None, obtener=caido, ahora=AHORA, bajar=bajar)
+    assert bajar.veces == 0 and r["corte"] == "202611"
+    assert any("no se pudo confirmar" in a.lower() and "202611" in a for a in r["avisos"])
+
+
+def test_descarga_falla_con_corte_previo_usa_el_previo(datos):
+    _local(datos, "202610")
+
+    def falla(aviso=print):
+        raise b.requests.ConnectionError("corte a mitad de archivo")
+    r = b.asegurar_corte(aviso=lambda *_: None, obtener=_catalogo("202611"), ahora=AHORA, bajar=falla)
+    assert r["corte"] == "202610" and any("202610" in a and "CKAN" in a for a in r["avisos"])
+
+
+def test_descarga_falla_sin_corte_es_error_de_conexion(datos):
+    def falla(aviso=print):
+        raise b.requests.ConnectionError("sin respuesta")
+    with pytest.raises(b.requests.ConnectionError):
+        b.asegurar_corte(aviso=lambda *_: None, obtener=_catalogo("202611"), ahora=AHORA, bajar=falla)
