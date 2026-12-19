@@ -50,7 +50,10 @@ def test_resultados_competencia_y_cobertura():
     universo = [fila(r["codigo"]) for r in regs] + [fila("5-1-LE25", estado="Sin ofertas recibidas"),
                                                     fila("6-1-LE25", estado="Cancelada por el organismo")]
     m = metricas_cliente(universo, regs, HOY)
-    assert m["cobertura"] == {"universo": 6, "con_historial": 4, "pct": 66.7, "completa": False}
+    cob = m["cobertura"]
+    assert {k: cob[k] for k in ("universo", "con_historial", "pct", "completa", "preliminar")} == {
+        "universo": 6, "con_historial": 4, "pct": 66.7, "completa": False, "preliminar": True}
+    assert cob["por_anio"] == {"2025": {"con_historial": 4, "universo": 6}}
     r = m["resultados"]
     assert r["finales_con_historial"]["adjudicada"]["casos"] == 2 and r["n_finales"] == 4
     assert r["universo_por_estado"] == {"adjudicada": 4, "desierta": 1, "cancelada": 1}

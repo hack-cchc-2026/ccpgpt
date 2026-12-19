@@ -107,8 +107,35 @@ def _discrepancias(fic: dict | None, ten: dict | None) -> list[dict]:
     return salida
 
 
-def extraer(codigo: str, dir_fotos: Path, obtener=get, hoy: date | None = None) -> dict:
-    """Descarga la licitación y escribe fotos/<codigo>/licitacion.json. Devuelve la foto."""
+def _omitida(nombre: str, url: str, motivo: str, **extra) -> tuple[None, dict]:
+    return None, {"fuente": nombre, "url": url, "estado": "omitida", "http": None, "ms": None,
+                  "bytes": None, "sha256": None, "archivo_crudo": None, "error": None,
+                  "motivo": motivo, **extra}
+
+
+def _reutilizada(nombre: str, url: str, cuerpo: bytes, crudo: dict[str, bytes], archivo: str,
+                 leer: Callable[[bytes], dict | None], origen: str) -> tuple[dict | None, dict]:
+    datos = leer(cuerpo)
+    crudo[archivo] = cuerpo
+    return datos, {"fuente": nombre, "url": url, "estado": "ok" if datos else "no_encontrada",
+                   "http": None, "ms": 0, "bytes": len(cuerpo),
+                   "sha256": hashlib.sha256(cuerpo).hexdigest(), "archivo_crudo": f"crudo/{archivo}",
+                   "error": None, "reutilizada": origen}
+
+
+def extraer(codigo: str, dir_fotos: Path, obtener=get, hoy: date | None = None, *,
+            paralelo: bool = False, omitir: dict[str, dict] | None = None,
+            reusar: dict[str, bytes] | None = None, reusar_origen: str = "caché local") -> dict:
+    """Descarga la licitación y escribe fotos/<codigo>/licitacion.json. Devuelve la foto.
+
+    Opciones del historial del análisis de cliente; apagadas, la foto se baja como siempre:
+    - paralelo: la ficha (www.mercadopublico.cl) se pide en otro hilo mientras se piden las de
+      OCDS (api.mercadopublico.cl). Cada dominio respeta su propio turno en red.py.
+    - omitir: {"ocds_award": {"motivo": ..., ...}}: esa consulta no se hace y su registro en
+      «fuentes» queda con estado «omitida», el motivo y los datos extra que se pasen.
+    - reusar: {"ocds_tender.json": bytes, ...}: crudos OCDS ya bajados que no se vuelven a pedir
+      (la ficha nunca se reutiliza: la foto debe traer la ficha al día y su crudo, que usan los
+      adjuntos)."""
     codigo = codigo.strip().upper()
     if not CODIGO.match(codigo):
         raise ValueError(f"Código con formato inesperado: {codigo} (ej. 6-36-LP26)")
@@ -117,12 +144,42 @@ def extraer(codigo: str, dir_fotos: Path, obtener=get, hoy: date | None = None) 
 
     t0 = time.monotonic()
     url_ficha = ficha_mp.URL.format(codigo)
-    fic, f1 = _consultar("ficha_publica", url_ficha, obtener, crudo, "ficha.html",
-                         lambda b: ficha_mp.leer(b.decode("utf-8", "replace"), codigo))
-    ten, f2 = _consultar("ocds_tender", ocds.url_tender(codigo), obtener, crudo,
-                         "ocds_tender.json", ocds.leer_tender)
-    adj, f3 = _consultar("ocds_award", ocds.url_award(codigo), obtener, crudo,
-                         "ocds_award.json", ocds.leer_award)
+    omitir, reusar = omitir or {}, reusar or {}
+
+    def pedir_ficha():
+        return _consultar("ficha_publica", url_ficha, obtener, crudo, "ficha.html",
+                          lambda b: ficha_mp.leer(b.decode("utf-8", "replace"), codigo))
+
+    def pedir_ocds(nombre, url, archivo, leer):
+        if nombre in omitir:
+            return _omitida(nombre, url, **omitir[nombre])
+        if archivo in reusar:
+            return _reutilizada(nombre, url, reusar[archivo], crudo, archivo, leer, reusar_origen)
+        return _consultar(nombre, url, obtener, crudo, archivo, leer)
+
+    if paralelo:
+        # Un hilo simple y no ThreadPoolExecutor: este rechaza tareas mientras el intérprete se
+        # cierra, y el historial corre en hilos de fondo que pueden seguir hasta ese momento.
+        import threading
+        res: dict = {}
+
+        def hilo():
+            try:
+                res["ficha"] = pedir_ficha()
+            except BaseException as e:      # noqa: BLE001 — se relanza en el hilo que llama
+                res["error"] = e
+        h = threading.Thread(target=hilo, name=f"ficha-{codigo}", daemon=True)
+        h.start()
+        ten, f2 = pedir_ocds("ocds_tender", ocds.url_tender(codigo), "ocds_tender.json", ocds.leer_tender)
+        adj, f3 = pedir_ocds("ocds_award", ocds.url_award(codigo), "ocds_award.json", ocds.leer_award)
+        h.join()
+        if "error" in res:
+            raise res["error"]
+        fic, f1 = res["ficha"]
+    else:
+        fic, f1 = pedir_ficha()
+        ten, f2 = pedir_ocds("ocds_tender", ocds.url_tender(codigo), "ocds_tender.json", ocds.leer_tender)
+        adj, f3 = pedir_ocds("ocds_award", ocds.url_award(codigo), "ocds_award.json", ocds.leer_award)
     if not fic and not ten:
         sin_conexion = f1["estado"] == "error" and f2["estado"] == "error"
         detalle = "; ".join(x["error"] for x in (f1, f2) if x.get("error"))

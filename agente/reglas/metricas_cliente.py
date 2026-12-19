@@ -183,16 +183,30 @@ def montos(regs: list[dict]) -> dict:
             "monto_estimado_clp": _cifra(estimados),
             "monto_adjudicado_clp": _cifra(adjudicados),
             "total_adjudicado_clp": sum(v for v, _ in adjudicados),
-            "sin_monto_publicado": _proporcion(sin_monto, len(regs))}
+            "sin_monto_publicado": _proporcion(sin_monto, len(regs)),
+            # Sin dato de verdad: adjudicadas cuyo award no trae monto. Las de award omitido (sin
+            # ofertas, revocada, cancelada) no se adjudicaron: no son «sin dato» aquí.
+            "adjudicadas_sin_monto_adjudicado": _proporcion(
+                [r["codigo"] for r in regs if _clase_estado(r.get("estado")) == "adjudicada"
+                 and r.get("monto_adjudicado_clp") is None],
+                sum(1 for r in regs if _clase_estado(r.get("estado")) == "adjudicada")),
+            "sin_adjudicacion_award_omitido": sum(1 for r in regs if "ocds_award" in (r.get("omitidas") or {}))}
 
 
 def competencia(regs: list[dict]) -> dict:
     cerradas = [r for r in regs if r.get("n_oferentes") is not None
                 and (r.get("final") or _clase_estado(r.get("estado")) == "cerrada")]
     ofs = [(r["n_oferentes"], r["codigo"]) for r in cerradas]
+    # Award omitido: «Sin ofertas recibidas» entra como 0 (lo dice el estado); una revocada o
+    # cancelada queda fuera (no se sabe cuántos ofertaron), no como 0.
     return {"oferentes": _cifra(ofs),
             "con_un_oferente": _proporcion([c for v, c in ofs if v == 1], len(ofs)),
-            "sin_oferentes": _proporcion([c for v, c in ofs if v == 0], len(ofs))}
+            "sin_oferentes": _proporcion([c for v, c in ofs if v == 0], len(ofs)),
+            "ceros_por_estado_sin_ofertas": sum(1 for r in cerradas if r.get("n_oferentes_origen") == "estado_buscador"),
+            "fuera_por_award_omitido": [r["codigo"] for r in regs if r.get("n_oferentes") is None
+                                        and "ocds_award" in (r.get("omitidas") or {})][:MAX_EJEMPLOS],
+            "n_fuera_por_award_omitido": sum(1 for r in regs if r.get("n_oferentes") is None
+                                             and "ocds_award" in (r.get("omitidas") or {}))}
 
 
 def pago(regs: list[dict], universo: list[dict]) -> dict:
@@ -251,15 +265,37 @@ def por_anio(regs: list[dict], universo: list[dict]) -> dict:
     return dict(sorted(salida.items()))
 
 
-def metricas_cliente(universo: list[dict], registros: list[dict], hoy: date | None = None) -> dict:
-    """Todas las métricas. `registros`: los historial.json sin error (pueden ser parciales)."""
+def cobertura(regs: list[dict], universo: list[dict], historial_completo: bool | None) -> dict:
+    """n de N, total y por año. preliminar: falta historial por bajar (los códigos con error no
+    cuentan como pendientes: si el historial terminó, las cifras ya no cambian)."""
+    n_u = len(universo)
+    con = {r["codigo"] for r in regs}
+    por: dict[str, dict] = {}
+    for x in universo:
+        a = (x.get("fecha_publicacion") or "")[:4] or "sin fecha"
+        p = por.setdefault(a, {"con_historial": 0, "universo": 0})
+        p["universo"] += 1
+        p["con_historial"] += x["codigo"] in con
+    completa = n_u > 0 and len(regs) >= n_u
+    omitidas: dict[str, int] = {}
+    for r in regs:
+        for f in r.get("omitidas") or {}:
+            omitidas[f] = omitidas.get(f, 0) + 1
+    return {"universo": n_u, "con_historial": len(regs),
+            "pct": round(100 * len(regs) / n_u, 1) if n_u else None, "completa": completa,
+            "preliminar": not (historial_completo if historial_completo is not None else completa),
+            "por_anio": dict(sorted(por.items())),
+            "consultas_omitidas": omitidas}
+
+
+def metricas_cliente(universo: list[dict], registros: list[dict], hoy: date | None = None,
+                     historial_completo: bool | None = None) -> dict:
+    """Todas las métricas. `registros`: los historial.json sin error (pueden ser parciales).
+    historial_completo: lo que dice el avance del historial; si falta, preliminar = cobertura < 100%."""
     hoy = hoy or date.today()
     regs = [r for r in registros if r and not r.get("error")]
-    n_u = len(universo)
     return {
-        "cobertura": {"universo": n_u, "con_historial": len(regs),
-                      "pct": round(100 * len(regs) / n_u, 1) if n_u else None,
-                      "completa": n_u > 0 and len(regs) >= n_u},
+        "cobertura": cobertura(regs, universo, historial_completo),
         "plazos": plazos(regs, hoy),
         "resultados": resultados(regs, universo),
         "relicitaciones": relicitaciones(universo),

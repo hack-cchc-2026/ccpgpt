@@ -1057,7 +1057,8 @@ def _plan_cliente(ruta: DecisionRuta, base: dict) -> dict:
                  "de obras de 5 años (Mercado Público y BIP), descarga en segundo plano el historial de cada "
                  "una y calcula métricas (plazos programado vs real, resultados, relicitaciones, montos, "
                  "competencia, pago). Si universo.avance.completo es false, vuelve a llamar cliente_analizar "
-                 "con los mismos argumentos; si falta historial, las métricas son preliminares (cobertura). "
+                 "con los mismos argumentos. Mientras baja el historial solo hay avance; al llegar a la muestra "
+                 "(historial.avance.muestra_preliminar) salen métricas PRELIMINARES con su cobertura n de N. "
                  "Cita cada cifra con su n; los juicios sobre el cliente aún no están conectados: describe "
                  "cifras, no califiques al cliente."),
     }

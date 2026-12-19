@@ -396,7 +396,13 @@ class Sesion:
         if not CODIGO.match(codigo or ""):
             raise ErrorConector(f"«{codigo}» no es un código de licitación (ej. 6-36-LP26).")
         try:
-            foto = extraer(codigo, self.dir_descargas, obtener=self._get)
+            # Si ya está en la caché del historial del análisis de cliente, se reutiliza su OCDS
+            # (y el award si terminó); la ficha se pide igual, al día y con su crudo para los adjuntos.
+            from extractor.historial import exportar_a
+            foto = (exportar_a(codigo, self.dir_historial, self.dir_descargas, obtener=self._get)
+                    if codigo not in self.fotos() else None)
+            if foto is None:
+                foto = extraer(codigo, self.dir_descargas, obtener=self._get)
         except ErrorExtraccion as e:
             if e.sin_conexion:
                 raise ErrorConexion("MP", str(e)) from e
@@ -455,15 +461,20 @@ class Sesion:
                 salida["etapa"] = "historial"
                 salida["historial"], regs = self._historial_cliente(r["identidad"]["ids"])
                 h = salida["historial"]["avance"]
-                if regs:
+                con_cifras = bool(regs) and (h["completo"] or h["muestra_preliminar"])
+                if con_cifras:
                     from agente.reglas.metricas_cliente import metricas_cliente
                     u = self._universo_guardado(r["identidad"]["ids"])
                     salida["etapa"] = "metricas"
-                    salida["metricas"] = metricas_cliente(list(u["licitaciones"].values()), regs)
+                    salida["metricas"] = metricas_cliente(list(u["licitaciones"].values()), regs,
+                                                          historial_completo=h["completo"])
                 cifras = ("Presenta las métricas tal como vienen: cada cifra con su n y, si la citas como "
                           "patrón, uno o dos códigos de ejemplo; marca las que traen pocos_datos y respeta "
-                          "las notas (IVA, definición de relicitación). Los juicios sobre el cliente "
-                          "(confiable, aplaza, etc.) aún no están conectados: describe cifras, no califiques.")
+                          "las notas (IVA, definición de relicitación, award omitido). Los juicios sobre el "
+                          "cliente (confiable, aplaza, etc.) aún no están conectados: describe cifras, no califiques.")
+                preliminar = ("Son métricas PRELIMINARES de una muestra: dilo al principio con la cobertura "
+                              "(metricas.cobertura: n de N y por año) y no saques conclusiones definitivas hasta "
+                              "que el historial esté completo; pueden cambiar. ")
                 if h["completo"] and not regs:
                     salida["siguiente_paso"] = (
                         "No se pudo leer el historial de ninguna licitación del universo (ver historial.avance."
@@ -476,15 +487,21 @@ class Sesion:
                     salida["siguiente_paso"] = (
                         "La descarga del historial se detuvo por un error de conexión con Mercado Público "
                         f"({h['listas']} de {h['total']} listas). Díselo al usuario y que lo intente más tarde. "
-                        + ("Si muestras métricas, di que son PRELIMINARES (cobertura.pct del universo). " + cifras
-                           if regs else "No inventes métricas."))
+                        + (preliminar + cifras if con_cifras else
+                           "Aún no hay muestra suficiente para métricas: no las inventes."))
+                elif con_cifras:
+                    salida["siguiente_paso"] = (
+                        f"El historial sigue en segundo plano: {h['listas']} de {h['total']} licitaciones "
+                        f"(faltan ~{h['minutos_restantes']} min). " + preliminar + cifras +
+                        " Cuando el usuario lo pida, vuelve a llamar cliente_analizar con los mismos argumentos "
+                        "para actualizar las cifras.")
                 else:
                     salida["siguiente_paso"] = (
                         f"El historial se descarga en segundo plano: {h['listas']} de {h['total']} licitaciones "
-                        f"(faltan ~{h['minutos_restantes']} min). Resume al usuario el universo y dile cuánto "
-                        "falta; cuando lo pida, vuelve a llamar cliente_analizar con los mismos argumentos. "
-                        + ("Las métricas son PRELIMINARES: dilo con su cobertura.pct y no las des por definitivas. "
-                           + cifras if regs else "Aún no hay métricas: no las inventes."))
+                        f"(faltan ~{h['minutos_restantes']} min). Las métricas preliminares salen al llegar a "
+                        f"{h['muestra']['minimo']} licitaciones con al menos {h['muestra']['por_anio_minimo']} por "
+                        "año. Resume al usuario el universo y dile cuánto falta; cuando lo pida, vuelve a llamar "
+                        "cliente_analizar con los mismos argumentos. Aún no hay métricas: no las inventes.")
             else:
                 salida["siguiente_paso"] = (
                     f"El universo va en {av['paginas_leidas']} de ~{av['paginas_estimadas']} páginas "
@@ -563,9 +580,15 @@ class Sesion:
         al_dia = {c: h.registro_al_dia(self.dir_historial, c, hoy) for c in codigos}
         pendientes = [c for c in codigos if al_dia[c] is None]
         if pendientes:
-            self._descargador.pedir(clave, pendientes)
+            # Estado del buscador (para no pedir el award cuando no aporta) y fotos que la persona
+            # ya tiene en sus carpetas (para armar el registro sin red).
+            fotos = self.fotos()
+            contexto = {c: {"estado": u["licitaciones"][c].get("estado"), "foto": fotos.get(c)}
+                        for c in pendientes}
+            self._descargador.pedir(clave, pendientes, contexto)
             self._descargador.esperar(espera_s)
-        r = {"avance": h.avance_historial(codigos, self.dir_historial, hoy),
+        anios = {c: (u["licitaciones"][c].get("fecha_publicacion") or "")[:4] or "sin fecha" for c in codigos}
+        r = {"avance": h.avance_historial(codigos, self.dir_historial, hoy, anios),
              "cache": str(self.dir_historial)}
         if self._descargador.error and not self._descargador.activo(clave):
             r["error"] = mensaje_sin_conexion("MP", self._descargador.error)
@@ -580,6 +603,8 @@ class Sesion:
             "con_ambas": sum(bool(x["adjudicacion_programada"] and x["resolucion_real"]) for x in f),
             "con_monto_adjudicado": sum(x["monto_adjudicado_clp"] is not None for x in regs),
             "con_n_oferentes": sum(x["n_oferentes"] is not None for x in regs),
+            "award_omitido_por_estado": sum("ocds_award" in (x.get("omitidas") or {}) for x in regs),
+            "desde_fotos_del_usuario": sum(x.get("origen_foto") == "carpeta_usuario" for x in regs),
         }
         return r, regs
 

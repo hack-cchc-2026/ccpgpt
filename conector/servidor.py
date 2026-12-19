@@ -57,7 +57,9 @@ Cómo trabajar con este conector:
     universo completo, el historial de cada licitación se descarga en segundo plano (~4,6 s
     cada una): informa el avance y vuelve a llamarla cuando el usuario lo pida. Sus métricas
     (cada cifra con n y códigos) son la única fuente de cifras del cliente: cítalas, no las
-    recalcules, y si cobertura.completa es false di que son preliminares.
+    recalcules. Salen cuando el historial llega a una muestra (≥60 licitaciones y ≥3 por año):
+    si cobertura.preliminar es true, preséntalas como preliminares con su n de N y no concluyas
+    en definitiva hasta que el historial esté completo.
 - presupuesto_actualizar, riesgo_hibrido_evaluar y diagnostico_armar son las únicas fuentes de
   cifras de presupuesto al presente, desierta, Monte Carlo, valor esperado y matriz de riesgo:
   no las recalcules ni las inventes, cítalas con su calculo_id (si lo traen) y repite sus
@@ -253,7 +255,7 @@ PROPIAS = [
                     "argumentos. Completo el universo, descarga en segundo plano el historial de cada "
                     "licitación (ficha + OCDS, con caché) y entrega su avance y métricas del cliente "
                     "(plazos programado vs real, resultados, relicitaciones, montos, competencia, pago), "
-                    "cada una con n y códigos; preliminares mientras falte historial.",
+                    "cada una con n y códigos; preliminares (desde una muestra de ≥60) mientras falte historial.",
      "inputSchema": {**_OBJ, "properties": {
          "nombre": {"type": ["string", "null"],
                     "description": "Nombre del organismo como lo escribió el usuario (ej. «muni de Castro»)."},

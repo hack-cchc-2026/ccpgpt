@@ -93,13 +93,15 @@ Castro: 125 adjudicadas, 80 sin ofertas recibidas, 17 canceladas por el organism
 ## Etapa 4: historial de cada licitación
 
 Con el universo completo, `cliente_analizar` pone a bajar el historial **en segundo plano**
-(`extractor/historial.py`, clase `Descargador`) y espera hasta 15 s antes de responder con el
-avance. El hilo sigue mientras el servidor MCP esté abierto; si se cierra, la próxima llamada
-retoma desde la caché.
+(`extractor/historial.py`, clase `Descargador`, `EN_CURSO = 2` hilos) y espera hasta 15 s antes
+de responder con el avance. Los hilos siguen mientras el servidor MCP esté abierto; si se
+cierra, la próxima llamada retoma desde la caché.
 
 - **Fuente**: la misma foto del resto del arnés (`foto.extraer`: ficha pública + OCDS tender +
-  OCDS award). Con ella se arma un registro compacto, `historial.json`, en
-  `estado/historial_cliente/<código>/` (o en `CCPGPT_HISTORIAL`).
+  OCDS award), con tres opciones nuevas que vienen apagadas, así que `descargar`, proyecto,
+  postulación y los demás usos no cambian: `paralelo`, `omitir` y `reusar`. Con la foto se arma
+  un registro compacto, `historial.json`, en `estado/historial_cliente/<código>/` (o en
+  `CCPGPT_HISTORIAL`).
 - **Programado vs real** (verificado con licitaciones de Castro): OCDS tender es la versión de
   la publicación, así que su `awardPeriod.endDate` es la adjudicación **programada** y su
   `tenderPeriod.endDate` el cierre programado. La ficha muestra el cronograma vigente: ya resuelta
@@ -107,28 +109,131 @@ retoma desde la caché.
   si quedó desierta o revocada. La foto mezcla ambas con la ficha encima, por eso lo programado
   se lee del OCDS crudo. Sin ficha no se pone fecha real.
   Ej. 966131-81-LE22: programada el 14-10-2022, real el 15-11-2022 (32 días de atraso).
-- **Registro**: estado, si es final, fechas programadas y reales, días (publicación→cierre,
-  prórroga del cierre, cierre→resolución, atraso de la resolución), adjudicaciones, monto
-  adjudicado, n.º de oferentes, reclamos por pago (12 meses), criterios y garantías.
-- **Caché**: una licitación en estado final (adjudicada, desierta, revocada…) no se vuelve a
-  bajar; una abierta se revisa a los 7 días; un código inexistente se reintenta al otro día. La
-  ficha cruda (~280 KB) se borra tras leerla; con el MOP serían GB.
+- **Registro** (`VERSION = 3`): estado, si es final, fechas programadas y reales, días
+  (publicación→cierre, prórroga del cierre, cierre→resolución, atraso de la resolución),
+  adjudicaciones, monto adjudicado, n.º de oferentes y su origen (`n_oferentes_origen`), reclamos
+  por pago (12 meses), criterios, garantías, `fuentes` (estado de cada consulta), `omitidas`
+  (consulta → motivo) y `origen_foto` (`descarga` o `carpeta_usuario`). Un registro de versión
+  anterior se rehace desde la foto guardada en la caché, sin red (`_rehacer_local`); si la
+  caché no tiene la foto, se vuelve a procesar.
+
+### Velocidad: paralelo entre dominios y consultas omitidas
+
+Cada licitación son tres consultas: la ficha en `www.mercadopublico.cl`, y tender y award en
+`api.mercadopublico.cl`. El turno de `red.py` (1 s por dominio, sin cambios) corre desde que
+**termina** la consulta anterior, así que en serie cada licitación pagaba ficha + tender + 1 s +
+award, y en `api` además 1 s desde la licitación anterior.
+
+1. **Ficha y OCDS a la vez** (`paralelo=True`): la ficha va en otro hilo mientras se piden las de
+   OCDS. Es un `threading.Thread` simple, no `ThreadPoolExecutor`, que rechaza tareas mientras el
+   intérprete se cierra (ver «Hallazgo» abajo).
+2. **Award omitido según el estado del universo**: con «Sin ofertas recibidas», «Revocada» o
+   «Cancelada por el organismo» ya se sabe que no hubo adjudicación. No se pide el award; la
+   fuente queda con estado `omitida`, el motivo y el estado del buscador. «Sin ofertas» registra
+   0 oferentes (`n_oferentes_origen = "estado_buscador"`); revocada y cancelada dejan
+   `n_oferentes = None`, porque no se sabe cuántos ofertaron. El monto adjudicado queda en `None`.
+   Tender (programada) y ficha (resolución y prórroga) se piden siempre.
+3. **2 licitaciones en curso**: los hilos comparten el turno por dominio de `red.py`. Con 2 ya se
+   está cerca del techo que impone el turno (~1 consulta por segundo y dominio, y 1–2 de `api`
+   más 1 de `www` por licitación), así que 3 no ayudaría.
+
+Medido en vivo con la Municipalidad de Castro (comprador 100127), el 19-12-2026, con licitaciones
+distintas en cada fila (ninguna en caché):
+
+| Variante | s por licitación | n | con award omitible |
+|---|---|---|---|
+| Antes: en serie | 4,35 (mediana 4,48) | 20 | — |
+| Ficha y OCDS a la vez | 3,51 | 20 | (sin omitir) |
+| + award omitido por estado | 2,84 | 20 | 7 |
+| Igual, con el `Descargador` y 1 en curso | 2,84 | 30 | 17 |
+| Igual, con 2 en curso | 1,59 · 1,77 · 1,56 | 30 · 30 · 16 | 16 · 8 · 9 |
+| **Castro completo, 2 en curso** | **1,73** (159 en 275 s) | 231 | 97 (42%) |
+
+Antes, cada consulta tardaba en mediana 2,05 s (ficha), 0,78 s (tender) y 0,79 s (award). El
+universo completo de Castro pasó de ~17 min a **~6,7 min**. Para el MOP (~6.100 licitaciones), a
+1,73 s serían ~3 h (antes ~7,4 h); esto es una proyección, no se midió. La caché de Castro pesa
+10 MB (~43 KB por licitación, sin la ficha cruda).
+
+**Turno verificado en vivo** con 2 en curso: los pedidos iniciales a cada dominio quedaron
+separados ≥ 1,0 s (0,995 s medido desde afuera, por los milisegundos entre la reserva y la
+llamada). La ficha responde con una redirección 302 a `…?qs=…` que urllib sigue dentro de la
+misma consulta: cada ficha son 2 pedidos HTTP, ya en serie y antes de este cambio, y el salto no
+pasa por el turno. No se cambió `red.py` por eso.
+
+**Hallazgo**: en la primera prueba en vivo, al terminar el script los hilos de fondo siguieron
+hasta el cierre del intérprete. `ThreadPoolExecutor` falló con `RuntimeError` y el descargador lo
+anotó como error de 166 licitaciones, que no se habrían reintentado hasta el otro día. Lo mismo
+pasaría al cerrarse el cliente MCP. Se cambió a un hilo simple, y con `sys.is_finalizing()` el
+descargador no escribe errores.
+
+### Cachés unificadas en la instalación
+
+- **De las carpetas del usuario al historial**: antes de bajar, `Sesion._historial_cliente` pasa
+  al descargador las fotos de `Sesion.fotos()` (descargas, `fotos/`, `CCPGPT_FOTOS`). Si una foto
+  está vigente (estado final, o abierta bajada hace menos de 7 días), el registro sale de ella
+  sin red. Si no trae `crudo/ocds_tender.json`, se pide solo esa consulta. A la caché del
+  historial pasa una copia sin `documentos` ni `adjuntos` (los anexos y su registro son de la
+  persona) y sin la ficha cruda.
+- **Del historial a una licitación puntual**: `Sesion.descargar` usa `historial.exportar_a` si el
+  código está en la caché del historial y no en las carpetas del usuario. La ficha se pide
+  siempre: la caché borra `crudo/ficha.html`, que `extractor/adjuntos.py` necesita para el listado
+  de anexos, y una licitación abierta debe tener la ficha al día para postular. Se reutiliza el
+  tender (versión de la publicación, no cambia) y, si la licitación terminó, el award. Medido en
+  vivo: final 1,63 s (solo la ficha) contra 5,05 s de una descarga normal; abierta, 3,05 s (ficha
+  y award, tender reutilizado).
+- No se midió en vivo el armado desde una foto del usuario, porque en este entorno no hay fotos
+  previas de Castro; está cubierto por tests sin red.
+
+### Resto
+
+- **Caché**: una licitación en estado final no se vuelve a bajar; una abierta se revisa a los 7
+  días; un código inexistente se reintenta al otro día. La ficha cruda (~280 KB) se borra tras
+  leerla.
 - **Orden**: intercala años, de lo más reciente a lo más antiguo, para que un historial a medias
-  tenga una parte de cada año.
-- **Ritmo**: `red.py` reserva el turno con candado (1 consulta por segundo y dominio, compartida
-  entre el hilo y las llamadas de herramienta). Medido: ~4,4 s por licitación, así que Castro
-  tarda ~17 min y el MOP horas. Tras 5 fallas de red seguidas el hilo se detiene y lo informa.
-- **A la IA**: avance (listas, con error, pendientes y minutos restantes) y `datos_disponibles`:
-  cuántas traen la adjudicación programada, la resolución real, ambas, el monto y los oferentes.
-  Con Castro en vivo, 23 de 28 tenían ambas fechas.
+  tenga una parte de cada año. Tras 5 fallas de red seguidas los hilos se detienen y lo informan.
+- **A la IA**: el avance (listas, con error, pendientes, minutos restantes, `muestra_preliminar`
+  y la muestra por año) y `datos_disponibles`: fechas programada y real, monto, oferentes, award
+  omitido y registros armados desde fotos del usuario.
 - **Pendiente**: la historia BIP del proyecto vinculado a cada licitación (el CKAN no responde
   desde la nube).
 
 ## Etapa 5: métricas del cliente
 
-`agente/reglas/metricas_cliente.py` (`metricas_cliente(universo, registros)`): cálculo puro, sin
-red ni imports de extractor. `cliente_analizar` lo llama apenas hay registros de historial; con
-historial parcial las métricas van con `cobertura` y la IA debe decir que son preliminares.
+`agente/reglas/metricas_cliente.py` (`metricas_cliente(universo, registros, historial_completo=)`):
+cálculo puro, sin red ni imports de extractor.
+
+### Cuándo salen: muestra preliminar
+
+`historial.avance_historial` marca `muestra_preliminar` cuando hay al menos **min(60, total)**
+registros listos y, en cada año con licitaciones, al menos **min(3, licitaciones resolubles de ese
+año)**. Por qué:
+
+- Con 60, el margen de una proporción es como máximo ±13 puntos (95%: 1,96·√(0,25/60)). Alcanza
+  para distinguir «1 de cada 5» de «la mitad», no matices finos.
+- 3 por año: con un caso el desglose por año muestra un caso y no un año; 3 es lo mínimo para una
+  mediana que no sea un caso suelto. Como el orden intercala años, se cumple antes que los 60.
+- Los códigos con error no cuentan como pendientes ni bloquean un año.
+
+Antes de la muestra, `cliente_analizar` solo informa el avance y cuánto falta. Alcanzada, entrega
+las métricas con `cobertura.preliminar = true`, n de N total y por año, mientras el resto sigue en
+segundo plano. El `siguiente_paso` pide presentarlas como preliminares, citar n y códigos y no
+sacar conclusiones definitivas hasta que el historial esté completo.
+
+Medido en vivo con Castro desde una caché vacía: la muestra llegó a los **110 s** (63 listas, 12–13
+por año). Comparación entre la muestra y el historial completo (231):
+
+| Cifra | Muestra (63) | Completo (231) |
+|---|---|---|
+| Atraso mediano de la resolución | 0 días (n 55) | 0 días (n 222) |
+| p75 del atraso | 3 días | 7 días |
+| Resueltas después de lo programado | 30,9% | 38,3% |
+| Sin oferentes | 27% (n 55) | 39,4% (n 203) |
+| Más de 30 días tarde | — | 5,9% |
+
+Las diferencias caben en el margen esperado para 60 casos, y muestran por qué las cifras
+preliminares no deben leerse como definitivas.
+
+### Qué calcula
 
 Cada cifra trae `n`, mediana, p25/p75, mínimo, máximo y los códigos de los casos mayores, o
 casos/n/% con ejemplos; con menos de 10 casos va `pocos_datos`. No hay juicios: «confiable» o
@@ -136,24 +241,35 @@ casos/n/% con ejemplos; con menos de 10 casos va `pocos_datos`. No hay juicios: 
 
 | Grupo | Qué mide |
 |---|---|
+| `cobertura` | n de N total y por año, `preliminar`, consultas omitidas. |
 | `plazos` | Atraso de la resolución (real − programada, tolerancia 1 día), % resueltas tarde y % más de 30 días tarde, cierre→resolución, cierres prorrogados, días para ofertar, abiertas con la resolución ya vencida. |
 | `resultados` | Cómo terminan las que tienen historial (adjudicada, desierta, revocada…) y el estado de todo el universo según el buscador. |
 | `relicitaciones` | Mismo objeto licitado más de una vez: nombre sin «segundo llamado», «relicitación» ni números de llamado (3 palabras o más), o mismo código BIP. Trae la secuencia de cada grupo. |
-| `montos` | Adjudicado/estimado, % sobre el estimado, montos y total adjudicado, sin monto publicado. |
+| `montos` | Adjudicado/estimado, % sobre el estimado, montos y total adjudicado, sin monto publicado, adjudicadas sin monto adjudicado. |
 | `competencia` | Oferentes por licitación, % con un solo oferente y % sin oferentes. |
 | `pago` | Reclamos por pago no oportuno en 12 meses y compras del organismo (dato de todo el organismo, al día de la consulta). |
 | `condiciones` | Peso del precio, criterios y garantías frecuentes. |
 | `por_anio` | Licitaciones, cobertura del historial y atraso mediano por año. |
 
+**Consultas omitidas** (award por estado): no se cuentan como «sin dato» ni como 0 donde no
+corresponde.
+- `competencia`: «Sin ofertas recibidas» entra como 0 oferentes (`ceros_por_estado_sin_ofertas`).
+  Revocadas y canceladas quedan fuera (`fuera_por_award_omitido`), no como 0. Antes, con el award
+  pedido, OCDS daba 0 oferentes en esas también, sin que se supiera si fue así.
+- `montos`: `adjudicadas_sin_monto_adjudicado` mide solo adjudicadas cuyo award no trae monto
+  (Castro: 8 de 125); las de award omitido no se adjudicaron y se informan aparte
+  (`sin_adjudicacion_award_omitido`).
+
 Hallazgos que cambiaron el diseño:
 
-- **IVA**: en Castro, la mitad de las razones adjudicado/estimado daban exactamente 0,84
-  (1/1,19): el award de OCDS trae el monto sin IVA y la ficha estima con IVA. Se marca con
-  `adjudicado_igual_al_estimado_sin_iva` y una nota para que no se lea como rebaja.
+- **IVA**: en Castro, cerca de la mitad de las razones adjudicado/estimado dan exactamente 0,84
+  (1/1,19), 46% de 63 en el historial completo: el award de OCDS trae el monto sin IVA y la ficha
+  estima con IVA. Se marca con `adjudicado_igual_al_estimado_sin_iva` y una nota para que no se lea
+  como rebaja.
 - **Estado del award**: OCDS lo da como «active» o como «8-Adjudicada». Al reconocer solo el
-  primero se perdían montos. Los registros llevan `version`; uno de una versión anterior se
-  rehace desde la foto guardada, sin volver a bajar nada.
+  primero se perdían montos. Los registros llevan `version` y se rehacen en local.
 
-Medido en vivo con Castro, con 40 de 231 historiales (preliminar): atraso mediano 0 días (p75 9,
-máximo 45, n = 33), 27% resueltas después de lo programado, 2 abiertas con la resolución
-vencida, 44 objetos relicitados (45% del universo). Respuesta completa: ~15 KB.
+Castro con el historial completo (231 de 231, no preliminar): atraso mediano 0 días (p75 7, máximo
+445, n 222), 38,3% resueltas después de lo programado, 5,9% más de 30 días tarde, 4 abiertas con la
+resolución vencida; 125 adjudicadas, 80 desiertas, 17 revocadas; oferentes mediana 1 (n 203), 15,3%
+con uno solo y 39,4% sin oferentes; 44 objetos relicitados (45% del universo).
