@@ -27,9 +27,21 @@ códigos con o sin dígito, regiones («IV región», «región del Maule»), a�
 
 **Códigos relacionados:** sustitutos declarados, mismo nombre y códigos citados en el nombre o por el analista.
 
-**Mercado Público:** la llamada está comentada en `rastrear()`. Recibirá `r["consulta_mercado_publico"]`.
+**Mercado Público:** `rastrear()` busca las licitaciones con `extractor/busqueda.py` (`bip/licitaciones.py` es el puente) y arma
+`r["linea_de_tiempo"]` con ambas fuentes. Busca por código BIP y por nombre, y cada licitación dice su evidencia:
 
-**Red:** solo la usa la descarga de la base. Aún no está registrado en el catálogo del agente.
+| `confianza` | Significa |
+| --- | --- |
+| `confirmada` | Sale al buscar el código BIP del proyecto |
+| `probable` | El nombre calza y es una obra o estudio, o cita un código BIP relacionado |
+| `posible` | Calza en parte, o es un servicio para el mismo recinto. No entra a la línea de tiempo |
+
+Para bajar el detalle de una: `python -m extractor extraer CODIGO`. Sin red: `--solo-bip` o `rastrear(x, mercado_publico=False)`.
+Límite: lee hasta 30 resultados por nombre y región; `consultas[].hay_mas` avisa si quedaron más.
+
+**SEA:** pendiente; se conecta en el mismo punto de `rastrear()`.
+
+**Red:** la descarga de la base del BIP y el buscador del extractor. Aún no está registrado en el catálogo del agente.
 
 **Pruebas:** `pytest tests/test_bip.py` y `python -m evals.medir_bip 100` (prompts generados con nombres reales).
 

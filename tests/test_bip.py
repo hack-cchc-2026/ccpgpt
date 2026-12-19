@@ -36,7 +36,7 @@ def test_int64_disfrazado_de_decimal():
 @pytest.mark.parametrize("q", ["cesfam pan de azucar", "CESFAM Rural Pan de Azúcar", "20064586", "20064586-0",
                                "centro de salud familiar rural pan de azucar", "azucar pan cesfam", "cesfam pan de azucra"])
 def test_encuentra_por_variantes(q):
-    r = b.rastrear(q)
+    r = b.rastrear(q, mercado_publico=False)
     assert r["estado"] == "ok" and r["proyecto"]["codigo_bip"] == "20064586"
 
 
@@ -63,16 +63,16 @@ def test_sustituto_en_ambos_sentidos(bip):
 @con_base
 def test_ambiguo_y_no_encontrado():
     for q in ("puente chacao", "hospital sotero del rio", "cesfam"):  # varios posibles: jamás elegir en silencio
-        assert b.rastrear(q)["estado"] == "ambiguo"
-    assert b.rastrear("construccion sede social")["estado"] == "ambiguo"
-    assert b.rastrear("xyzzy qwerty plugh")["estado"] == "no_encontrado"
-    assert b.rastrear("")["estado"] == "no_encontrado"
-    assert b.rastrear("99999999")["estado"] == "no_encontrado"
+        assert b.rastrear(q, mercado_publico=False)["estado"] == "ambiguo"
+    assert b.rastrear("construccion sede social", mercado_publico=False)["estado"] == "ambiguo"
+    assert b.rastrear("xyzzy qwerty plugh", mercado_publico=False)["estado"] == "no_encontrado"
+    assert b.rastrear("", mercado_publico=False)["estado"] == "no_encontrado"
+    assert b.rastrear("99999999", mercado_publico=False)["estado"] == "no_encontrado"
 
 
 @con_base
 def test_salida_serializable_y_contrato_mp():
-    r = b.rastrear("20064586")
+    r = b.rastrear("20064586", mercado_publico=False)
     json.dumps(r, allow_nan=False)
     mp = r["consulta_mercado_publico"]
     assert mp["codigo_bip"] == "20064586" and "20159456" in mp["codigos_alternativos"] and r["mercado_publico"] is None
@@ -98,7 +98,7 @@ def test_muestra_amplia_sin_errores(bip):
 @con_base
 @pytest.mark.parametrize("prompt,esperado", CASOS, ids=[p[:40] or "vacio" for p, _ in CASOS])
 def test_prompts(prompt, esperado):
-    assert juzgar(b.rastrear(prompt), esperado) == "bien"
+    assert juzgar(b.rastrear(prompt, mercado_publico=False), esperado) == "bien"
 
 
 def test_region_y_fonetica():

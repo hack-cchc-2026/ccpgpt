@@ -61,7 +61,7 @@ def main():
     n = int(sys.argv[1]) if len(sys.argv) > 1 else 0
     cuenta = {}
     for p, esp in CASOS:
-        r = b.rastrear(p)
+        r = b.rastrear(p, mercado_publico=False)
         j = juzgar(r, esp)
         cuenta[j] = cuenta.get(j, 0) + 1
         if j != "bien":

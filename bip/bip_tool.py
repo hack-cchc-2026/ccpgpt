@@ -664,7 +664,7 @@ def _cambios(f):
 
 
 # ------------------------------------------------------------------ punto de entrada del tool
-def rastrear(nombre, listar=False):
+def rastrear(nombre, listar=False, mercado_publico=True):
     """Prompt libre, nombre o código BIP -> dict serializable a JSON con todo lo que hay en el BIP."""
     if not (DATOS / "bip" / "bip.parquet").exists():
         actualizar(aviso=_log)
@@ -705,10 +705,12 @@ def rastrear(nombre, listar=False):
         "instituciones": p["instituciones"], "region": p["region"],
         "desde": p["desde"], "hasta": p["hasta"], "contrato_vigente_clp": p["contrato_vigente_clp"]}
 
-    # TODO: conectar el tool de Mercado Público. Descomentar cuando esté listo (ajustar módulo y función):
-    # from mercado_publico_tool import buscar_licitaciones
-    # r["mercado_publico"] = buscar_licitaciones(**r["consulta_mercado_publico"])
     r["mercado_publico"] = None
+    if mercado_publico:
+        from bip.licitaciones import buscar_licitaciones, linea_de_tiempo  # usa el extractor del equipo
+        r["mercado_publico"] = buscar_licitaciones(**r["consulta_mercado_publico"])
+        r["linea_de_tiempo"] = linea_de_tiempo(p, r["mercado_publico"]["licitaciones"])
+    # TODO: conectar el SEA aquí, del mismo modo, cuando exista su extractor.
     return r
 
 
@@ -744,6 +746,16 @@ def a_markdown(r):
         L += ["", "## Proyectos relacionados", "", "| Código | Relación | Nombre | Años | Origen |", "|---|---|---|---|---|"]
         L += ["| %s | %s | %s | %s-%s | %s |" % (x["codigo_bip"], x["relacion"], celda(x["nombre"]), x.get("desde", ""),
                                                   x.get("hasta", ""), x["origen"]) for x in p["relacionados"]]
+    mp = r.get("mercado_publico")
+    if mp:
+        L += ["", "## Licitaciones en Mercado Público", ""]
+        if mp["licitaciones"]:
+            L += ["| Publicada | Código | Estado | Nombre | Monto | Confianza | Evidencia |", "|---|---|---|---|---|---|---|"]
+            L += ["| %s | %s | %s | %s | %s | %s | %s |" % tuple(celda(x[k]) for k in (
+                "fecha_publicacion", "codigo", "estado", "nombre", "monto", "confianza", "evidencia")) for x in mp["licitaciones"]]
+        else:
+            L.append("No se encontraron licitaciones de este proyecto.")
+        L += ["", *["Aviso: no se pudo consultar %s" % e for e in mp["errores"]]]
     obs = [h for h in p["historial"] if h["observaciones_rate"]]
     if obs:
         L += ["", "## Observaciones del análisis técnico (RATE)"]
@@ -762,6 +774,7 @@ def main(argv=None):
     ap.add_argument("nombre", nargs="?", help="nombre del proyecto o código BIP")
     ap.add_argument("--salida", metavar="DIR", help="guarda <codigo>.json y <codigo>.md en DIR")
     ap.add_argument("--listar", action="store_true", help="muestra candidatos sin extraer")
+    ap.add_argument("--solo-bip", action="store_true", help="no consulta Mercado Público")
     ap.add_argument("--actualizar", action="store_true", help="descarga el último corte mensual del BIP")
     a = ap.parse_args(argv)
     if not a.nombre and not a.actualizar:
@@ -771,7 +784,7 @@ def main(argv=None):
             actualizar(aviso=_log)
             if not a.nombre:
                 return 0
-        r = rastrear(a.nombre, a.listar)
+        r = rastrear(a.nombre, a.listar, not a.solo_bip)
         if a.salida and r["estado"] == "ok":
             d = Path(a.salida)
             d.mkdir(parents=True, exist_ok=True)
