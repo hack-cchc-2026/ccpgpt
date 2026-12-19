@@ -29,20 +29,26 @@ El LLM escribe el análisis. No calcula las cifras.
 
 ```mermaid
 flowchart TD
-    U["Usuario: «analiza al cliente de la licitación X»<br/>o «¿cómo licita el organismo Y?»"] --> RT["pedido_enrutar<br/>(nueva intención: analizar_cliente)"]
+    U["Usuario: «analiza al cliente de la licitación X»<br/>o «¿cómo licita el organismo Y?»"] --> RT["pedido_enrutar (sin red, por regex)<br/>intención nueva: analizar_cliente"]
 
-    RT --> Q{"¿Trae código de licitación<br/>o nombre de organismo?"}
+    RT --> Q{"¿Qué trae el pedido?"}
+    Q -->|"A. código MP<br/>(_RE_CODIGO_MP)"| FOTO{"¿Hay foto local?<br/>fotos/código/licitacion.json"}
+    Q -->|"B. sin código, pero hay<br/>licitación abierta («este cliente»)"| LEE
+    Q -->|"C. nombre de organismo<br/>(«Municipalidad de Castro»)"| NOM["nombre del organismo<br/>(texto del usuario)"]
+    Q -->|"D. nada que buscar"| P0["Una sola pregunta:<br/>¿qué licitación u organismo?"]
+    P0 --> RT
 
-    Q -->|"código"| FOTO{"¿Licitación ya descargada?"}
-    FOTO -->|"no"| DESC["licitacion_descargar ✅<br/>ficha + OCDS"]
-    FOTO -->|"sí"| MID
-    DESC --> MID["mandante + mandante_id_mp ✅<br/>(foto.py, desde OCDS procuringEntity)"]
+    FOTO -->|"sí"| LEE["Leer la foto (sin red):<br/>mandante, unidad_compra,<br/>región, tipo"]
+    FOTO -->|"no"| DESC["licitacion_descargar ✅ (~2 s)<br/>ficha + OCDS → guarda la foto"]
+    DESC --> LEE
+    LEE --> NOM2["nombre oficial del mandante<br/>(ej. «I MUNICIPALIDAD DE CARAHUE»)"]
 
-    Q -->|"nombre"| RES["resolver_comprador ✅<br/>(autocompletar de organismos MP)"]
-    RES --> AMB{"¿Un solo organismo?"}
-    AMB -->|"varios"| PREG["Pregunta al usuario cuál<br/>(no elegir por él)"]
-    PREG --> RES
-    AMB -->|"uno"| MID
+    NOM2 --> RES["resolver_comprador ✅<br/>autocompletar de organismos MP → id del buscador<br/>⚠️ el id de OCDS (CL-MP-4507) no sirve aquí"]
+    NOM --> RES
+    RES --> AMB{"¿Calce exacto<br/>con un organismo?"}
+    AMB -->|"sí (rama A/B casi siempre)"| MID["organismo_id del buscador + nombre<br/>(+ unidad de compra si vino de una licitación)"]
+    AMB -->|"varios o ninguno (rama C)"| PREG["Mostrar candidatos y preguntar<br/>(no elegir por el usuario)"]
+    PREG --> MID
 
     MID --> CL["cliente_analizar 🆕"]
 
@@ -77,13 +83,58 @@ flowchart TD
 
 Leyenda: ✅ ya existe · ⚠️ existe pero hay que ajustarlo · 🆕 hay que construirlo.
 
+## Detalle: cómo se identifica al cliente (primera parte del flujo)
+
+**Primera división: qué trae el pedido.** La hace `pedido_enrutar`, sin red y con las
+expresiones que ya tiene `agente/router.py`:
+
+| Caso | Cómo se detecta | Ejemplo |
+| --- | --- | --- |
+| A. Código de Mercado Público | `_RE_CODIGO_MP` (ya existe) | «analiza al cliente de la 3587-30-LE26» |
+| B. Sin código, con licitación abierta | No hay código y la sesión tiene un caso abierto; el texto dice «este cliente», «el mandante», «el organismo» | «¿y cómo es este cliente?» |
+| C. Nombre de organismo | Palabras como municipalidad, SERVIU, vialidad, GORE (`_detectar_institucion` y `_COMPRADORES` ya existen; hay que extraer el nombre completo) | «¿cómo licita la Municipalidad de Castro?» |
+| D. Nada | Ni código ni organismo | «analiza al cliente» sin caso abierto → una pregunta |
+
+Un código BIP o el nombre de una obra («el cliente del hospital de Ancud») quedan fuera de la
+primera versión. Se podrían resolver con `proyecto_historial`, que ya trae las licitaciones de
+la obra con su organismo.
+
+**«¿Hay foto local?» (solo caso A).** «Descargada» significa que existe
+`fotos/<código>/licitacion.json`. Es lo que revisa `Sesion.fotos()` en `conector/sesion.py:218`.
+
+- **Sí:** se lee la foto sin red. Trae `mandante`, `unidad_compra`, `region` y `tipo_licitacion`.
+- **No:** se llama `licitacion_descargar` (~2 s, ficha + OCDS). Guarda la foto, así que la misma
+  licitación queda lista para `caso_abrir`, `riesgo_hibrido_evaluar`, etc.
+
+El caso B llega al mismo punto: lee la foto del caso abierto.
+
+**El paso que sigue: pasar del nombre al id del buscador.** De la foto sale el **nombre oficial**
+del mandante, no un id que el buscador entienda. Lo medimos en vivo el 19-12-2026:
+
+| Licitación | Mandante | id en OCDS (`mandante_id_mp`) | id en el buscador (`resolver_comprador`) |
+| --- | --- | --- | --- |
+| 3587-30-LE26 | I MUNICIPALIDAD DE CARAHUE | CL-MP-4507 | 115186 |
+| 4483-28-LP26 | I MUNICIPALIDAD DE TIERRA AMARILLA | CL-MP-5399 | 7360 |
+
+Por eso el nombre pasa por `resolver_comprador`, que devuelve `[{id, nombre}]`:
+
+- En los casos A y B el nombre es el oficial y suele calzar exacto con un solo organismo: se toma
+  sin preguntar.
+- En el caso C el usuario escribe a su manera («castro» trae varios organismos): se muestran los
+  candidatos y se pregunta, igual que hace `proyecto_historial` con las obras ambiguas.
+
+**Organismo o unidad de compra.** En OCDS el comprador viene como
+«I MUNICIPALIDAD DE CARAHUE | Departamento de Salud Municipal Carahue»: organismo y unidad. El
+buscador filtra por **organismo** (toda la municipalidad). La propuesta es analizar el organismo
+y separar por unidad cuando se enriquece con OCDS, porque SECPLAN y Salud licitan distinto.
+
 ## ¿Están las herramientas de extracción?
 
 Casi todas. Faltan tres ajustes, todos en `extractor/`:
 
 | Necesidad | Qué hay hoy | Brecha |
 | --- | --- | --- |
-| Identificar al cliente desde la licitación | `licitacion_descargar` guarda `mandante` y `mandante_id_mp` (`extractor/foto.py:179`) | Ninguna |
+| Identificar al cliente desde la licitación | `licitacion_descargar` guarda `mandante` y `mandante_id_mp` (`extractor/foto.py:179`) | ⚠️ `mandante_id_mp` es el id de OCDS (`CL-MP-4507`) y **no** sirve para el filtro de comprador del buscador (`115186`). Medido el 19-12-2026 con 3587-30-LE26 y 4483-28-LP26. Hay que pasar el **nombre** del mandante por `resolver_comprador`. |
 | Identificar al cliente desde un nombre | `resolver_comprador` (`extractor/busqueda.py:279`) | Ninguna; si hay varios, se pregunta |
 | Listar todas sus licitaciones | `buscar(comprador=..., estado="todas", desde, hasta)` | ⚠️ Solo acepta el **nombre** y manda todos los ids que calcen («castro» puede traer varios organismos). Hay que aceptar el **id** directo. ⚠️ `max_resultados` corta en 100 (`MAX_PAGINAS` = 30 páginas = 300). Para periodos largos, partir la consulta por año. |
 | Presupuesto, adjudicado y n.º de oferentes | `ocds.leer_tender` y `ocds.leer_award`; los usa `extraer_comparables_mercado` | ⚠️ Está metido dentro de comparables y limitado a 15. Hay que sacarlo a una función reutilizable para N licitaciones, con caché y pausa entre llamadas. |
