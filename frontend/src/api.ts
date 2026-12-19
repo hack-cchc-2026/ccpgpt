@@ -391,17 +391,163 @@ export interface EntradaRiesgo {
   reajuste?: boolean
   competidores?: number
   margen_meta?: number
+  exigencia_pct?: number
+  desfase_pago_meses?: number
+  retencion_pct?: number
 }
 
 export interface PuntoCurva {
   razon_sobre_presupuesto_actualizado: number
+  razon_sobre_presupuesto_oficial?: number
   oferta_clp: number
   prob_ganar_pct: number
+  prob_desierta_pct?: number
   margen_esperado_pct: number
   margen_esperado_clp: number
   margen_p10_pct: number
   prob_perdida_si_gana_pct: number
   valor_esperado_clp: number
+}
+
+export interface VariableArana {
+  id: string
+  nombre: string
+  categoria: string
+  peso_efectivo_costo_pct: number
+  quiebre_margen_cero_pct: number
+  quiebre_van_cero_pct?: number | null
+  quiebre_texto: string
+  margen_en_mas_30_pct: number
+  margen_en_mas_30_clp: number
+  pierde_si_sube_30pct: boolean
+  accion_sugerida: string
+  puntos: { variacion_pct: number; margen_pct: number; margen_clp: number }[]
+}
+
+export interface SensibilidadArana {
+  metodo: string
+  variaciones_pct: number[]
+  margen_base_pct: number
+  margen_base_clp: number
+  variable_critica_especifica: {
+    id: string; nombre: string; quiebre_margen_cero_pct: number; accion_sugerida: string
+  } | null
+  alertas_alza_30pct: {
+    id: string; nombre: string; quiebre_margen_cero_pct: number
+    margen_en_mas_30_pct: number; margen_en_mas_30_clp: number; accion_sugerida: string
+  }[]
+  variables: VariableArana[]
+}
+
+export type SeveridadMatriz = 'critico' | 'alto' | 'medio' | 'bajo'
+
+export interface RiesgoMatrizItem {
+  id: string
+  nombre: string
+  categoria: string
+  probabilidad_pct: number
+  probabilidad_nivel: 'alta' | 'media' | 'baja'
+  impacto_p90_margen_pp: number
+  impacto_p90_clp: number
+  impacto_nivel: 'bajo' | 'medio' | 'alto'
+  severidad: SeveridadMatriz
+  puntaje_0_100: number
+  factor_dominante: string
+  criterio_probabilidad: string
+  mitigacion: string
+  base?: 'datos' | 'supuesto_editable'
+}
+
+export interface MatrizRiesgo {
+  resumen: {
+    puntaje_riesgo_total_0_100: number
+    conteo_severidad: Record<SeveridadMatriz, number>
+    riesgo_principal: {
+      id: string; nombre: string; severidad: SeveridadMatriz; puntaje_0_100: number
+      impacto_p90_margen_pp: number; impacto_p90_clp: number
+    }
+  }
+  celdas_3x3: Record<'alta' | 'media' | 'baja', Record<'bajo' | 'medio' | 'alto', string[]>>
+  riesgos: RiesgoMatrizItem[]
+}
+
+export interface ReduccionIncertidumbre {
+  principio: string
+  accion_mayor_reduccion: {
+    id: string; nombre: string; reduccion_amplitud_pp: number; reduccion_amplitud_pct: number
+    mejora_p10_pp: number; reduccion_prob_perdida_pp: number
+  } | null
+  palancas: {
+    id: string; nombre: string; tipo: string; ya_aplicada: boolean
+    reduccion_amplitud_pp: number; reduccion_amplitud_pct: number
+    mejora_p10_pp: number; reduccion_prob_perdida_pp: number
+  }[]
+}
+
+export interface InformeRiesgoRespuesta {
+  archivo_sugerido: string
+  generado_ms: number
+  html: string
+  resumen: {
+    codigo: string
+    nombre: string
+    semaforo_integrado: SemaforoIntegrado
+    veredicto: string
+    puntaje_riesgo_total_0_100: number
+    margen_esperado_pct: number | null
+    prob_perdida_pct: number | null
+    variables_en_perdida_con_alza_30pct: string[]
+  }
+}
+
+export interface FlujoCajaMensualItem {
+  mes: number
+  avance_curva_s_pct: number
+  ingresos_edp_clp: number
+  retencion_devuelta_clp: number
+  egresos_clp: number
+  flujo_neto_clp: number
+  caja_acumulada_clp: number
+  flujo_descontado_clp: number
+}
+
+export interface FlujoCajaVan {
+  metodo: string
+  parametros: {
+    tasa_exigencia_anual_pct: number
+    tasa_mensual_equivalente_pct: number
+    desfase_pago_meses: number
+    retencion_pct: number
+    plazo_obra_meses: number
+    horizonte_caja_meses: number
+  }
+  resumen: {
+    van_base_clp: number
+    van_base_sobre_oferta_pct: number
+    van_esperado_clp: number
+    van_esperado_sobre_oferta_pct: number
+    van_mediano_clp: number
+    van_p10_clp: number
+    van_p90_clp: number
+    cvar_10_van_clp: number
+    prob_van_negativo_pct: number
+    vp_ingresos_clp: number
+    vp_egresos_base_clp: number
+    capital_trabajo_max_clp: number
+    mes_mayor_exposicion: number
+    mes_recuperacion_caja: number | null
+    tir_anual_base_pct: number | null
+    crea_valor_esperado: boolean
+  }
+  sensibilidad_exigencia: {
+    tasa_exigencia_anual_pct: number
+    tasa_mensual_pct: number
+    van_base_clp: number
+    van_esperado_clp: number
+    crea_valor: boolean
+    es_actual: boolean
+  }[]
+  flujo_mensual: FlujoCajaMensualItem[]
 }
 
 export interface ResultadoRiesgo {
@@ -415,12 +561,19 @@ export interface ResultadoRiesgo {
   } | null
   codigo: string
   semaforo_integrado: SemaforoIntegrado
+  motivos_semaforo?: string[]
   parametros_simulacion: {
+    presupuesto_oficial_clp?: number
     presupuesto_actualizado_clp: number; oferta_evaluada_clp: number; razon_oferta_sobre_actualizado: number
     costo_esperado_base_clp: number; costo_ofertar_clp: number; plazo_meses: number; tipo_contrato: string
+    reajuste_polinomico?: boolean; cobertura_reajuste?: number; peso_materiales?: number
     n_competidores_esperados: number; origen_competencia: string; n_iteraciones: number
   }
   desierta_m7: { probabilidad: number; veces_tasa_base: number; nivel: NivelM7; unidad_conocida: boolean; institucion_usada: string; contribuciones: Record<string, number> }
+  desierta_brecha_o1?: {
+    disponible: boolean; probabilidad: number | null; tasa_base_o1?: number; veces_tasa_base?: number
+    nivel: NivelM7 | null; confianza: string; advertencia?: string | null
+  }
   probabilidad_ganar: { prob_ganar: number; estado: string; advertencia: string | null }
   monte_carlo_oferta: {
     margen_planificado_pct: number; margen_esperado_pct: number; margen_esperado_clp: number; margen_mediano_pct: number
@@ -428,6 +581,10 @@ export interface ResultadoRiesgo {
     prob_perdida_pct: number; prob_bajo_meta_pct: number; margen_meta_pct: number
     tornado_spearman: { factor: string; descripcion: string; correlacion_spearman: number; impacto_absoluto: number }[]
   }
+  flujo_caja_van?: FlujoCajaVan
+  sensibilidad_arana?: SensibilidadArana
+  matriz_riesgo?: MatrizRiesgo
+  reduccion_incertidumbre?: ReduccionIncertidumbre
   valor_esperado_oferta: { valor_esperado_clp: number; conviene_ofertar_por_ve: boolean }
   recomendaciones_precio: { optimo_valor_esperado: PuntoCurva; conservador_max_15pct_perdida: PuntoCurva }
   curva_valor_esperado: PuntoCurva[]
@@ -512,6 +669,12 @@ export const api = {
     }),
   evaluarRiesgo: (entrada: EntradaRiesgo) =>
     pedir<ResultadoRiesgo>('/api/riesgo/evaluar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(entrada),
+    }),
+  generarInformeRiesgo: (entrada: EntradaRiesgo & { resultado?: ResultadoRiesgo }) =>
+    pedir<InformeRiesgoRespuesta>('/api/riesgo/informe', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(entrada),

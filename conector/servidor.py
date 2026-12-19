@@ -426,9 +426,53 @@ PROPIAS = [
                              "description": "Cantidad de comparables recientes cuando usar_mercado_vivo=true (default 5)."},
          "refrescar_ine": {"type": ["boolean", "null"],
                            "description": "Si es true, descarga el último CSV oficial del INE IPMIC antes de calcular (default false)."},
+         "tasa_exigencia_anual_pct": {"type": ["number", "null"],
+                                      "description": "Tasa anual de exigencia del propietario para descontar flujos y calcular el VAN (default 15%)."},
+         "desfase_pago_meses": {"type": ["integer", "null"],
+                                "description": "Meses de desfase en el cobro de Estados de Pago (default 1 mes)."},
+         "retencion_pct": {"type": ["number", "null"],
+                           "description": "Fracción de retención por garantía en EDP devuelta al cierre (default 0.05 = 5%)."},
          "n_iteraciones": {"type": ["integer", "null"], "description": "Escenarios Monte Carlo (default 3000)."}},
          "required": []},
      "annotations": {"readOnlyHint": True}},
+    {"name": "riesgo_informe_generar",
+     "description": (
+         "Genera al instante (<100 ms, determinista y sin LLM) un informe ejecutivo HTML listo "
+         "para imprimir o guardar en PDF con: presupuesto al presente (INE IPMIC), semáforo M7/O1, "
+         "Monte Carlo del margen, caja de flujos futuros y VAN según exigencia del propietario, "
+         "gráfico de araña con puntos de quiebre (margen = 0% y VAN = 0), matriz de riesgo 3x3 "
+         "con mitigaciones, Tornado de Spearman, palancas de reducción de incertidumbre y curva "
+         "de Valor Esperado. Recibe los mismos parámetros que riesgo_hibrido_evaluar y guarda el "
+         "archivo en estado/informes/."),
+     "inputSchema": {**_OBJ, "properties": {
+         "fecha_base": {"type": ["string", "null"], "description": "Mes base del presupuesto (ej. '2024-03')."},
+         "fecha_destino": {"type": ["string", "null"], "description": "Mes objetivo (null = último mes INE)."},
+         "rezago_meses": {"type": ["integer", "null"], "description": "Rezago supuesto si no hay fecha_base (default 12)."},
+         "plazo_meses": {"type": ["integer", "null"], "description": "Plazo de ejecución en meses (default 12)."},
+         "oferta_clp": {"type": ["number", "null"], "description": "Precio a evaluar en CLP."},
+         "costo_estimado_clp": {"type": ["number", "null"], "description": "Costo base estimado en CLP."},
+         "costo_ofertar_clp": {"type": ["number", "null"], "description": "Costo de estudiar y ofertar."},
+         "tipo_contrato": {"type": ["string", "null"], "enum": ["suma_alzada", "precios_unitarios", None],
+                           "description": "Tipo de contrato (default suma_alzada)."},
+         "reajuste_polinomico": {"type": ["boolean", "null"], "description": "Reajuste polinómico de materiales."},
+         "n_competidores": {"type": ["integer", "null"], "description": "Competidores esperados."},
+         "margen_meta_pct": {"type": ["number", "null"], "description": "Margen mínimo objetivo en %."},
+         "monto_clp": {"type": ["number", "null"], "description": "Opcional: monto directo en CLP sin abrir un caso."},
+         "codigo": {"type": ["string", "null"], "description": "Código de la licitación a incluir en el informe."},
+         "nombre": {"type": ["string", "null"], "description": "Nombre de la obra para el encabezado del informe."},
+         "comprador": {"type": ["string", "null"], "description": "Organismo mandante."},
+         "division": {"type": ["string", "null"], "enum": ["41", "42", "43", None], "description": "División IPMIC (41/42/43)."},
+         "institucion": {"type": ["string", "null"], "enum": ["MOP", "SERVIU", "MINVU Subsecretaría", "Otra", None],
+                         "description": "Institución para el semáforo M7."},
+         "tasa_exigencia_anual_pct": {"type": ["number", "null"],
+                                      "description": "Tasa anual de exigencia del propietario para el VAN (default 15%)."},
+         "desfase_pago_meses": {"type": ["integer", "null"],
+                                "description": "Meses de desfase en el cobro de Estados de Pago (default 1 mes)."},
+         "retencion_pct": {"type": ["number", "null"],
+                           "description": "Fracción de retención por garantía devuelta al cierre (default 0.05 = 5%)."},
+         "n_iteraciones": {"type": ["integer", "null"], "description": "Escenarios Monte Carlo (default 3000)."}},
+         "required": []},
+     "annotations": {"readOnlyHint": False}},
     {"name": "mercado_consultar",
      "description": (
          "Extractor de información de mercado en vivo (sin ticket ni CAPTCHA): "
@@ -653,6 +697,8 @@ def _ejecutar(sesion: Sesion, nombre: str, args: dict) -> tuple[str, bool]:
             return json.dumps(sesion.actualizar_presupuesto(args), ensure_ascii=False), False
         if nombre == "riesgo_hibrido_evaluar":
             return json.dumps(sesion.evaluar_riesgo_hibrido(args), ensure_ascii=False), False
+        if nombre == "riesgo_informe_generar":
+            return json.dumps(sesion.generar_informe_riesgo(args), ensure_ascii=False), False
         if nombre == "mercado_consultar":
             return json.dumps(sesion.mercado(args), ensure_ascii=False), False
         if nombre == "oferta_revisar_admisibilidad":

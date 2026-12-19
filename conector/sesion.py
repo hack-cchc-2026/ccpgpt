@@ -1070,6 +1070,9 @@ class Sesion:
         margen_meta = _numero(args, "margen_meta_pct", 8.0)
         division = _division(args)
         n_iter = _entero(args, "n_iteraciones", 3000, 100, 20_000)
+        tasa_exig = _numero(args, "tasa_exigencia_anual_pct", 15.0, minimo=0.0)
+        desfase_pago = _entero(args, "desfase_pago_meses", 1, 0, 6)
+        retencion = _numero(args, "retencion_pct", 0.05, minimo=0.0)
         usar_mercado_vivo = bool(args.get("usar_mercado_vivo", False))
         refrescar_ine = bool(args.get("refrescar_ine", False))
         max_comp = _entero(args, "max_comparables", 5, 1, 50)
@@ -1112,6 +1115,9 @@ class Sesion:
                     tipo_mandante=args.get("institucion"),
                     n_iteraciones=n_iter,
                     datos_mercado=datos_mercado,
+                    tasa_exigencia_anual_pct=tasa_exig,
+                    desfase_pago_meses=desfase_pago,
+                    retencion_pct=retencion,
                 )
             except ValueError as e:
                 raise ErrorConector(str(e)) from e
@@ -1153,6 +1159,9 @@ class Sesion:
                 margen_meta_pct=margen_meta,
                 n_iteraciones=n_iter,
                 datos_mercado=datos_mercado,
+                tasa_exigencia_anual_pct=tasa_exig,
+                desfase_pago_meses=desfase_pago,
+                retencion_pct=retencion,
             )
         except ValueError as e:
             raise ErrorConector(str(e)) from e
@@ -1166,6 +1175,28 @@ class Sesion:
             "nota": (
                 "Motor híbrido determinista (INE IPMIC + Logit M7 + Monte Carlo correlacionado). "
                 "Cita este calculo_id si usas estas cifras en un hallazgo y repite sus advertencias."
+            ),
+        }
+
+    def generar_informe_riesgo(self, args: dict) -> dict:
+        """Genera al instante un informe HTML imprimible a PDF del motor híbrido (sin LLM)."""
+        from agente.reglas.informe_riesgo import guardar_informe_html
+
+        res = self.evaluar_riesgo_hibrido(args)
+        carpeta = RAIZ / "estado" / "informes"
+        info = guardar_informe_html(
+            res,
+            carpeta,
+            nombre=_texto_opcional(args, "nombre") or res.get("nombre"),
+            mandante=_texto_opcional(args, "comprador") or res.get("mandante"),
+            calculo_id=res.get("calculo_id"),
+        )
+        return {
+            "calculo_id": res.get("calculo_id"),
+            **info,
+            "nota": (
+                "Informe HTML determinista generado y guardado localmente (listo para abrir "
+                "en navegador e imprimir/guardar como PDF)."
             ),
         }
 

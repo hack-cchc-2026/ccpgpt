@@ -603,8 +603,13 @@ export function crearPuente(opciones: Opciones) {
         })
       }
 
-      // POST /api/riesgo/semaforo {items} | /api/riesgo/evaluar {codigo, monto, ...supuestos}
-      if (req.method === 'POST' && partes[1] === 'riesgo' && (partes[2] === 'semaforo' || partes[2] === 'evaluar') && partes.length === 3) {
+      // POST /api/riesgo/semaforo {items} | /api/riesgo/evaluar {codigo, monto, ...supuestos} | /api/riesgo/informe {...}
+      if (
+        req.method === 'POST' &&
+        partes[1] === 'riesgo' &&
+        (partes[2] === 'semaforo' || partes[2] === 'evaluar' || partes[2] === 'informe') &&
+        partes.length === 3
+      ) {
         const cuerpo = await leerCuerpo(req)
         const r = await correrRiesgo({ ...cuerpo, accion: partes[2] })
         const conError = r && typeof r === 'object' && !Array.isArray(r) && 'error' in r
