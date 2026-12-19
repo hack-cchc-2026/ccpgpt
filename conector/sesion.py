@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import sqlite3
+import threading
 from pathlib import Path
 
 from agente.contexto.armado import SYSTEM_MODO, herramientas_disponibles
@@ -26,6 +27,7 @@ from agente.reglas.riesgo_hibrido import (
     evaluar_riesgo_hibrido,
     evaluar_riesgo_hibrido_caso,
 )
+from agente.reglas.validacion import validar_datos
 from agente.router import armar_salida_condicion_1, clasificar_rapido, enrutar_pedido, plan_ejecucion
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -101,6 +103,10 @@ class Sesion:
         if str(ruta) != ":memory:":
             Path(ruta).parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(str(ruta), check_same_thread=False)
+        # Una sola conexión compartida por los hilos de asyncio.to_thread: toda llamada de
+        # herramienta pasa por este candado (ver servidor.ejecutar). Sin él, llamadas MCP en
+        # paralelo cruzan cursores y SQLite responde "bad parameter or other API misuse".
+        self.candado = threading.RLock()
         self.indice, self.registro = Indice(self.db, ocr=ocr), Registro(self.db)
         from extractor.red import get as get_real, post_buscador
         self._get, self._post = get or get_real, post or post_buscador
@@ -526,6 +532,12 @@ class Sesion:
         margen_meta = 8.0 if args.get("margen_meta_pct") is None else float(args["margen_meta_pct"])
         n_iter = 3000 if args.get("n_iteraciones") is None else int(args["n_iteraciones"])
         oferta_adm = args.get("oferta")
+        if oferta_adm is not None and not isinstance(oferta_adm, dict):
+            raise ErrorConector("«oferta» debe ser un objeto (ver el esquema de la herramienta).")
+        if oferta_adm is None:
+            # Reutiliza la última oferta revisada con oferta_revisar_admisibilidad en este caso.
+            previa = self.registro.ultima_entrada(codigo, "oferta_revisar_admisibilidad") or {}
+            oferta_adm = previa.get("oferta") if isinstance(previa.get("oferta"), dict) else None
 
         kwargs_hib = dict(
             fecha_base=fecha_base,
@@ -554,7 +566,19 @@ class Sesion:
         except ValueError as e:
             raise ErrorConector(str(e)) from e
 
-        adm = revisar_admisibilidad(self.indice, codigo, oferta_adm if isinstance(oferta_adm, dict) else None)
+        adm = revisar_admisibilidad(self.indice, codigo, oferta_adm)
+        validacion = validar_datos(self.indice.licitacion(codigo) or {}, "todo")
+        banderas_datos = [b for b in validacion["banderas"] if b.get("severidad") in ("alta", "critica")]
+        fallas_adm = [c for c in adm["chequeos_oferta"] if c["estado"] == "falla"]
+        avisos_adm = [f"ADMISIBILIDAD: {c['detalle']}" for c in fallas_adm]
+        avisos_adm += [f"DATOS ({b['campo']}): {b['mensaje']}" for b in banderas_datos]
+        semaforo = hib["semaforo_integrado"]
+        motivos_semaforo = list(hib.get("motivos_semaforo") or [])
+        if fallas_adm:
+            # Una oferta inadmisible no se adjudica: el VE del Monte Carlo no aplica.
+            semaforo = "alto_riesgo"
+            motivos_semaforo.insert(0, f"oferta inadmisible: {len(fallas_adm)} chequeo(s) de "
+                                       "admisibilidad con falla")
         hallazgos = self.registro.hallazgos(codigo)
         ruta = clasificar_rapido(f"Diagnóstico integral y decisión de ofertar para {codigo}")
         puertos = puertos_hibridos_para_caso(self.indice, codigo, registro=self.registro, **kwargs_hib)
@@ -589,24 +613,26 @@ class Sesion:
             preguntas_foro.append("Confirmar el mes y año base de los precios del presupuesto oficial.")
 
         resumen_txt = (
-            f"Diagnóstico constructora ({codigo}): semáforo {hib['semaforo_integrado']}, "
+            f"Diagnóstico constructora ({codigo}): semáforo {semaforo}, "
             f"presupuesto {pres['resumen']['monto_original_clp']:,} → "
             f"{pres['resumen']['monto_actualizado_clp']:,} CLP ({pres['resumen']['delta_pct']:+.2f}%), "
             f"VE oferta evaluada {hib['valor_esperado_oferta']['valor_esperado_clp']:,} CLP, "
             f"hallazgos pendientes {len(hallazgos)}."
+            + (f" Admisibilidad: {len(fallas_adm)} falla(s); corregir antes de ofertar." if fallas_adm else "")
         )
         salida1 = armar_salida_condicion_1(
             ruta,
             resumen=resumen_txt,
             fuentes_consultadas=["MP"],
             hallazgos_pendientes=len(hallazgos),
-            avisos=list(dict.fromkeys([*pres.get("avisos", []), *hib.get("advertencias", [])])),
+            avisos=list(dict.fromkeys([*avisos_adm, *pres.get("avisos", []), *hib.get("advertencias", [])])),
             puertos=puertos,
         )
         resultado = {
             "caso": codigo,
             "salida_condicion_1": salida1.model_dump(mode="json"),
-            "semaforo_integrado": hib["semaforo_integrado"],
+            "semaforo_integrado": semaforo,
+            "motivos_semaforo": motivos_semaforo,
             "supuestos_activos": supuestos_activos,
             "sensibilidad_rezago": pres["sensibilidad_rezago"],
             "cuadratura_ficha_itemizado": cuad or None,
@@ -614,6 +640,8 @@ class Sesion:
             "matriz_riesgo_resumen": hib["matriz_riesgo"]["resumen"],
             "reduccion_incertidumbre_top": hib["reduccion_incertidumbre"]["accion_mayor_reduccion"],
             "admisibilidad_resumen": adm.get("resumen"),
+            "chequeos_oferta": adm["chequeos_oferta"],
+            "validacion_datos": {"ok": validacion["ok"], "banderas": validacion["banderas"]},
             "preguntas_foro_sugeridas": preguntas_foro,
             "hallazgos_pendientes": len(hallazgos),
         }

@@ -279,3 +279,46 @@ def test_mcp_presupuesto_actualizar_abierto_y_directo():
             assert d3["resumen"]["monto_actualizado_clp"] > 100_000_000
 
     asyncio.run(correr())
+
+
+def _caso_moneda(caso, **lic):
+    db = sqlite3.connect(":memory:")
+    indice = Indice(db, ocr=(None, None))
+    db.execute("INSERT INTO licitaciones (caso_id, datos_json) VALUES (?, ?)", (caso, json.dumps({
+        "codigo": caso, "nombre": "Reposición puente", "mandante": "MOP", "tipo_mandante": "MOP",
+        "tipo_licitacion": "O1", "fechas": {"publicacion": "2026-06-01"},
+        "documentos": [{"doc_id": "IT-01", "tipo": "itemizado"}], **lic})))
+    db.execute("INSERT INTO partidas VALUES (?,?,?,?,?,?,?,?,?,?)",
+               (caso, "IT-01", 1, "1.1", "1", "Hormigón G25 losa", "m3", "100", "100", 0))
+    db.commit()
+    return indice
+
+
+@pytest.mark.parametrize("moneda,codigo", [("Unidad de Fomento", "CLF"), ("Dólar", "USD"),
+                                           ("UTM", "UTM"), ("Euro", "EUR")])
+def test_moneda_no_convertida_no_se_actualiza_como_pesos(moneda, codigo):
+    """Regresión A03-06: 10.000 UF del itemizado salían como $10.000 CLP actualizados."""
+    indice = _caso_moneda("UF1", moneda=moneda, moneda_codigo=codigo, monto_estimado_original=10_000,
+                          monto_estimado_clp=None, monto_publicado=True)
+    with pytest.raises(ValueError, match=f"publicado en {codigo}") as e:
+        actualizar_presupuesto_caso(indice, "UF1", fecha_base="2023-06", fecha_destino="2026-10")
+    assert "no tiene monto_estimado_clp publicado" not in str(e.value)
+
+
+def test_uf_convertida_avisa_doble_indexacion():
+    """Regresión A03-06: UF a CLP de 2026-06 más IPMIC desde 2021-01 reajusta dos veces."""
+    indice = _caso_moneda("UF2", moneda="Unidad de Fomento", moneda_codigo="CLF",
+                          monto_estimado_original=10_000, monto_estimado_clp=395_000_000,
+                          conversion_moneda={"moneda_origen": "CLF", "valor_uf_clp": 39_500.0,
+                                             "fecha_uf": "2026-06-01", "monto_original": 10_000})
+    res = actualizar_presupuesto_caso(indice, "UF2", fecha_base="2021-01", fecha_destino="2026-10")
+    assert res["resumen"]["doble_indexacion_posible"] is True
+    assert any("doble indexación" in a for a in res["avisos"])
+    sin = actualizar_presupuesto_caso(indice, "UF2", fecha_base="2026-06", fecha_destino="2026-10")
+    assert sin["resumen"]["doble_indexacion_posible"] is False
+
+
+def test_moneda_m7_reconoce_unidad_de_fomento():
+    from agente.reglas.riesgo_hibrido import _normalizar_moneda_m7
+    assert _normalizar_moneda_m7("Unidad de Fomento") == "CLF"
+    assert _normalizar_moneda_m7("Peso Chileno") == "CLP"

@@ -214,3 +214,54 @@ def test_instrucciones_del_conector_no_declaran_modulos_desconectados():
     enrutar = next(h for h in catalogo() if h.name == "pedido_enrutar")
     assert "desconectad" not in enrutar.description
     assert "riesgo_hibrido_evaluar" in INSTRUCCIONES
+
+
+def test_llamadas_mcp_en_paralelo_no_cruzan_cursores_sqlite():
+    """Regresión A06-02 / A10-08: el cliente MCP manda varias herramientas en el mismo turno
+    y el servidor las corre en hilos sobre una sola conexión SQLite."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    sesion = Sesion(":memory:", ocr=(None, None))
+    _, error = servidor.ejecutar(sesion, "caso_abrir", {"codigo": "C01"})
+    assert not error
+    llamadas = [("itemizado_ver", {"codigo": None, "capitulo": None}),
+                ("dato_validar", {"campo": "todo"}),
+                ("docs_buscar", {"consulta": "hormigon", "doc_id": None,
+                                  "max_resultados": 5})] * 40
+
+    def correr(par):
+        return servidor.ejecutar(sesion, *par)
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        resultados = list(pool.map(correr, llamadas))
+    errores = [texto for texto, error in resultados if error]
+    assert errores == []
+
+
+def test_diagnostico_armar_acepta_oferta_y_reutiliza_la_ultima_admisibilidad():
+    """Regresión A05-02: el esquema MCP no declaraba «oferta» y el diagnóstico ocultaba las
+    fallas de admisibilidad detrás de un semáforo «cautela»."""
+    esquema = next(h for h in servidor.PROPIAS if h["name"] == "diagnostico_armar")["inputSchema"]
+    assert "oferta" in esquema["properties"]
+
+    oferta = {"garantia_seriedad": {"monto_clp": 100_000}, "oferta_total_clp": 600_000_000,
+              "itemizado_total_clp": 500_000_000, "fecha_entrega": "2027-02-01",
+              "garantia_fiel_disponible": False}
+    sesion = Sesion(":memory:", ocr=(None, None))
+    _, s = conversar([
+        ("caso_abrir", {"codigo": "C01", "modo": "ofertante"}),
+        ("oferta_revisar_admisibilidad", {"oferta": oferta}),
+        ("diagnostico_armar", {"oferta_clp": 600_000_000, "n_iteraciones": 300}),
+        ("diagnostico_armar", {"oferta": oferta, "oferta_clp": 600_000_000, "n_iteraciones": 300}),
+    ], sesion)
+    assert not any(e for _, e in s), s
+    adm = json.loads(s[1][0])
+    for texto, _ in s[2:]:
+        diag = json.loads(texto)
+        assert diag["admisibilidad_resumen"]["n_falla"] == adm["resumen"]["n_falla"] > 0
+        assert diag["admisibilidad_resumen"]["lista_para_enviar"] is False
+        assert any(c["estado"] == "falla" for c in diag["chequeos_oferta"])
+        assert diag["semaforo_integrado"] == "alto_riesgo"
+        assert diag["motivos_semaforo"][0].startswith("oferta inadmisible")
+        assert any(a.startswith("ADMISIBILIDAD:") for a in diag["salida_condicion_1"]["avisos"])
+        assert "Admisibilidad:" in diag["salida_condicion_1"]["resumen"]

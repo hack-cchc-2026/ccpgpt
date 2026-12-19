@@ -201,3 +201,23 @@ def test_mcp_mercado_consultar_y_hibrido_con_mercado_vivo():
             assert not r_h.is_error, r_h.content[0].text
 
     asyncio.run(correr())
+
+
+@pytest.mark.parametrize("cuerpo", [b"[1,2,3]", b"null", b'"texto"'])
+def test_mindicador_con_json_no_objeto_es_error_controlado(cuerpo):
+    """Regresión A03-12: antes lanzaba AttributeError."""
+    r = obtener_indicadores_macro(obtener=lambda u: Respuesta(u, u, 200, cuerpo, 1), usar_cache=False)
+    assert r["estado"] == "error" and r["indicadores"] == {}
+
+
+def test_mindicador_rechaza_bool_nan_e_infinito_y_no_corrompe_monte_carlo():
+    """Regresión A03-12: NaN en la TPM dejaba factor_costo=0.5 en todas las iteraciones."""
+    cuerpo = b'{"uf":{"valor":true},"tpm":{"valor":NaN},"dolar":{"valor":Infinity}}'
+    r = obtener_indicadores_macro(obtener=lambda u: Respuesta(u, u, 200, cuerpo, 1), usar_cache=False)
+    assert r["indicadores"] == {}
+    assert r.get("costo_financiero_referencia") is None
+
+    base = evaluar_riesgo_hibrido(100_000_000, n_iteraciones=200)
+    nan = {"macro": {"costo_financiero_referencia": {"tasa_anual_estimada_pct": float("nan")}}}
+    con_nan = evaluar_riesgo_hibrido(100_000_000, n_iteraciones=200, datos_mercado=nan)
+    assert con_nan["valor_esperado_oferta"] == base["valor_esperado_oferta"]

@@ -138,7 +138,7 @@ def _normalizar_moneda_m7(moneda: str | None) -> str:
     txt = (moneda or "CLP").strip().upper()
     if txt in ("CLP", "PESO", "PESO CHILENO", "PESOS", "$"):
         return "CLP"
-    if "UF" in txt or txt == "CLF":
+    if "UF" in txt or "FOMENTO" in txt or txt == "CLF":
         return "CLF"
     if "USD" in txt or "DOLAR" in txt or "DÓLAR" in txt:
         return "USD"
@@ -498,7 +498,7 @@ def _generar_escenarios_base(
     # Extensión de plazo no compensada (meses extra) × costo indirecto/financiero mensual.
     atraso_meses_tri = (0.0, 0.8, 4.0)
     tasa_gg_mensual = (
-        0.005 + (float(tasa_financiera_anual_pct) / 100.0) / 12.0
+        0.005 + (_validar_finito("tasa_financiera_anual_pct", tasa_financiera_anual_pct) / 100.0) / 12.0
         if tasa_financiera_anual_pct is not None
         else 0.012
     )
@@ -1220,8 +1220,11 @@ def evaluar_riesgo_hibrido(
             n_comp_efectivo = float(comp_res["competencia_mediana_oferentes"])
             origen_competencia = "comparables_mercado_publico"
         fin_ref = (datos_mercado.get("macro") or {}).get("costo_financiero_referencia") or {}
-        if fin_ref.get("tasa_anual_estimada_pct") is not None:
-            tasa_fin_anual = float(fin_ref["tasa_anual_estimada_pct"])
+        tasa = fin_ref.get("tasa_anual_estimada_pct")
+        # Solo una tasa finita y no negativa; con NaN, max(0.5, ...) fijaba factor_costo=0.5.
+        if (isinstance(tasa, (int, float)) and not isinstance(tasa, bool)
+                and math.isfinite(tasa) and tasa >= 0):
+            tasa_fin_anual = float(tasa)
 
     costo_base = (
         float(costo_estimado_clp)

@@ -69,6 +69,12 @@ class Registro:
                                 [caso_id, *ids]).fetchall()
         return dict(filas)
 
+    def ultima_entrada(self, caso_id: str, herramienta: str) -> dict | None:
+        """Entrada del último cálculo de `herramienta` en el caso (None si no hay)."""
+        fila = self.db.execute("SELECT entrada_json FROM calculos WHERE caso_id=? AND herramienta=? "
+                               "ORDER BY rowid DESC LIMIT 1", (caso_id, herramienta)).fetchone()
+        return json.loads(fila[0]) if fila else None
+
     # --- Candidatos ----------------------------------------------------------------
     def guardar_candidatos(self, caso_id: str, candidatos: list[dict]):
         self.db.execute("DELETE FROM candidatos WHERE caso_id=?", (caso_id,))

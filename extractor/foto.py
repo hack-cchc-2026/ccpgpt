@@ -78,11 +78,20 @@ def _discrepancias(fic: dict | None, ten: dict | None) -> list[dict]:
         return []
     pares = [("nombre", fic.get("nombre"), ten.get("nombre")),
              ("monto_estimado_clp", fic.get("monto_estimado_clp"), ten.get("monto_estimado_clp")),
+             # En UF/USD el monto en CLP es None en ambas: se comparan el monto y la moneda de origen.
+             ("monto_estimado_original", fic.get("monto_estimado_original"),
+              ten.get("monto_estimado_original")),
+             ("moneda_codigo", fic.get("moneda_codigo"), ten.get("moneda_codigo")),
              ("estado", fic.get("estado"), re.sub(r"^\d+-", "", ten.get("estado") or ""))]
     pares += [(f"fechas.{k}", fic["fechas"].get(k), v) for k, v in ten["fechas"].items()]
     salida = []
+    def distintos(a, b) -> bool:
+        if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+            return abs(float(a) - float(b)) > 0.005      # 6559 y 6559.0 son lo mismo
+        return comparable(a) != comparable(b)
+
     for campo, a, b in pares:
-        if a is not None and b not in (None, "") and comparable(a) != comparable(b):
+        if a is not None and b not in (None, "") and distintos(a, b):
             salida.append({"campo": campo, "ficha": a, "ocds": b,
                            "se_usa": "ficha", "nota": "Las fuentes oficiales no coinciden."})
     return salida
@@ -117,10 +126,16 @@ def extraer(codigo: str, dir_fotos: Path, obtener=get, hoy: date | None = None) 
     fechas = {**{k: v for k, v in ten["fechas"].items() if v},
               **{k: v for k, v in fic["fechas"].items() if v}}
     fecha_hoy = (hoy or date.today()).isoformat()
-    moneda_texto = fic.get("moneda") or ten.get("moneda")
-    moneda_cod = primero("moneda_codigo") or codigo_moneda(moneda_texto)
-    monto_original = primero("monto_estimado_original")
-    monto_clp = primero("monto_estimado_clp")
+    # Monto y moneda salen juntos de UNA fuente (la ficha si trae monto; si no, OCDS): mezclar
+    # la moneda de una con el monto de la otra guardaba UF como si fueran pesos.
+    fuente_monto = fic if fic.get("monto_estimado_original") is not None else (
+        ten if ten.get("monto_estimado_original") is not None else fic)
+    otra = ten if fuente_monto is fic else fic
+    moneda_texto = fuente_monto.get("moneda") or (
+        otra.get("moneda") if fuente_monto.get("moneda_codigo") is None else None)
+    moneda_cod = fuente_monto.get("moneda_codigo") or codigo_moneda(moneda_texto)
+    monto_original = fuente_monto.get("monto_estimado_original")
+    monto_clp = fuente_monto.get("monto_estimado_clp")
     conversion_moneda = None
     if monto_clp is None and monto_original is not None and moneda_cod == "CLF":
         uf = obtener_uf(fechas.get("publicacion") or fecha_hoy, obtener=obtener)

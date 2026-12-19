@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import csv
 import json
+import math
 import os
 import statistics
 import time
@@ -68,7 +69,8 @@ def _extraer_indicador(datos: dict, clave: str) -> dict | None:
     if not isinstance(obj, dict):
         return None
     val = obj.get("valor")
-    if not isinstance(val, (int, float)):
+    # bool es int en Python y json.loads acepta NaN/Infinity: ninguno es un indicador válido.
+    if isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(val):
         return None
     fecha = str(obj.get("fecha") or "")[:10] or None
     return {
@@ -111,6 +113,14 @@ def obtener_indicadores_macro(obtener=get, usar_cache: bool = True) -> dict:
             "estado": "error",
             "fuente": URL_MINDICADOR,
             "error": f"JSON inválido desde mindicador.cl: {e}",
+            "indicadores": {},
+        }
+
+    if not isinstance(crudo, dict):
+        return {
+            "estado": "error",
+            "fuente": URL_MINDICADOR,
+            "error": f"mindicador.cl devolvió {type(crudo).__name__} en vez de un objeto JSON",
             "indicadores": {},
         }
 

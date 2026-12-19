@@ -278,3 +278,44 @@ def test_uf_sin_red_deja_monto_clp_en_none_y_no_guarda_uf_como_pesos(fotos):
 
     val = validar_datos(f, "monto_estimado")
     assert [b["codigo"] for b in val["banderas"]] == ["moneda_no_convertida"]
+
+
+def _fake_moneda(html_moneda, html_monto, ocds_monto, ocds_moneda, uf=41237.01):
+    """Ficha y OCDS con monto/moneda a elección; mindicador responde una UF fija."""
+    def fake(url: str) -> Respuesta:
+        if "DetailsAcquisition" in url:
+            return Respuesta(url, url, 200, _html_o1("6-23-O126", html_moneda, html_monto), 5)
+        if "/tender/" in url:
+            valor = {"amount": ocds_monto, "currency": ocds_moneda} if ocds_monto is not None else {}
+            return Respuesta(url, url, 200, json.dumps({"releases": [{"tender": {
+                "id": "6-23-O126", "title": "T", "value": valor}}]}).encode(), 5)
+        if "mindicador.cl/api/uf/" in url:
+            return Respuesta(url, url, 200, json.dumps({"serie": [{
+                "fecha": "2026-10-29T03:00:00.000Z", "valor": uf}]}).encode(), 5)
+        return Respuesta(url, url, 404, b'{"status": 404}', 5)
+    return fake
+
+
+def test_ficha_en_uf_y_ocds_en_clp_no_guarda_uf_como_pesos(fotos):
+    """Regresión A08-15: la moneda venía de la ficha y el monto en CLP de OCDS (error ~41.500x)."""
+    f = extraer("6-23-O126", fotos, obtener=_fake_moneda("Unidad de Fomento", "6559,09", 6559, "CLP"),
+                hoy=HOY)
+    assert f["moneda_codigo"] == "CLF"
+    assert f["monto_estimado_original"] == 6559.09
+    assert f["monto_estimado_clp"] == round(6559.09 * 41237.01)
+    campos = {d["campo"] for d in f["discrepancias"]}
+    assert {"monto_estimado_original", "moneda_codigo"} <= campos
+
+
+def test_ficha_sin_monto_toma_monto_y_moneda_de_ocds_juntos(fotos):
+    f = extraer("6-23-O126", fotos, obtener=_fake_moneda("Peso Chileno", "", 6559.09, "CLF"), hoy=HOY)
+    assert f["moneda_codigo"] == "CLF"
+    assert f["monto_estimado_original"] == 6559.09
+    assert f["monto_estimado_clp"] == round(6559.09 * 41237.01)
+
+
+def test_dos_montos_en_uf_distintos_quedan_como_discrepancia(fotos):
+    f = extraer("6-23-O126", fotos, obtener=_fake_moneda("Unidad de Fomento", "6559,09", 9000.0, "CLF"),
+                hoy=HOY)
+    assert f["monto_estimado_original"] == 6559.09
+    assert any(d["campo"] == "monto_estimado_original" for d in f["discrepancias"])

@@ -344,7 +344,7 @@ PROPIAS = [
          "Consolida el Output 1 (SalidaCondicion1) para la constructora sobre la licitación "
          "abierta: integra presupuesto al presente (con freno de cuadratura), riesgo híbrido "
          "(M7 + Logit O1 + Monte Carlo + matriz 3x3 + reducción de incertidumbre), checklist "
-         "de admisibilidad, hallazgos F4 pendientes, tabla de sensibilidad por rezago, preguntas "
+         "de admisibilidad (con la oferta, o la última revisada), hallazgos F4 pendientes, tabla de sensibilidad por rezago, preguntas "
          "sugeridas para el foro y bloque explícito de supuestos_activos con calculo_id inmutable. "
          "Úsala al cerrar la Condición 1. Sin red."),
      "inputSchema": {**_OBJ, "properties": {
@@ -363,6 +363,13 @@ PROPIAS = [
          "required": []},
      "annotations": {"readOnlyHint": True}},
 ]
+# diagnostico_armar acepta la misma «oferta» que oferta_revisar_admisibilidad (una sola
+# definición, así el esquema MCP y sesion.diagnostico_armar no se desalinean).
+_ESQUEMAS = {h["name"]: h["inputSchema"] for h in PROPIAS}
+_ESQUEMAS["diagnostico_armar"]["properties"]["oferta"] = {
+    **_ESQUEMAS["oferta_revisar_admisibilidad"]["properties"]["oferta"],
+    "description": ("Datos de la oferta (mismo formato que oferta_revisar_admisibilidad). Si es "
+                    "null, se usa la última oferta revisada con oferta_revisar_admisibilidad.")}
 ESCRIBEN = {"hallazgo_registrar", "candidato_descartar"}
 
 
@@ -376,7 +383,15 @@ def catalogo() -> list[t.Tool]:
 
 
 def ejecutar(sesion: Sesion, nombre: str, args: dict) -> tuple[str, bool]:
-    """Devuelve (texto, es_error). Nunca lanza: un error vuelve a la IA como texto."""
+    """Devuelve (texto, es_error). Nunca lanza: un error vuelve a la IA como texto.
+
+    Serializa las llamadas sobre la sesión: el cliente MCP manda varias herramientas en el
+    mismo turno y todas comparten una conexión SQLite."""
+    with sesion.candado:
+        return _ejecutar(sesion, nombre, args)
+
+
+def _ejecutar(sesion: Sesion, nombre: str, args: dict) -> tuple[str, bool]:
     try:
         if nombre == "casos_listar":
             return json.dumps(sesion.listar(), ensure_ascii=False), False

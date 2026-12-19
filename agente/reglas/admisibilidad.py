@@ -229,6 +229,17 @@ def revisar_admisibilidad(indice, caso_id: str, oferta: dict | None = None,
             "Adjunta las bases (python -m extractor adjuntos) para ver causales de rechazo y vigencias.")
     if sin_fuente:
         advertencias.append("Requisitos sin fuente en ficha ni bases (revísalos a mano): " + ", ".join(sin_fuente))
+    # Honestidad: "lista para enviar" solo si nada falla, nada quedó sin verificar, hay bases y
+    # todo requisito tiene fuente. Lo que no se revisó no se da por cumplido.
+    motivos = []
+    if n["falla"]:
+        motivos.append(f"{n['falla']} chequeo(s) con falla")
+    if n["no_verificable"]:
+        motivos.append(f"{n['no_verificable']} chequeo(s) sin verificar")
+    if not docs_ba:
+        motivos.append("sin bases administrativas")
+    if sin_fuente:
+        motivos.append("requisitos sin fuente: " + ", ".join(sin_fuente))
     return {
         "caso": caso_id,
         "fuentes": {"ficha": bool(lic), "bases_administrativas": docs_ba},
@@ -238,7 +249,8 @@ def revisar_admisibilidad(indice, caso_id: str, oferta: dict | None = None,
         "chequeos_oferta": chequeos,
         "resumen": {
             "n_falla": n["falla"], "n_ok": n["ok"], "n_no_verificable": n["no_verificable"],
-            "lista_para_enviar": (n["falla"] == 0 and n["no_verificable"] == 0) if chequeos else None,
+            "lista_para_enviar": not motivos if chequeos else None,
+            "motivos_no_lista": motivos if chequeos else [],
         },
         "por_que_importa": POR_QUE_IMPORTA,
         "advertencias": advertencias,
@@ -314,7 +326,11 @@ def _contrastar(requisitos: list[dict], oferta: dict, presupuesto: float | None,
 
     exig_n = set(req["anexos"].get("anexos_exigidos_n") or [])
     incluidos = oferta.get("anexos_incluidos")
-    if exig_n and incluidos is not None:
+    if exig_n and incluidos is None:
+        _chequeo(ch, "anexos_completos", "no_verificable",
+                 f"La licitación exige los anexos {', '.join(map(str, sorted(exig_n)))} y la oferta "
+                 "no declara cuáles incluye (anexos_incluidos).", exigidos=sorted(exig_n))
+    elif exig_n:
         nums = set()
         for a in incluidos:
             m = _ANEXO_NUM.search(f"anexo {a}") if isinstance(a, (int, str)) else None
@@ -347,8 +363,11 @@ def _contrastar(requisitos: list[dict], oferta: dict, presupuesto: float | None,
     elif cierre and cierre < hoy:
         _chequeo(ch, "entrega_antes_del_cierre", "falla", f"La licitación cerró el {cierre.isoformat()}.")
 
-    if req["garantia_fiel_cumplimiento"]["encontrado"] and "garantia_fiel_disponible" in oferta:
-        _chequeo(ch, "puede_firmar_si_gana", "ok" if oferta["garantia_fiel_disponible"] else "falla",
+    if req["garantia_fiel_cumplimiento"]["encontrado"]:
+        fiel = oferta.get("garantia_fiel_disponible")
+        _chequeo(ch, "puede_firmar_si_gana",
+                 "no_verificable" if fiel is None else ("ok" if fiel else "falla"),
                  "Si gana, debe entregar la garantía de fiel cumplimiento para firmar "
-                 "(41 de 224 desiertas: el adjudicado no firmó o no entregó la garantía).")
+                 "(41 de 224 desiertas: el adjudicado no firmó o no entregó la garantía)."
+                 + (" La oferta no dice si puede emitirla (garantia_fiel_disponible)." if fiel is None else ""))
     return ch

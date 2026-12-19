@@ -68,9 +68,27 @@ def test_ficha_sin_bases_garantia_vencimiento_glosa_y_emision():
 
     buena = revisar_admisibilidad(idx, "9999-7-LP26", {"garantia_seriedad": {
         "monto_clp": 2_817_000, "vencimiento": gs["vencimiento"], "fecha_emision": "2026-12-20",
-        "glosa": gs["glosa"]}, "garantia_fiel_disponible": True}, hoy=HOY)
+        "glosa": gs["glosa"]}, "garantia_fiel_disponible": True, "anexos_incluidos": [1, 2, 6]},
+        hoy=HOY)
     assert {c["estado"] for c in buena["chequeos_oferta"]} == {"ok"}
-    assert buena["resumen"]["lista_para_enviar"] is True
+    # Regresión A05-01: todo cuadra contra la ficha, pero sin bases no hay "lista para enviar".
+    assert buena["resumen"]["lista_para_enviar"] is False
+    assert "sin bases administrativas" in buena["resumen"]["motivos_no_lista"]
+
+
+def test_sin_bases_ni_campos_obligatorios_no_hay_falso_verde():
+    """Regresión A05-01: antes, solo el monto total bastaba para lista_para_enviar=True."""
+    idx = _indice("9999-7-LP26", FOTO_REAL)
+    res = revisar_admisibilidad(idx, "9999-7-LP26", {"oferta_total_clp": 85_000_000}, hoy=HOY)
+    assert res["resumen"]["lista_para_enviar"] is False
+    assert _chequeo(res, "anexos_completos")["estado"] == "no_verificable"
+    assert _chequeo(res, "puede_firmar_si_gana")["estado"] == "no_verificable"
+
+    # garantia_fiel_disponible=None es válido en el esquema MCP: no se sabe, no es falla.
+    nulo = revisar_admisibilidad(idx, "9999-7-LP26", {"garantia_fiel_disponible": None}, hoy=HOY)
+    assert _chequeo(nulo, "puede_firmar_si_gana")["estado"] == "no_verificable"
+    falso = revisar_admisibilidad(idx, "9999-7-LP26", {"garantia_fiel_disponible": False}, hoy=HOY)
+    assert _chequeo(falso, "puede_firmar_si_gana")["estado"] == "falla"
 
 
 def test_herramienta_mcp_registra_calculo_y_pide_caso_abierto():

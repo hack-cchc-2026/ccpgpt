@@ -551,6 +551,9 @@ def extraer_datos_presupuesto(indice, caso_id: str) -> dict:
         "fecha_publicacion": fecha_pub,
         "monto_estimado_clp": int(monto_ficha) if monto_ficha is not None else None,
         "moneda": lic.get("moneda"),
+        "moneda_codigo": lic.get("moneda_codigo"),
+        "monto_estimado_original": lic.get("monto_estimado_original"),
+        "conversion_moneda": lic.get("conversion_moneda"),
         "division_ipmic": {"codigo": div_cod, "glosa": div_glosa},
         "tiene_itemizado_valorizado": bool(partidas_valorizadas),
         "n_partidas_valorizadas": len(partidas_valorizadas),
@@ -930,6 +933,19 @@ def actualizar_presupuesto_caso(
     extraccion = extraer_datos_presupuesto(indice, caso_id)
     div_cod = extraccion["division_ipmic"]["codigo"]
 
+    # Moneda: un presupuesto en UF/USD/UTM/EUR sin convertir no se trata como pesos (ni el de
+    # la ficha ni la suma del itemizado, que vendría en la misma moneda).
+    moneda_cod = (extraccion.get("moneda_codigo") or "CLP").upper()
+    if moneda_cod != "CLP" and extraccion["monto_estimado_clp"] is None:
+        original = extraccion.get("monto_estimado_original")
+        raise ValueError(
+            f"El presupuesto de {caso_id} está publicado en {moneda_cod}"
+            + (f" ({original})" if original is not None else "")
+            + " y no se pudo convertir a CLP; no se actualiza ni se suman las partidas del "
+            "itemizado como si fueran pesos. Convierte el monto a CLP con el valor de la moneda "
+            "a la fecha de publicación y llama a presupuesto_actualizar con monto_clp."
+        )
+
     avisos: list[str] = []
     ym_dest = (
         normalizar_anio_mes(fecha_destino)[0]
@@ -1028,6 +1044,17 @@ def actualizar_presupuesto_caso(
 
     metodo_principal = "global_freno_cuadratura" if freno_cuadratura else principal["modo"]
 
+    # UF convertida a CLP con la UF de una fecha posterior a la base: el monto ya viene
+    # reajustado por IPC hasta esa fecha y sumarle IPMIC desde la base reajusta dos veces.
+    conv = extraccion.get("conversion_moneda") or {}
+    fecha_uf = str(conv.get("fecha_uf") or "")[:7]
+    doble_indexacion = bool(conv.get("moneda_origen") == "CLF" and fecha_uf and ym_base < fecha_uf)
+    if doble_indexacion:
+        avisos.insert(0,
+            f"Posible doble indexación: el presupuesto está en UF y se convirtió a CLP con la UF de "
+            f"{fecha_uf}, que ya reajusta por IPC desde {ym_base}; sumar IPMIC desde {ym_base} cuenta "
+            f"dos veces la inflación. Usa fecha_base={fecha_uf} o lee el delta como cota superior.")
+
     pesos_canasta = (
         actualizacion_partidas["cobertura_clasificacion"]["pesos_canasta"]
         if actualizacion_partidas
@@ -1073,6 +1100,7 @@ def actualizar_presupuesto_caso(
             "fecha_base_usada": principal["fecha_base_usada"],
             "fecha_destino_usada": principal["fecha_destino_usada"],
             "meses_desfase": principal["meses_desfase"],
+            "doble_indexacion_posible": doble_indexacion,
         },
         "cuadratura_ficha_itemizado": extraccion["cuadratura_ficha_itemizado"],
         "actualizacion_por_partida": actualizacion_partidas,
