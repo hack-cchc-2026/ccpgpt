@@ -1,0 +1,67 @@
+import { Link, Navigate, Outlet, useOutletContext, useParams } from 'react-router-dom'
+import { api, useCorrida, usePeticion, type Hallazgo, type Licitacion } from '../api.ts'
+import { casosIlustrativos } from '../datos/ilustrativos.ts'
+import { useDecisiones } from '../decisiones.ts'
+import { Pestanas } from '../ui/comunes.tsx'
+import type { CasoCtx, Ctx } from '../ui/contexto.ts'
+
+/** Marco de un caso: encabezado, pestañas y el estado que comparten (corrida del agente y decisiones). */
+export function CasoLayout() {
+  const { caso = '' } = useParams()
+  const { perfil } = useOutletContext<Ctx>()
+  const { datos: reales } = usePeticion(api.casos)
+  const ilustrativo = casosIlustrativos.find((c) => c.caso === caso)
+  const real = reales?.find((c) => c.caso === caso)
+  const licitacion = ilustrativo?.licitacion ?? real?.licitacion
+  const modo = ilustrativo?.modo ?? real?.modo
+  // un caso de otro modo no se muestra con la identidad equivocada
+  if (modo && modo !== perfil) return <Navigate to="/" replace />
+
+  if (!licitacion) {
+    return <p className="tenue">{reales ? 'No encontramos esta licitación.' : 'Cargando…'}</p>
+  }
+  return <Marco key={caso} caso={caso} licitacion={licitacion} ilustrativos={ilustrativo?.hallazgos} />
+}
+
+function Marco({ caso, licitacion, ilustrativos }: { caso: string; licitacion: Licitacion; ilustrativos?: Hallazgo[] }) {
+  const { perfil } = useOutletContext<Ctx>()
+  const corrida = useCorrida(caso)
+  const decisiones = useDecisiones(caso)
+  const esReal = !ilustrativos
+  const hallazgos = esReal ? corrida.hallazgos : ilustrativos
+  const revisados = hallazgos.filter((h) => decisiones.de(h.hallazgo_id)).length
+
+  const ctx: CasoCtx = { perfil, caso, licitacion, esReal, hallazgos, corrida, decisiones }
+  const base = `/caso/${caso}`
+
+  return (
+    <>
+      <section className="encabezado encabezado--caso">
+        <div>
+          <Link to="/" className="volver">← {perfil === 'mandante' ? 'Mis licitaciones' : 'Oportunidades'}</Link>
+          <h1>{licitacion.nombre}</h1>
+          <p>
+            <span className="mono">{licitacion.codigo}</span> · {licitacion.mandante}
+            {!esReal && <span title="Datos ficticios para la demostración"> · ficticia</span>}
+          </p>
+        </div>
+        {hallazgos.length > 0 && (
+          <div className="progreso" aria-label={`${revisados} de ${hallazgos.length} hallazgos revisados`}>
+            <span>{revisados} de {hallazgos.length} revisados</span>
+            <span className="progreso__barra"><span style={{ width: `${(revisados / hallazgos.length) * 100}%` }} /></span>
+          </div>
+        )}
+      </section>
+
+      <Pestanas items={[
+        { to: base, texto: 'Hallazgos', fin: true },
+        { to: `${base}/presupuesto`, texto: 'Presupuesto' },
+        perfil === 'mandante'
+          ? { to: `${base}/informe`, texto: 'Informe' }
+          : { to: `${base}/oferta`, texto: 'Oferta y foro' },
+      ]} />
+
+      <Outlet context={ctx} />
+    </>
+  )
+}
