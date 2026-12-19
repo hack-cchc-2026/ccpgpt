@@ -1,5 +1,5 @@
 /** Íconos de interfaz de trazo fino (1.5 px), uno por sección del panel. */
-export type NombreIcono = 'bandeja' | 'hallazgos' | 'presupuesto' | 'entregables' | 'historial' | 'perfil' | 'flecha' | 'filtro' | 'ia' | 'consulta'
+export type NombreIcono = 'bandeja' | 'hallazgos' | 'presupuesto' | 'entregables' | 'historial' | 'perfil' | 'flecha' | 'filtro' | 'ia' | 'consulta' | 'postulacion'
 
 const trazos: Record<NombreIcono, string> = {
   bandeja: 'M3 13h4l2 3h6l2-3h4M5 5h14l2 8v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5l2-8Z',
@@ -11,6 +11,7 @@ const trazos: Record<NombreIcono, string> = {
   flecha: 'M5 12h14m-5-5 5 5-5 5',
   filtro: 'm6 9 6 6 6-6',
   consulta: 'M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-9l-5 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm4 6h.01M12 11h.01M16 11h.01',
+  postulacion: 'M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 5a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2m-6 9 2 2 4-4',
   ia: 'M9 3v3m6-3v3M9 18v3m6-3v3M3 9h3m-3 6h3m12-6h3m-3 6h3M7 6h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Zm3 4h4v4h-4z',
 }
 

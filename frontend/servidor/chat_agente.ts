@@ -59,6 +59,9 @@ const ETIQUETAS_HERRAMIENTA: Record<string, string> = {
   docs_buscar: 'Buscando en bases y documentos',
   docs_leer_pagina: 'Leyendo página de bases',
   itemizado_ver: 'Revisando itemizado de partidas',
+  mop_vigencia_verificar: 'Verificando vigencia en Registro MOP',
+  postulacion_evaluar_ofertante: 'Cruzando perfil MOP vs licitaciones activas (DS 75)',
+  postulacion_preparar: 'Preparando paquete de postulación',
 }
 
 const SYSTEM_CHAT_AGENTE = `Eres el copiloto agéntico de licitaciones de obra pública de ccpgpt para una constructora privada chilena (modo ofertante).
@@ -69,6 +72,7 @@ Principios de trabajo (estilo agente de ingeniería interactivo, NUNCA un consul
    - Si el usuario nombra una obra o lugar (aunque tenga faltas de ortografía, ej. "yungai chillan"), consulta TANTO \`proyecto_historial\` (busca en el BIP + historial MP + SEIA) COMO \`licitaciones_buscar\` en Mercado Público (prueba primero \`estado="publicada"\` y, si no hay abiertas o el usuario pregunta por el valor/monto de la licitación, busca también \`estado="todas"\` o sinónimos/región para encontrar licitaciones cerradas, adjudicadas o desiertas).
    - Si da un código de Mercado Público (ej. \`1048-93-LR26\`), usa \`casos_listar\` o \`licitacion_descargar\` + \`caso_abrir\` para traer los datos reales.
    - Si da un código BIP (ej. \`30099535\`), llama \`proyecto_historial\` directamente con ese código.
+   - Si da un RUT chileno de empresa o pregunta si puede postular / automatizar postulación / revisar vigencia MOP / cruce DS 75, usa \`mop_vigencia_verificar\` o \`postulacion_evaluar_ofertante\` ANTES de recomendar proyectos, y \`postulacion_preparar\` para armar el paquete de postulación (ficha + admisibilidad + DS 75). Nunca excluyas licitaciones por brecha MOP: muéstralas todas marcando la brecha normativa.
 2. Sé 100% transparente con lo encontrado y lo NO encontrado:
    - Separa claramente qué datos concretos encontraste (códigos BIP/MP, nombres, montos, fechas, estados, organismos) y qué NO apareció o falta verificar (ej. no hay licitación abierta hoy, las bases PDF requieren extensión de Chrome por CAPTCHA, no hay expediente SEIA guardado).
    - Nunca inventes montos, fechas, códigos ni probabilidades. Toda cifra debe venir de una herramienta ejecutada.
@@ -369,6 +373,61 @@ function procesarResultadoTool(
         caso: obj.caso ?? null,
         hallazgos: h.slice(0, 30),
         candidatos: Array.isArray(obj.candidatos) ? obj.candidatos.slice(0, 20) : [],
+      },
+      errorTexto: null,
+    }
+  }
+
+  if (nombre === 'mop_vigencia_verificar') {
+    const est = String(obj.estado ?? 'error')
+    const ins = Array.isArray(obj.inscripciones) ? obj.inscripciones : []
+    return {
+      resumen:
+        est === 'inscrito'
+          ? `MOP vigente (${ins.length} inscripción${ins.length === 1 ? '' : 'es'})`
+          : est === 'sin_inscripcion'
+            ? 'RUT sin inscripción en el Registro MOP'
+            : est === 'no_habilitada'
+              ? 'Inscripción MOP no habilitada'
+              : String(obj.mensaje_error ?? 'No se pudo consultar el portal MOP').slice(0, 140),
+      datos: {
+        tipo: 'mop_vigencia',
+        ...obj,
+      },
+      errorTexto: est === 'error' ? String(obj.mensaje_error ?? 'Error en portal MOP') : null,
+    }
+  }
+
+  if (nombre === 'postulacion_evaluar_ofertante') {
+    const res = (obj.resumen ?? {}) as Record<string, unknown>
+    const tot = Number(res.total ?? 0)
+    const eleg = Number(res.elegibles ?? 0)
+    return {
+      resumen: `${tot} licitación${tot === 1 ? '' : 'es'} cruzada${tot === 1 ? '' : 's'} (DS 75) · ${eleg} elegible${eleg === 1 ? '' : 's'}`,
+      datos: {
+        tipo: 'postulacion_cruce',
+        perfil_mop: obj.perfil_mop ?? null,
+        resumen: res,
+        filtros: obj.filtros ?? null,
+        licitaciones: Array.isArray(obj.licitaciones) ? obj.licitaciones.slice(0, 20) : [],
+        error_mercado_publico: obj.error_mercado_publico ?? null,
+        advertencia_ds75: obj.advertencia_ds75 ?? null,
+      },
+      errorTexto: obj.error_mercado_publico ? String(obj.error_mercado_publico) : null,
+    }
+  }
+
+  if (nombre === 'postulacion_preparar') {
+    const ds75 = (obj.elegibilidad_ds75 ?? {}) as Record<string, unknown>
+    return {
+      resumen: `Paquete de postulación ${obj.codigo ?? ''}${ds75.etiqueta ? ` · ${ds75.etiqueta}` : ''}`,
+      datos: {
+        tipo: 'postulacion_paquete',
+        codigo: obj.codigo ?? null,
+        ficha: obj.ficha ?? null,
+        admisibilidad: obj.admisibilidad ?? null,
+        perfil_mop: obj.perfil_mop ?? null,
+        elegibilidad_ds75: obj.elegibilidad_ds75 ?? null,
       },
       errorTexto: null,
     }

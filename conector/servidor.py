@@ -75,6 +75,11 @@ Cómo trabajar con este conector:
 - Al terminar una evaluación completa (Condición 1), llama diagnostico_armar y hallazgos_ver
   para entregar el resumen consolidado (Output 1) con supuestos visibles y hallazgos pendientes
   de aprobación humana.
+- Automatización de postulación (Registro MOP y DS 75): cuando el usuario entregue un RUT de
+  empresa o pida verificar elegibilidad/postulación, usa mop_vigencia_verificar o
+  postulacion_evaluar_ofertante antes de recomendar proyectos. Nunca excluyas licitaciones por
+  categoría o estado de inscripción MOP: muéstralas todas e indica cada brecha normativa DS 75.
+  Usa postulacion_preparar para armar el paquete de postulación (ficha + admisibilidad + DS 75).
 """
 
 _OBJ = {"type": "object", "additionalProperties": False}
@@ -382,6 +387,46 @@ PROPIAS = [
          "n_iteraciones": {"type": ["integer", "null"]}},
          "required": []},
      "annotations": {"readOnlyHint": True}},
+    {"name": "mop_vigencia_verificar",
+     "description": (
+         "Consulta el Registro de Contratistas y Consultores del MOP "
+         "(certificadosproveedores.mop.gob.cl) para un RUT chileno, descarga y lee el certificado "
+         "PDF oficial y devuelve estado de inscripción, registro (Obras Mayores / Obras Menores / "
+         "Consultores), vigencia, capacidad económica en UTM, especialidades y categorías. "
+         "Guarda caché diaria en SQLite."),
+     "inputSchema": {**_OBJ, "properties": {
+         "rut": {"type": "string", "description": "RUT de la empresa con dígito verificador, ej. 76.123.456-K."},
+         "forzar_recarga": {"type": ["boolean", "null"],
+                            "description": "Si es true, omite la caché diaria y vuelve a consultar el portal MOP."}},
+         "required": ["rut"]},
+     "annotations": {"readOnlyHint": True, "openWorldHint": True}},
+    {"name": "postulacion_evaluar_ofertante",
+     "description": (
+         "Cruza el perfil MOP real de la constructora (registro, especialidades y categorías del "
+         "certificado) con licitaciones activas de obras en Mercado Público (sin requerir ticket "
+         "de API). Detecta requisitos DS 75 por regex en cada ficha y clasifica todas sin excluir "
+         "ninguna (elegible, brecha de registro/especialidad/categoría, revisar bases, sin "
+         "inscripción MOP)."),
+     "inputSchema": {**_OBJ, "properties": {
+         "rut": {"type": "string", "description": "RUT de la empresa constructora."},
+         "palabra_clave": {"type": ["string", "null"],
+                           "description": "Palabra clave de obra (ej. 'pavimentacion', 'escuela', 'obra')."},
+         "region": {"type": ["string", "null"], "description": "Región opcional para filtrar en Mercado Público."},
+         "limite": {"type": ["integer", "null"], "description": "Cantidad máxima de licitaciones (1 a 20, defecto 8)."},
+         "forzar_recarga_mop": {"type": ["boolean", "null"], "description": "Recargar perfil MOP sin caché diaria."}},
+         "required": ["rut"]},
+     "annotations": {"readOnlyHint": True, "openWorldHint": True}},
+    {"name": "postulacion_preparar",
+     "description": (
+         "Automatiza la preparación del paquete de postulación para una licitación de Mercado "
+         "Público: descarga la ficha si falta, abre el caso, genera el checklist de admisibilidad "
+         "(garantía de seriedad, anexos exigidos, fechas críticas) y, si se entrega RUT, cruza "
+         "la vigencia MOP y requisitos DS 75 de la ficha."),
+     "inputSchema": {**_OBJ, "properties": {
+         "codigo": {"type": "string", "description": "Código de Mercado Público, ej. 5048-20-O126."},
+         "rut": {"type": ["string", "null"], "description": "RUT opcional de la constructora para cruce MOP/DS 75."}},
+         "required": ["codigo"]},
+     "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True, "openWorldHint": True}},
 ]
 # diagnostico_armar acepta la misma «oferta» que oferta_revisar_admisibilidad (una sola
 # definición, así el esquema MCP y sesion.diagnostico_armar no se desalinean).
@@ -454,6 +499,14 @@ def _ejecutar(sesion: Sesion, nombre: str, args: dict) -> tuple[str, bool]:
             return json.dumps(sesion.revisar_admisibilidad(args), ensure_ascii=False), False
         if nombre == "diagnostico_armar":
             return json.dumps(sesion.diagnostico_armar(args), ensure_ascii=False), False
+        if nombre == "mop_vigencia_verificar":
+            return json.dumps(sesion.verificar_vigencia_mop(args.get("rut", ""), bool(args.get("forzar_recarga", False))),
+                              ensure_ascii=False), False
+        if nombre == "postulacion_evaluar_ofertante":
+            return json.dumps(sesion.evaluar_postulacion_ofertante(args), ensure_ascii=False), False
+        if nombre == "postulacion_preparar":
+            return json.dumps(sesion.preparar_postulacion(args.get("codigo", ""), args.get("rut")),
+                              ensure_ascii=False), False
         if nombre not in _NOMBRES_CASO:
             raise ErrorConector(f"La herramienta {nombre} no existe. Usa una de: "
                                 f"{', '.join(t_.name for t_ in catalogo())}.")

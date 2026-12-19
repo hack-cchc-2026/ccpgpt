@@ -881,5 +881,83 @@ class Sesion:
             ),
         }
 
+    # --- Postulación automatizada: vigencia MOP + cruce DS 75 + paquete de postulación ---
+    def verificar_vigencia_mop(self, rut: str, forzar_recarga: bool = False) -> dict:
+        """Consulta el Registro de Contratistas y Consultores del MOP y lee el certificado PDF."""
+        from agente.reglas.postulacion_mop import verificar_vigencia_mop
+
+        if not isinstance(rut, str) or not rut.strip():
+            raise ErrorConector("Indica el RUT de la empresa (ej. 76.123.456-K).")
+        try:
+            res = verificar_vigencia_mop(rut, forzar_recarga=bool(forzar_recarga))
+        except ValueError as e:
+            raise ErrorConector(str(e)) from e
+        self._guardar_antecedente("mop_vigencia_verificar", {"rut": res.get("rut")}, res, "mop")
+        return res
+
+    def evaluar_postulacion_ofertante(self, args: dict) -> dict:
+        """Cruza el perfil MOP de un RUT con licitaciones activas en Mercado Público (DS 75)."""
+        from agente.reglas.postulacion_mop import evaluar_licitaciones_para_ofertante
+
+        rut = _texto_opcional(args, "rut") or ""
+        if not rut.strip():
+            raise ErrorConector("Indica el RUT de la empresa para cruzar su perfil MOP contra las licitaciones.")
+        palabra_clave = _texto_opcional(args, "palabra_clave") or "obra"
+        region = _texto_opcional(args, "region")
+        limite = _entero(args, "limite", 8, 1, 20) or 8
+        forzar = bool(args.get("forzar_recarga_mop", False))
+        try:
+            return evaluar_licitaciones_para_ofertante(
+                rut=rut,
+                palabra_clave=palabra_clave,
+                region=region,
+                limite=limite,
+                forzar_recarga_mop=forzar,
+                obtener_post=self._post,
+                obtener_get=self._get,
+            )
+        except ValueError as e:
+            raise ErrorConector(str(e)) from e
+
+    def preparar_postulacion(self, codigo: str, rut: str | None = None) -> dict:
+        """Prepara el paquete de postulación de una licitación: ficha, admisibilidad y cruce DS 75."""
+        from agente.reglas.postulacion_mop import evaluar_ds75, parse_ds75_from_text, verificar_vigencia_mop
+
+        if not isinstance(codigo, str) or not codigo.strip():
+            raise ErrorConector("Indica el código de la licitación en Mercado Público (ej. 5048-20-O126).")
+        codigo = codigo.strip()
+
+        if codigo not in self.fotos():
+            self.descargar(codigo)
+        apertura = self.abrir(codigo, "ofertante")
+        adm = self.revisar_admisibilidad({})
+        ficha = apertura.get("ficha") or {}
+
+        perfil_mop = None
+        elegibilidad_ds75 = None
+        if rut and isinstance(rut, str) and rut.strip():
+            try:
+                perfil_mop = verificar_vigencia_mop(rut.strip())
+            except ValueError as e:
+                raise ErrorConector(str(e)) from e
+            texto_ficha = json.dumps(ficha, ensure_ascii=False)
+            req = parse_ds75_from_text(texto_ficha)
+            elegibilidad_ds75 = evaluar_ds75(perfil_mop, req)
+
+        salida = {
+            "codigo": codigo,
+            "ficha": ficha,
+            "documentos": apertura.get("documentos") or [],
+            "admisibilidad": adm,
+            "perfil_mop": perfil_mop,
+            "elegibilidad_ds75": elegibilidad_ds75,
+            "nota": (
+                "Paquete de postulación armado desde la ficha pública, checklist de admisibilidad y "
+                "(si se entregó RUT) cruce DS 75 contra el certificado MOP. Confirmar requisitos en las bases."
+            ),
+        }
+        cid = self.registro.guardar_calculo(codigo, "postulacion_preparar", {"codigo": codigo, "rut": rut}, salida, "post")
+        return {"calculo_id": cid, **salida}
+
 
 HERRAMIENTAS_CASO = [h["name"] for h in herramientas_disponibles()]

@@ -14,6 +14,7 @@ import { Informe } from './vistas/Informe.tsx'
 import { FichaLicitacion } from './vistas/Licitacion.tsx'
 import { Oferta } from './vistas/Oferta.tsx'
 import { PerfilVista } from './vistas/Perfil.tsx'
+import { Postulacion } from './vistas/Postulacion.tsx'
 import { Presupuesto } from './vistas/Presupuesto.tsx'
 import { RiesgoCaso } from './vistas/Riesgo.tsx'
 import { Consulta } from './vistas/Consulta.tsx'
@@ -66,6 +67,7 @@ function Shell() {
           <nav className="lateral__nav" aria-label="Secciones">
             {item('/consulta', 'consulta', 'Pregúntale al agente', pathname === '/consulta', 'consulta-nav')}
             {item('/', 'bandeja', 'Oportunidades', pathname === '/' || pathname.startsWith('/caso') || pathname.startsWith('/licitacion'))}
+            {item('/postulacion', 'postulacion', 'Postulación', pathname === '/postulacion', 'postulacion-nav')}
             {item('/conectar', 'ia', 'Conecta tu IA', pathname === '/conectar', 'conectar-ia')}
             {item('/perfil', 'perfil', 'Mi empresa', pathname === '/perfil', 'empresa')}
           </nav>
@@ -111,6 +113,7 @@ createRoot(document.getElementById('root')!).render(
           <Route path="perfil" element={<PerfilVista />} />
           <Route path="conectar" element={<ConectarIA />} />
           <Route path="consulta" element={<Consulta />} />
+          <Route path="postulacion" element={<Postulacion />} />
           <Route path="licitacion/:codigo" element={<FichaLicitacion />} />
           <Route path="caso/:caso" element={<CasoLayout />}>
             <Route index element={<HallazgosGlass />} />

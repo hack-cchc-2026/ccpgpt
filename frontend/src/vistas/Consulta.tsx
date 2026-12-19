@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useLocation } from 'react-router-dom'
 import { api, type CliIA, type HerramientaChat, type OpcionRecomendada } from '../api.ts'
 import { extraerTextoYOpciones, MarkdownChat } from './MarkdownChat.tsx'
 import { derivarEstadoPanel, PanelHallazgos } from './PanelHallazgos.tsx'
@@ -78,6 +79,12 @@ export function Consulta() {
   const [ocupado, setOcupado] = useState(false)
   const [panelAbierto, setPanelAbierto] = useState(false)
 
+  const { state: routeState } = useLocation()
+  const promptInicialRef = useRef<string | null>(
+    typeof (routeState as { promptInicial?: unknown } | null)?.promptInicial === 'string'
+      ? String((routeState as { promptInicial: string }).promptInicial)
+      : null,
+  )
   const abortRef = useRef<AbortController | null>(null)
   const sesionRef = useRef<string | null>(null)
   const panelCerradoManualRef = useRef(false)
@@ -279,6 +286,15 @@ export function Consulta() {
     },
     [ocupado, ia, asegurarSesion],
   )
+
+  // Si llegamos desde Postulación u otra vista con un prompt inicial, lo lanzamos automáticamente.
+  useEffect(() => {
+    if (ia && promptInicialRef.current && mensajes.length === 0 && !ocupado) {
+      const p = promptInicialRef.current
+      promptInicialRef.current = null
+      enviarPrompt(p)
+    }
+  }, [ia, mensajes.length, ocupado, enviarPrompt])
 
   const detener = useCallback(() => {
     abortRef.current?.abort()
