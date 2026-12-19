@@ -15,6 +15,7 @@ import json
 import os
 import re
 import sqlite3
+import statistics
 import sys
 import unicodedata
 from contextlib import closing
@@ -177,6 +178,28 @@ CREATE TABLE IF NOT EXISTS proyecto_bip (
   consultado_en TEXT NOT NULL,
   PRIMARY KEY (consulta_norm, corte)
 );
+-- Análisis de un organismo comprador (cliente_analizar). Se guarda una vez por organismo y se muestra en
+-- todos los proyectos que lo tienen detrás (cliente_de), también en los que se agreguen después.
+CREATE TABLE IF NOT EXISTS analisis_cliente (
+  clave          TEXT PRIMARY KEY,               -- ids de comprador ordenados, separados por coma
+  nombre         TEXT NOT NULL,
+  nombres_json   TEXT NOT NULL DEFAULT '[]',     -- formas del nombre, sin tildes ni artículos
+  prefijos_json  TEXT NOT NULL DEFAULT '[]',     -- unidades de compra: lo que va antes del primer guion
+  datos_json     TEXT NOT NULL,                  -- identidad, universo, avance, métricas y señales
+  patrones_json  TEXT,                           -- lo que redactó la IA y aceptó el verificador
+  creado_en      TEXT NOT NULL,
+  actualizado_en TEXT NOT NULL
+);
+-- La extracción cruda de Python, licitación por licitación: fila del buscador e historial.
+CREATE TABLE IF NOT EXISTS analisis_cliente_licitacion (
+  clave  TEXT NOT NULL REFERENCES analisis_cliente(clave) ON DELETE CASCADE,
+  codigo TEXT NOT NULL,
+  propia INTEGER NOT NULL,                       -- 0: la licitó otro organismo (vínculo por el BIP)
+  sha256 TEXT NOT NULL,
+  datos_json TEXT NOT NULL,
+  PRIMARY KEY (clave, codigo)
+);
+CREATE INDEX IF NOT EXISTS analisis_cliente_codigo ON analisis_cliente_licitacion(codigo);
 """
 
 
@@ -391,9 +414,17 @@ def decision_de(p: dict) -> str:
 
 
 def proyectos_seguidos() -> list[dict]:
+    """Cada proyecto trae en «cliente» el análisis de su mandante, si ya se hizo (se calcula, no se guarda en él)."""
     with closing(conectar()) as c:
-        return [json.loads(r["datos"]) for r in
-                c.execute("SELECT datos FROM proyecto_seguido ORDER BY actualizado_en DESC")]
+        lista = [json.loads(r["datos"]) for r in
+                 c.execute("SELECT datos FROM proyecto_seguido ORDER BY actualizado_en DESC")]
+        clientes = _clientes(c)
+        for p in lista:
+            p.pop("cliente", None)
+            vinculo = None if p.get("ficticia") else _vinculo(c, clientes, p.get("codigo"), p.get("organismo"))
+            if vinculo:
+                p["cliente"] = _resumen_cliente(vinculo)
+    return lista
 
 
 def proyecto_guardar(datos: dict) -> dict:
@@ -403,6 +434,7 @@ def proyecto_guardar(datos: dict) -> dict:
     codigo = str(datos.get("codigo") or "").strip()
     if not CODIGO_PROYECTO.fullmatch(codigo):
         raise ValueError(f"«{codigo}» no es un código de proyecto válido.")
+    datos = {k: v for k, v in datos.items() if k != "cliente"}  # vive en analisis_cliente
     crudo = json.dumps(datos, ensure_ascii=False)
     if len(crudo) > MAX_DATOS_PROYECTO:
         raise ValueError("El proyecto es demasiado grande para guardarlo.")
@@ -454,6 +486,223 @@ def seguir(codigo_mp: str, decision: str | None, motivo: str | None = None, base
         p["motivo"] = (motivo or "").strip()[:500] or None
     p["actualizadoEn"] = momento
     proyecto_guardar(p)
+
+
+# ------------------------------------------------------------------ análisis de clientes (organismos compradores)
+_SIN_PESO = {"i", "ilustre", "de", "del", "la", "las", "el", "los", "y"}
+MAX_FILAS_CLIENTE = 100
+MAX_CRUDAS_CLIENTE = 10
+ORDENES_CLIENTE = {"publicacion": "fecha_publicacion", "monto": "monto_estimado_clp",
+                   "adjudicado": "monto_adjudicado_clp", "atraso": "atraso_resolucion_dias", "oferentes": "n_oferentes"}
+
+
+def nombre_organismo(s: str | None) -> str:
+    """«I. Municipalidad de Castro» y «ILUSTRE MUNICIPALIDAD DE CASTRO» dan lo mismo."""
+    return " ".join(t for t in re.sub(r"[^a-z0-9]+", " ", normalizar(s or "")).split() if t not in _SIN_PESO)
+
+
+def clave_cliente(ids: list) -> str:
+    return ",".join(sorted(str(x) for x in ids))
+
+
+def cliente_guardar(identidad: dict, datos: dict, licitaciones: list[dict]) -> dict:
+    """Guarda el análisis con su extracción cruda. «licitaciones»: [{universo: fila, historial: registro | None}].
+
+    Solo reescribe las filas que cambiaron (el MOP tiene ~6.100). Sin métricas nuevas, conserva las que había."""
+    clave, momento = clave_cliente(identidad["ids"]), ahora()
+    nombres, prefijos, filas = {nombre_organismo(identidad["nombre"])}, set(), []
+    for x in licitaciones:
+        u = x["universo"]
+        propia = not u.get("otro_comprador")
+        if propia:
+            nombres.add(nombre_organismo(u.get("organismo")))
+            prefijos.add(u["codigo"].split("-")[0])
+        crudo = json.dumps(x, ensure_ascii=False, default=str)
+        filas.append((clave, u["codigo"], int(propia), sha(crudo), crudo))
+    with closing(conectar()) as c, c:
+        previo = c.execute("SELECT datos_json FROM analisis_cliente WHERE clave = ?", (clave,)).fetchone()
+        if previo and not datos.get("metricas"):
+            viejo = json.loads(previo[0])
+            datos = {**datos, **{k: viejo.get(k) for k in ("metricas", "metricas_id", "senales", "metricas_en")}}
+        elif datos.get("metricas"):
+            datos = {**datos, "metricas_en": momento}
+        c.execute("INSERT INTO analisis_cliente (clave, nombre, nombres_json, prefijos_json, datos_json, creado_en,"
+                  " actualizado_en) VALUES (?,?,?,?,?,?,?) ON CONFLICT(clave) DO UPDATE SET nombre = excluded.nombre,"
+                  " nombres_json = excluded.nombres_json, prefijos_json = excluded.prefijos_json,"
+                  " datos_json = excluded.datos_json, actualizado_en = excluded.actualizado_en",
+                  (clave, identidad["nombre"], json.dumps(sorted(nombres - {""}), ensure_ascii=False),
+                   json.dumps(sorted(prefijos)), json.dumps({**datos, "identidad": identidad}, ensure_ascii=False,
+                                                            default=str), momento, momento))
+        antes = dict(c.execute("SELECT codigo, sha256 FROM analisis_cliente_licitacion WHERE clave = ?", (clave,)).fetchall())
+        c.executemany("INSERT OR REPLACE INTO analisis_cliente_licitacion VALUES (?,?,?,?,?)",
+                      [f for f in filas if antes.get(f[1]) != f[3]])
+        c.executemany("DELETE FROM analisis_cliente_licitacion WHERE clave = ? AND codigo = ?",
+                      [(clave, x) for x in antes.keys() - {f[1] for f in filas}])
+    return {"clave": clave, "licitaciones": len(filas), **proyectos_de_cliente(clave)}
+
+
+def cliente_guardar_patrones(ids: list, informe: dict) -> bool:
+    with closing(conectar()) as c, c:
+        return c.execute("UPDATE analisis_cliente SET patrones_json = ? WHERE clave = ?",
+                         (json.dumps(informe, ensure_ascii=False, default=str), clave_cliente(ids))).rowcount > 0
+
+
+def _clientes(c: sqlite3.Connection) -> list[dict]:
+    return [{"clave": r["clave"], "nombre": r["nombre"], "nombres": set(json.loads(r["nombres_json"])),
+             "prefijos": set(json.loads(r["prefijos_json"])), "datos": json.loads(r["datos_json"]),
+             "patrones": json.loads(r["patrones_json"]) if r["patrones_json"] else None,
+             "actualizado_en": r["actualizado_en"]}
+            for r in c.execute("SELECT * FROM analisis_cliente ORDER BY actualizado_en DESC")]
+
+
+def _vinculo(c: sqlite3.Connection, clientes: list[dict], codigo: str | None, organismo: str | None = None) -> dict | None:
+    """El cliente analizado que está detrás de una licitación: porque la licitó, por el nombre del mandante, por la
+    unidad de compra o, si la licitó otro organismo, porque es de un proyecto BIP suyo."""
+    if not clientes:
+        return None
+    codigo, por_clave = _codigo(codigo) or "", {x["clave"]: x for x in clientes}
+    exactas = c.execute("SELECT clave, propia FROM analisis_cliente_licitacion WHERE codigo = ? ORDER BY propia DESC",
+                        (codigo,)).fetchall()
+    if exactas and exactas[0]["propia"]:
+        return por_clave[exactas[0]["clave"]]
+    nombre, prefijo = nombre_organismo(organismo), codigo.split("-")[0] if CODIGO_MP.fullmatch(codigo) else None
+    return (next((x for x in clientes if nombre and nombre in x["nombres"]), None)
+            or next((x for x in clientes if prefijo and prefijo in x["prefijos"]), None)
+            or (por_clave[exactas[0]["clave"]] if exactas else None))
+
+
+def _resumen_cliente(x: dict) -> dict:
+    d = x["datos"]
+    cob = (d.get("metricas") or {}).get("cobertura") or {}
+    avance = d.get("avance") or {}
+    return {"ids": x["clave"].split(","), "nombre": x["nombre"], "fecha": d.get("metricas_en") or x["actualizado_en"],
+            "licitaciones": cob.get("universo") or avance.get("total"),
+            "con_historial": cob.get("con_historial") or avance.get("listas"),
+            "preliminar": bool(cob.get("preliminar", True)), "con_metricas": bool(d.get("metricas")),
+            "senales": [{k: s.get(k) for k in ("tema", "nivel", "texto", "codigos")} for s in d.get("senales") or []],
+            "patrones": [p.get("afirmacion") for p in (x["patrones"] or {}).get("patrones") or []],
+            "sintesis": (x["patrones"] or {}).get("sintesis"), "patrones_fecha": (x["patrones"] or {}).get("fecha")}
+
+
+def cliente_de(codigo: str | None, organismo: str | None = None) -> dict | None:
+    """Análisis guardado del organismo que está detrás de una licitación (None si no se ha analizado)."""
+    with closing(conectar()) as c:
+        if not organismo:
+            r = c.execute("SELECT datos FROM proyecto_seguido WHERE codigo = ?", (_codigo(codigo),)).fetchone()
+            organismo = json.loads(r["datos"]).get("organismo") if r else None
+        x = _vinculo(c, _clientes(c), codigo, organismo)
+    return _resumen_cliente(x) if x else None
+
+
+def clientes_guardados() -> list[dict]:
+    with closing(conectar()) as c:
+        return [{k: r[k] for k in ("ids", "nombre", "fecha", "licitaciones", "con_historial", "preliminar")}
+                for r in map(_resumen_cliente, _clientes(c))]
+
+
+def proyectos_de_cliente(clave: str) -> dict:
+    """Proyectos en Seguimiento, y otras licitaciones ya consultadas (chat o revisión), de ese cliente."""
+    with closing(conectar()) as c:
+        clientes = _clientes(c)
+        seguidos = [json.loads(r[0]) for r in c.execute("SELECT datos FROM proyecto_seguido")]
+        otras = [r[0] for r in c.execute("SELECT codigo_mp FROM chat_licitacion UNION SELECT codigo_mp FROM revision")]
+
+        def es(codigo, organismo=None):
+            x = _vinculo(c, clientes, codigo, organismo)
+            return bool(x) and x["clave"] == clave
+        en = sorted(p["codigo"] for p in seguidos if not p.get("ficticia") and es(p.get("codigo"), p.get("organismo")))
+        todos = {p.get("codigo") for p in seguidos}
+        return {"en_seguimiento": en, "otras_consultadas": sorted(x for x in otras if x not in todos and es(x))}
+
+
+def _buscar_cliente(clientes: list[dict], cliente: str) -> list[dict]:
+    """Por id de comprador, por nombre exacto o por las palabras del nombre."""
+    n = nombre_organismo(cliente)
+    exactos = [x for x in clientes if cliente.strip() in x["clave"].split(",") or cliente.strip() == x["clave"]
+               or (n and n in x["nombres"])]
+    palabras = [p for p in n.split() if p not in ("muni", "municipalidad", "municipio")] or n.split()
+    return exactos or [x for x in clientes if palabras and any(set(palabras) <= set(y.split()) for y in x["nombres"])]
+
+
+def _plana(x: dict) -> dict:
+    """Lo principal de una licitación en una fila; el registro completo se pide por código."""
+    u, h = x["universo"], x.get("historial") or {}
+    f, d = h.get("fechas") or {}, h.get("dias") or {}
+    return {"codigo": u["codigo"], "nombre": u.get("nombre"), "estado": h.get("estado") or u.get("estado"),
+            "tipo": h.get("tipo_licitacion"), "fecha_publicacion": (f.get("publicacion") or u.get("fecha_publicacion") or "")[:10] or None,
+            "cierre": (f.get("cierre_real") or u.get("fecha_cierre") or "")[:10] or None,
+            "adjudicacion_programada": (f.get("adjudicacion_programada") or "")[:10] or None,
+            "resolucion_real": (f.get("resolucion_real") or "")[:10] or None,
+            "atraso_resolucion_dias": d.get("atraso_resolucion"),
+            "monto_estimado_clp": h.get("monto_estimado_clp") or u.get("monto_clp"),
+            "monto_adjudicado_clp": h.get("monto_adjudicado_clp"), "n_oferentes": h.get("n_oferentes"),
+            "con_historial": bool(h), **({"licitada_por": u.get("organismo")} if u.get("otro_comprador") else {})}
+
+
+def cliente_consultar(cliente: str | None = None, codigo_mp: str | None = None, ruta: str | None = None,
+                      codigos: list | None = None, estado: str | None = None, anio: int | str | None = None,
+                      texto: str | None = None, orden: str | None = None, limite: int = 30, desde: int = 0) -> dict:
+    """Lee, sin red, la extracción guardada de un organismo: métricas (ruta), filas filtradas o registros crudos."""
+    if orden and orden not in ORDENES_CLIENTE:
+        raise ValueError(f"«orden» debe ser uno de: {', '.join(ORDENES_CLIENTE)}.")
+    with closing(conectar()) as c:
+        clientes = _clientes(c)
+        guardados = [{"nombre": x["nombre"], "ids": x["clave"].split(",")} for x in clientes]
+        if not cliente and not codigo_mp:
+            return {"estado": "lista", "clientes": [_resumen_cliente(x) for x in clientes]}
+        if cliente:
+            hallados = _buscar_cliente(clientes, str(cliente))
+        else:
+            r = c.execute("SELECT datos FROM proyecto_seguido WHERE codigo = ?", (_codigo(codigo_mp),)).fetchone()
+            v = _vinculo(c, clientes, codigo_mp, json.loads(r["datos"]).get("organismo") if r else None)
+            hallados = [v] if v else []
+        if len(hallados) != 1:
+            return {"estado": "ambiguo" if hallados else "sin_analisis",
+                    "clientes": [{"nombre": x["nombre"], "ids": x["clave"].split(",")} for x in hallados] or guardados}
+        x = hallados[0]
+        base = {"estado": "ok", "cliente": {"nombre": x["nombre"], "ids": x["clave"].split(",")},
+                "actualizado_en": x["actualizado_en"], "metricas_en": x["datos"].get("metricas_en")}
+        if codigos:
+            pedidos = list(dict.fromkeys(_codigo(str(k)) for k in codigos))
+            crudos = {k: json.loads(f[0]) for k in pedidos[:MAX_CRUDAS_CLIENTE] for f in c.execute(
+                "SELECT datos_json FROM analisis_cliente_licitacion WHERE clave = ? AND codigo = ?", (x["clave"], k))}
+            return {**base, "registros": crudos, "no_encontrados": [k for k in pedidos[:MAX_CRUDAS_CLIENTE] if k not in crudos],
+                    "sin_leer_por_limite": pedidos[MAX_CRUDAS_CLIENTE:]}
+        if ruta:
+            valor = x["datos"].get("metricas")
+            for parte in ruta.removeprefix("metricas").strip(".").split("."):
+                if not parte:
+                    continue
+                if not isinstance(valor, dict) or parte not in valor:
+                    raise ValueError(f"No existe «{parte}» en la ruta «{ruta}». Aquí hay: "
+                                     f"{', '.join(valor) if isinstance(valor, dict) else 'un valor final'}.")
+                valor = valor[parte]
+            return {**base, "ruta": ruta, "valor": valor,
+                    "cobertura": (x["datos"].get("metricas") or {}).get("cobertura")}
+        if not any((estado, anio, texto, orden, desde)):
+            return {**base, **{k: x["datos"].get(k) for k in ("universo", "avance", "metricas_id", "metricas", "senales")},
+                    "patrones": x["patrones"], **proyectos_de_cliente(x["clave"])}
+        filas = [_plana(json.loads(r[0])) for r in
+                 c.execute("SELECT datos_json FROM analisis_cliente_licitacion WHERE clave = ?", (x["clave"],))]
+    e, t = normalizar(estado or ""), normalizar(texto or "")
+    filas = [f for f in filas if (not e or e in normalizar(f["estado"] or ""))
+             and (not anio or (f["fecha_publicacion"] or "").startswith(str(anio)))
+             and (not t or t in normalizar(f"{f['codigo']} {f['nombre']}"))]
+    campo = ORDENES_CLIENTE[orden or "publicacion"]
+    filas.sort(key=lambda f: (f[campo] is not None, f[campo] if f[campo] is not None else 0, f["codigo"]), reverse=True)
+    desde, limite = max(0, int(desde or 0)), max(1, min(int(limite or 30), MAX_FILAS_CLIENTE))
+    por_estado: dict[str, int] = {}
+    for f in filas:
+        por_estado[f["estado"] or "sin estado"] = por_estado.get(f["estado"] or "sin estado", 0) + 1
+
+    def cifra(k):
+        v = [f[k] for f in filas if f[k] is not None]
+        return {"n": len(v), "mediana": statistics.median(v) if v else None, "suma": sum(v)}
+    return {**base, "total": len(filas), "desde": desde, "mostradas": len(filas[desde:desde + limite]),
+            "por_estado": dict(sorted(por_estado.items(), key=lambda kv: -kv[1])),
+            "cifras_del_total": {k: {m: v for m, v in cifra(k).items() if m != "suma" or k == "monto_adjudicado_clp"}
+                                 for k in ("monto_adjudicado_clp", "atraso_resolucion_dias", "n_oferentes")},
+            "licitaciones": filas[desde:desde + limite]}
 
 
 # ------------------------------------------------------------------ conversaciones del chat
@@ -641,7 +890,7 @@ def licitacion(codigo_mp: str) -> dict:
             (codigo,))]
     return {"codigo_mp": codigo, "revisiones": revs, "ultimo_riesgo": dict(riesgo) if riesgo else None,
             "respuestas": respuestas, "decisiones": decisiones(codigo), "preguntas_foro": preguntas_foro(codigo),
-            "seguimiento": seguimientos().get(codigo or "")}
+            "seguimiento": seguimientos().get(codigo or ""), "cliente": cliente_de(codigo)}
 
 
 def para_la_ia(codigo_mp: str | None, excepto_chat: str | None = None) -> dict | None:
@@ -651,9 +900,11 @@ def para_la_ia(codigo_mp: str | None, excepto_chat: str | None = None) -> dict |
     m = licitacion(codigo_mp)
     listas = [r for r in m["revisiones"] if r["estado"] == "listo"]
     chats = chats_de_licitacion(codigo_mp, excepto_chat)
-    if not (listas or m["ultimo_riesgo"] or m["decisiones"] or m["respuestas"] or chats):
+    if not (listas or m["ultimo_riesgo"] or m["decisiones"] or m["respuestas"] or chats or m["cliente"]):
         return None
     return {
+        "analisis_del_organismo_comprador": m["cliente"] and {
+            **m["cliente"], "como_consultarlo": "cliente_datos con este codigo_mp: métricas, licitaciones y registros crudos"},
         "conversaciones_anteriores_con_el_copiloto": chats,
         "revisiones_anteriores": [{"fecha": r["iniciada_en"], "con_bases": r["con_bases"], "resumen": (r["resumen"] or "")[:1500],
                                    "hallazgos": r["hallazgos"]} for r in listas[:2]],
@@ -711,6 +962,10 @@ def ejecutar(e: dict) -> object:
         return {"ok": chat_borrar(str(e.get("sesion_id") or ""))}
     if op == "chat_ver":
         return chat_ver(str(e.get("sesion_id") or "")) or {"error": "No encontré esa conversación."}
+    if op == "clientes":
+        return {"clientes": clientes_guardados()}
+    if op == "cliente_de":
+        return {"cliente": cliente_de(str(e.get("codigo_mp") or ""), e.get("organismo"))}
     if op == "proyectos":
         return {"proyectos": proyectos_seguidos()}
     if op == "proyecto_guardar":

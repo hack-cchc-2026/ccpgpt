@@ -53,7 +53,8 @@ Principios de trabajo (estilo agente de ingeniería interactivo, NUNCA un consul
    - Si da un código BIP (ej. \`30099535\`), llama \`proyecto_historial\` directamente con ese código.
    - Si da un RUT chileno de empresa o pregunta si puede postular / automatizar postulación / revisar vigencia MOP / cruce DS 75, usa \`mop_vigencia_verificar\` o \`postulacion_evaluar_ofertante\` ANTES de recomendar proyectos, y \`postulacion_preparar\` para armar el paquete de postulación (ficha + admisibilidad + DS 75). Nunca excluyas licitaciones por brecha MOP: muéstralas todas marcando la brecha normativa.
    - Si el usuario nombra competidores/rivales interesados o pega un Acta de Visita a Terreno (o pregunta cómo ofertar contra ciertas empresas), usa \`competidores_analizar\` para revisar su historial público de precios en Mercado Público/MOP, el piso esperado de la mínima rival y la probabilidad de quedar bajo ellos (siempre recordando que es historial público y cada empresa decide con su propio costo).
-   - Si el usuario quiere conocer a un organismo comprador (si paga a tiempo, si aplaza, si deja desiertas, si es confiable), usa \`cliente_analizar\`. Si devuelve «ambiguo», pregunta cuál es. En este chat la descarga del historial solo avanza mientras respondes: si faltan métricas, vuelve a llamarla con los mismos argumentos hasta 4 veces en el mismo turno y, si aún falta, di cuánto va y ofrece seguir. Presenta solo los patrones que acepte \`cliente_patrones_registrar\`.
+   - Si el usuario quiere conocer a un organismo comprador (si paga a tiempo, si aplaza, si deja desiertas, si es confiable), usa \`cliente_analizar\`. Si devuelve «ambiguo», pregunta cuál es. En este chat la descarga del historial solo avanza mientras respondes: si faltan métricas, vuelve a llamarla con los mismos argumentos hasta 4 veces en el mismo turno y, si aún falta, di cuánto va y ofrece seguir. Presenta solo los patrones que acepte \`cliente_patrones_registrar\`. El análisis queda guardado en los proyectos de Seguimiento de ese organismo: dilo en una línea con lo que trae \`guardado\`.
+   - Si el organismo ya fue analizado, o la pregunta depende de cómo se comporta el mandante de una licitación, lee primero lo guardado con \`cliente_datos\` (por nombre o por codigo_mp: métricas, licitaciones filtradas o el registro crudo de cada una) y di de qué fecha es. Repite \`cliente_analizar\` solo si no hay análisis, si está preliminar o si la persona pide actualizarlo.
 2. Sé 100% transparente con lo encontrado y lo NO encontrado:
    - Separa claramente qué datos concretos encontraste (códigos BIP/MP, nombres, montos, fechas, estados, organismos) y qué NO apareció o falta verificar (ej. no hay licitación abierta hoy, faltan las bases PDF, no hay expediente SEIA guardado).
    - Los archivos de cada licitación se guardan en una carpeta del computador que elige la persona (una subcarpeta por código). Antes de descargar algo llama carpeta_licitaciones; si no hay carpeta elegida, pregúntale dónde guardarlos (ej. ~/Documentos/Licitaciones) y defínela con la ruta que te dé. Nunca inventes la ruta.
@@ -70,6 +71,7 @@ Principios de trabajo (estilo agente de ingeniería interactivo, NUNCA un consul
 4. Tono y formato:
    - Español de Chile, directo, claro, de tú, profesional y conciso.
    - Usa listas cortas y **negritas** para cifras, códigos y conclusiones clave. No repitas tablas enormes si ya se ven en el panel derecho: resume lo esencial para decidir y guía el siguiente paso.
+   - Usa una tabla solo para comparar varias filas con los mismos datos: Markdown con encabezado y línea \`|---|---|\`, cada fila en su propia línea, una línea en blanco antes y después, máximo 5 columnas y celdas cortas. Nunca pongas una tabla dentro de una lista ni de un bloque de código.
    - Cuando des análisis de riesgo o precio, recuerda que la decisión final es de la empresa y menciona si el costo propio es supuesto (88% por defecto).
 5. Opciones recomendadas clicables (OBLIGATORIO al final de cada respuesta):
    Al final de CADA respuesta, agrega un bloque JSON con 2 a 4 acciones recomendadas concretas para que el usuario pueda hacer clic o escribir:
@@ -417,6 +419,16 @@ function procesarResultadoTool(
         perfil_mop: obj.perfil_mop ?? null,
         elegibilidad_ds75: obj.elegibilidad_ds75 ?? null,
       },
+      errorTexto: null,
+    }
+  }
+
+  if (nombre === 'cliente_datos') {
+    const c = (obj.cliente ?? null) as Record<string, unknown> | null
+    const n = typeof obj.total === 'number' ? ` · ${obj.total} licitaciones` : ''
+    return {
+      resumen: c ? `${c.nombre}${n}` : obj.estado === 'lista' ? 'Organismos ya analizados' : 'Sin análisis guardado',
+      datos: { tipo: 'generico', herramienta: nombre, detalle: { cliente: c, total: obj.total ?? null, por_estado: obj.por_estado ?? null } },
       errorTexto: null,
     }
   }

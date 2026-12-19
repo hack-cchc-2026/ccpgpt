@@ -7,6 +7,23 @@ comprador** (mandante): una municipalidad, un SERVIU, el MOP, un gobierno region
 > Con la base local ([datos-masivos.md](datos-masivos.md)) las etapas 3 y 4 salen en segundos; lo que sigue describe
 > la lectura en vivo, que queda para lo reciente y para quien no tenga la base.
 
+## Dónde queda guardado
+
+Cada `cliente_analizar` con el universo completo se guarda en la memoria del panel (`estado/memoria.sqlite`), una vez
+por organismo:
+
+- `analisis_cliente`: identidad, avance, métricas, señales y los patrones aceptados.
+- `analisis_cliente_licitacion`: la extracción cruda de Python, licitación por licitación (fila del buscador e
+  historial). El MOP (6.106) ocupa ~14 MB; al repetir el análisis solo se reescriben las filas que cambiaron.
+
+Aparece en **todos los proyectos de Seguimiento** con ese organismo detrás, también en los que se agreguen después: el
+vínculo se calcula al leer. Calza si el organismo publicó la licitación, si el mandante tiene el mismo nombre, si es la
+misma unidad de compra o si la obra es de un proyecto BIP suyo.
+
+La IA lo lee con **`cliente_datos`**, sin red: métricas completas o por ruta, licitaciones filtradas (estado, año,
+texto, orden) con las cifras del total, o el registro crudo de hasta 10 códigos. Además, el chat recibe un resumen
+cuando se nombra una licitación de un organismo ya analizado.
+
 ## Flujo acordado
 
 | Etapa | Qué hace | Estado |

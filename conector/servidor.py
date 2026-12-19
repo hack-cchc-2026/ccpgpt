@@ -69,7 +69,10 @@ Cómo trabajar con este conector:
     (cada cifra con n y códigos) son la única fuente de cifras del cliente: cítalas, no las
     recalcules. Salen cuando el historial llega a una muestra (≥60 licitaciones y ≥3 por año):
     si cobertura.preliminar es true, preséntalas como preliminares con su n de N y no concluyas
-    en definitiva hasta que el historial esté completo. Con las métricas y sus señales, redacta los
+    en definitiva hasta que el historial esté completo. El análisis queda guardado en los proyectos de
+    Seguimiento de ese organismo. Para preguntas posteriores sobre él (una cifra, sus desiertas de un
+    año, el detalle de una licitación) llama primero cliente_datos, que lee lo guardado sin red; vuelve a
+    cliente_analizar solo si no hay análisis, si está preliminar o si el usuario pide actualizarlo. Con las métricas y sus señales, redacta los
     patrones del cliente y regístralos con cliente_patrones_registrar: presenta solo lo aceptado.
 - presupuesto_actualizar, riesgo_hibrido_evaluar y diagnostico_armar son las únicas fuentes de
   cifras de presupuesto al presente, desierta, Monte Carlo, valor esperado y matriz de riesgo:
@@ -332,6 +335,29 @@ PROPIAS = [
                       "description": "Cierre breve (máx. 900 caracteres). Aquí, y solo aquí, un juicio global."}},
          "required": ["ids", "patrones"]},
      "annotations": {"readOnlyHint": False, "destructiveHint": False}},
+    {"name": "cliente_datos",
+     "description": "Lee la extracción guardada de un organismo comprador ya analizado con cliente_analizar: datos "
+                    "puros de Python, sin red y al instante. Úsala siempre que la respuesta dependa de cómo se "
+                    "comporta el mandante (también al revisar una licitación suya). Indica el organismo con «cliente» "
+                    "o con el «codigo_mp» de una licitación suya. Sin más argumentos: métricas, señales y patrones. "
+                    "Con «ruta»: solo esa parte de las métricas. Con estado, anio, texto u orden: las licitaciones que "
+                    "calzan, con total y cifras de todas ellas. Con «codigos»: el registro crudo completo (máx. 10). "
+                    "Sin ningún argumento: los organismos guardados. Di siempre de qué fecha son los datos.",
+     "inputSchema": {**_OBJ, "properties": {
+         "cliente": {"type": ["string", "null"], "description": "Nombre o id de comprador (ej. «Castro», 100127)."},
+         "codigo_mp": {"type": ["string", "null"], "description": "Código de una licitación de ese organismo."},
+         "ruta": {"type": ["string", "null"], "description": "Parte de las métricas, ej. «plazos» o «competencia.oferentes»."},
+         "codigos": {"type": ["array", "null"], "items": {"type": "string"},
+                     "description": "Licitaciones de las que quieres el registro crudo."},
+         "estado": {"type": ["string", "null"], "description": "adjudicada, desierta, revocada, cerrada, publicada…"},
+         "anio": {"type": ["integer", "null"], "description": "Año de publicación."},
+         "texto": {"type": ["string", "null"], "description": "Texto en el nombre o el código."},
+         "orden": {"type": ["string", "null"], "enum": ["publicacion", "monto", "adjudicado", "atraso", "oferentes", None],
+                   "description": "De mayor a menor; por defecto, publicación más reciente."},
+         "limite": {"type": ["integer", "null"], "description": "Filas (30 por defecto, máx. 100)."},
+         "desde": {"type": ["integer", "null"], "description": "Filas que se saltan, para ver las siguientes."}},
+         "required": []},
+     "annotations": {"readOnlyHint": True}},
     {"name": "cliente_patrones_ver",
      "description": "Muestra los últimos patrones registrados de un organismo (cliente_patrones_registrar).",
      "inputSchema": {**_OBJ, "properties": {"ids": {"type": "array", "items": {"type": "string"}}},
@@ -635,6 +661,8 @@ def _ejecutar(sesion: Sesion, nombre: str, args: dict) -> tuple[str, bool]:
             return json.dumps(sesion.descargar(args.get("codigo", "")), ensure_ascii=False), False
         if nombre == "cliente_analizar":
             return json.dumps(sesion.cliente_analizar(args), ensure_ascii=False), False
+        if nombre == "cliente_datos":
+            return json.dumps(sesion.cliente_datos(args), ensure_ascii=False), False
         if nombre == "cliente_patrones_registrar":
             return json.dumps(sesion.cliente_patrones_registrar(args), ensure_ascii=False), False
         if nombre == "cliente_patrones_ver":

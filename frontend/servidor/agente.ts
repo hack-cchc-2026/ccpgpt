@@ -635,6 +635,10 @@ export function crearPuente(opciones: Opciones) {
           if (Array.isArray(previas) && previas.length) {
             recuerdos.push(`Conversaciones anteriores con el copiloto en este equipo (memoria del agente; úsalas solo si la persona se refiere a ellas o tocan su pregunta):\n${JSON.stringify(previas).slice(0, 6000)}`)
           }
+          const guardados = await correrMemoria({ op: 'clientes' }).catch(() => null)
+          if (guardados?.clientes?.length) {
+            recuerdos.push(`Organismos compradores ya analizados en este equipo (sus datos se leen con cliente_datos, sin repetir el análisis):\n${JSON.stringify(guardados.clientes.slice(0, 30))}`)
+          }
         }
         for (const c of [...new Set(mensaje.toUpperCase().match(/\b\d{1,7}-\d{1,4}-[A-Z]{1,2}\d{2}\b/g) ?? [])].slice(0, 3)) {
           if (sesion.recordadas.has(c)) continue
@@ -812,6 +816,11 @@ export function crearPuente(opciones: Opciones) {
         return json(res, 200, { estado: m.estado, lineas: m.error ? [m.error] : [], pasos: m.pasos, resumen: m.resumen, segundos: m.segundos ?? 0 })
       }
 
+      // GET /api/memoria/cliente/:codigo?organismo=: análisis guardado del organismo detrás de esa licitación
+      if (req.method === 'GET' && partes[1] === 'memoria' && partes[2] === 'cliente' && partes.length === 4) {
+        const organismo = new URL(req.url ?? '/', 'http://localhost').searchParams.get('organismo') ?? ''
+        return json(res, 200, await correrMemoria({ op: 'cliente_de', codigo_mp: decodeURIComponent(partes[3]), organismo }))
+      }
       // GET /api/memoria/licitacion/:codigo: lo que el agente ya trabajó en esa licitación
       if (req.method === 'GET' && partes[1] === 'memoria' && partes[2] === 'licitacion' && partes.length === 4) {
         const c = decodeURIComponent(partes[3]).toUpperCase()

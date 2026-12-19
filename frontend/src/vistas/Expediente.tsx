@@ -34,6 +34,7 @@ import {
   toggleChecklistProyecto,
   tonoClasificacionDS75,
   useProyectosSeguidos,
+  type ClienteAnalizado,
   type EtapaProyecto,
   type FechasProyecto,
   type TonoCobertura,
@@ -117,6 +118,25 @@ export function Expediente() {
       activo = false
     }
   }, [necesitaViva, codigoCanonico])
+
+  // Análisis del organismo comprador, si ya se hizo (con cliente_analizar en el copiloto)
+  const organismo = casoReal?.licitacion.mandante ?? fichaMP?.organismo ?? seguido?.organismo ?? fichaViva?.mandante ?? ''
+  const [clienteMemoria, setClienteMemoria] = useState<ClienteAnalizado | null>(null)
+  useEffect(() => {
+    setClienteMemoria(null)
+    if (casoIlustrativo || !codigoCanonico) return
+    let activo = true
+    api
+      .clienteDe(codigoCanonico, organismo)
+      .then((r) => {
+        if (activo) setClienteMemoria(r.cliente)
+      })
+      .catch(() => {})
+    return () => {
+      activo = false
+    }
+  }, [codigoCanonico, organismo, casoIlustrativo])
+  const cliente = casoIlustrativo ? null : (seguido?.cliente ?? clienteMemoria)
 
   // Paso activo en la URL (?paso=...)
   const pasoParam = searchParams.get('paso') as PasoId | null
@@ -583,6 +603,7 @@ export function Expediente() {
           {paso === 'resumen' && (
             <PasoResumen
               codigo={codigoCanonico}
+              cliente={cliente}
               fichaMP={fichaMP}
               fechas={fechas}
               rut={rut}
@@ -715,6 +736,7 @@ export function Expediente() {
 
 function PasoResumen({
   codigo,
+  cliente,
   fichaMP,
   fechas,
   rut,
@@ -728,6 +750,7 @@ function PasoResumen({
   onIrAPaso,
 }: {
   codigo: string
+  cliente: ClienteAnalizado | null
   fichaMP: FichaMP | null
   fechas: FechasProyecto
   rut: string
@@ -796,6 +819,23 @@ function PasoResumen({
           <section className="tarjeta vidrio">
             <h2 className="tarjeta__t">Qué se contrata</h2>
             <p className="texto">{fichaMP.descripcion}</p>
+          </section>
+        )}
+
+        {cliente?.con_metricas && (
+          <section className="tarjeta vidrio">
+            <h2 className="tarjeta__t">Cómo se comporta este cliente</h2>
+            <p className="nota">
+              {nombrePropio(cliente.nombre)} · {cliente.con_historial ?? '—'} de {cliente.licitaciones ?? '—'} licitaciones de
+              obras de los últimos 5 años · {fechaCorta(cliente.fecha)}
+              {cliente.preliminar ? ' · preliminar' : ''}
+            </p>
+            <ul className="cliente-analisis__lista">
+              {(cliente.patrones.length ? cliente.patrones : cliente.senales.map((s) => s.texto)).map((t) => (
+                <li key={t}>{t}</li>
+              ))}
+            </ul>
+            {cliente.sintesis && <p className="nota">{cliente.sintesis}</p>}
           </section>
         )}
 

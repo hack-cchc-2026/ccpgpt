@@ -23,4 +23,6 @@ def sin_red(monkeypatch, tmp_path_factory):
     # La carpeta de licitaciones que eligió la persona (estado/carpeta.json) no entra a los tests.
     # Ni la base masiva que haya bajado (estado/masivo).
     monkeypatch.setenv("CCPGPT_MASIVO", str(tmp_path_factory.mktemp("masivo")))
+    # Ni la memoria del panel (estado/memoria.sqlite): cliente_analizar escribe en ella.
+    monkeypatch.setenv("CCPGPT_MEMORIA", str(tmp_path_factory.mktemp("memoria") / "memoria.sqlite"))
     monkeypatch.setenv("CCPGPT_CARPETA_CONFIG", str(tmp_path_factory.mktemp("cfg") / "carpeta.json"))

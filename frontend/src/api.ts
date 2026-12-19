@@ -1,4 +1,5 @@
 /** Cliente del puente local (frontend/servidor/agente.ts). Tipos según docs/contrato-puente.md. */
+import type { ClienteAnalizado } from './ui/seguimiento.ts'
 import type { Decision } from './decisiones.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
@@ -326,6 +327,7 @@ export interface MemoriaLicitacion {
   respuestas: { pregunta: string; texto: string; ia_cliente: string; creada_en: string }[]
   decisiones: Record<string, unknown>
   preguntas_foro: Record<string, string>
+  cliente: ClienteAnalizado | null
   seguimiento: { decision: DecisionSeguimiento; motivo: string | null; fecha: string } | null
 }
 
@@ -470,6 +472,8 @@ export const api = {
   lanzarRevision: (cliente: string, codigo: string, pedido: string, con_bases: boolean, consulta_id?: number) => pedir<{ id: string }>('/api/revision', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cliente, codigo, pedido, con_bases, consulta_id }),
   }),
+  clienteDe: (codigo: string, organismo: string) =>
+    pedir<{ cliente: ClienteAnalizado | null }>(`/api/memoria/cliente/${encodeURIComponent(codigo)}?organismo=${encodeURIComponent(organismo)}`),
   memoriaLicitacion: (codigo: string) => pedir<MemoriaLicitacion>(`/api/memoria/licitacion/${encodeURIComponent(codigo)}`),
   decisiones: (caso: string) => pedir<Record<string, Decision>>(`/api/memoria/decisiones/${encodeURIComponent(caso)}`),
   decidir: (caso: string, hallazgo_id: string, decision: Decision | null) => pedir<{ ok: boolean }>(`/api/memoria/decisiones/${encodeURIComponent(caso)}`, {

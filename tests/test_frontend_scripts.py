@@ -21,7 +21,7 @@ def _soporta_ts() -> bool:
 
 
 @pytest.mark.skipif(not _soporta_ts(), reason="requiere Node con --experimental-strip-types")
-@pytest.mark.parametrize("script", ["prueba_formato.ts", "prueba_puente.ts", "prueba_extension.mjs"])
+@pytest.mark.parametrize("script", ["prueba_formato.ts", "prueba_puente.ts", "prueba_tabla.ts", "prueba_extension.mjs"])
 def test_script_de_frontend(script):
     env = {**os.environ, "TZ": "America/Santiago"}
     r = subprocess.run([NODE, "--experimental-strip-types", str(RAIZ / "frontend" / "scripts" / script)],

@@ -211,6 +211,11 @@ def _sin_pii(obj):
     return ir(obj)
 
 
+def _nombre_sin_pii(x: dict | None) -> dict | None:
+    """Solo el nombre de la licitación es texto libre en la extracción del cliente; lo demás es estructurado."""
+    return x and {**x, "nombre": _sin_pii(x.get("nombre"))}
+
+
 MAX_OBSERVACION = 700
 
 
@@ -242,6 +247,15 @@ def _fecha_base_supuesta(fecha_destino: str | None, rezago_meses: int) -> str:
 def _aviso_rezago(fecha_base: str, rezago_meses: int) -> str:
     return (f"SUPUESTO: no se indicó el mes de los precios; se asumió {fecha_base} (rezago de "
             f"{rezago_meses} meses). Pregunta al usuario el mes real y muestra la sensibilidad por rezago.")
+
+
+def _memoria():
+    """La memoria del panel (estado/memoria.sqlite): Seguimiento, conversaciones y análisis de clientes."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("ccpgpt_memoria", RAIZ / "frontend" / "servidor" / "memoria.py")
+    memoria = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(memoria)
+    return memoria
 
 
 def _de_base(al_dia: dict[str, dict | None]) -> dict[str, dict]:
@@ -349,12 +363,9 @@ class Sesion:
     def oportunidad(self, codigo: str | None, decision: str | None = "en_estudio", motivo: str | None = None) -> dict:
         """Deja la licitación en el Seguimiento de la empresa (vista Seguimiento, Panel de control y expediente),
         con la etapa de esa decisión. Lo guarda en la misma memoria que usa el panel (estado/memoria.sqlite)."""
-        import importlib.util
         codigo = (codigo or self._leer("caso") or "").strip().upper()
         decision = (decision or "en_estudio").strip()
-        spec = importlib.util.spec_from_file_location("ccpgpt_memoria", RAIZ / "frontend" / "servidor" / "memoria.py")
-        memoria = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(memoria)
+        memoria = _memoria()
         base = {}
         carpeta = self.fotos().get(codigo)
         if carpeta:
@@ -621,6 +632,7 @@ class Sesion:
                         f"{h['muestra']['minimo']} licitaciones con al menos {h['muestra']['por_anio_minimo']} por "
                         "año. Resume al usuario el universo y dile cuánto falta; cuando lo pida, vuelve a llamar "
                         "cliente_analizar con los mismos argumentos. Aún no hay métricas: no las inventes.")
+                salida["guardado"] = self._guardar_analisis(salida, regs)
             else:
                 salida["siguiente_paso"] = (
                     f"El universo va en {av['paginas_leidas']} de ~{av['paginas_estimadas']} páginas "
@@ -637,6 +649,51 @@ class Sesion:
                 "Dile al usuario que no se encontró el organismo en Mercado Público y pídele el nombre "
                 "oficial (ej. «Municipalidad de …») o el código de una de sus licitaciones.")
         return _sin_pii(salida)
+
+    def _guardar_analisis(self, salida: dict, regs: list[dict]) -> dict:
+        """Deja el análisis y su extracción cruda en la memoria del panel: aparece en todos los proyectos de
+        Seguimiento con este organismo detrás y cliente_datos lo lee sin red. Si falla, el análisis sigue."""
+        identidad = salida["identidad"]
+        u = self._universo_guardado(identidad["ids"])
+        historial = {x["codigo"]: x for x in regs}
+        datos = {"universo": {k: v for k, v in salida["universo"].items() if k != "muestra_recientes"},
+                 "avance": salida["historial"]["avance"], "datos_disponibles": salida["historial"].get("datos_disponibles"),
+                 **{k: salida.get(k) for k in ("metricas", "metricas_id", "senales")}}
+        try:
+            r = _memoria().cliente_guardar(identidad, _sin_pii(datos), [
+                {"universo": _nombre_sin_pii(f), "historial": _nombre_sin_pii(historial.get(c))}
+                for c, f in u["licitaciones"].items()])
+        except (sqlite3.Error, OSError) as e:
+            return {"estado": "error", "aviso": f"El análisis no se pudo guardar en Seguimiento ({type(e).__name__})."}
+        return {"estado": "ok", "licitaciones": r["licitaciones"], "proyectos_en_seguimiento": r["en_seguimiento"],
+                "otras_licitaciones_consultadas": r["otras_consultadas"][:20],
+                "nota": "Guardado en los proyectos de Seguimiento que tienen a este organismo detrás (y en los que se "
+                        "agreguen después). Para volver a leer cifras o licitaciones usa cliente_datos, sin repetir el "
+                        "análisis. Dile al usuario en una línea en qué proyectos quedó; si no hay ninguno, que quedó "
+                        "guardado y aparecerá al seguir uno de este organismo."}
+
+    def cliente_datos(self, args: dict) -> dict:
+        """Lee la extracción guardada de un organismo ya analizado (sin red)."""
+        cliente, codigo_mp = _texto_opcional(args, "cliente"), _texto_opcional(args, "codigo_mp")
+        codigos = args.get("codigos")
+        if codigos is not None and (not isinstance(codigos, list) or not all(isinstance(x, str) for x in codigos)):
+            raise ErrorConector("«codigos» debe ser una lista de códigos de licitación.")
+        for k in ("limite", "desde", "anio"):
+            if args.get(k) is not None and (isinstance(args[k], bool) or not str(args[k]).isdigit()):
+                raise ErrorConector(f"«{k}» debe ser un número entero.")
+        try:
+            r = _memoria().cliente_consultar(
+                cliente, codigo_mp, _texto_opcional(args, "ruta"), codigos, _texto_opcional(args, "estado"),
+                args.get("anio"), _texto_opcional(args, "texto"), _texto_opcional(args, "orden"),
+                args.get("limite") or 30, args.get("desde") or 0)
+        except ValueError as e:
+            raise ErrorConector(str(e)) from None
+        if r["estado"] == "sin_analisis":
+            r["siguiente_paso"] = ("Ese organismo no tiene un análisis guardado: si el usuario lo quiere, llama "
+                                   "cliente_analizar. «clientes» trae los que sí están guardados.")
+        elif r["estado"] == "ambiguo":
+            r["siguiente_paso"] = "Pregunta cuál es y vuelve a llamar con cliente = uno de sus ids."
+        return r
 
     def _metricas_guardadas(self, ids: list[str], hoy: date | None = None) -> tuple[dict, set[str], dict]:
         """Métricas desde lo ya guardado (universo + caché del historial), sin red ni descargas."""
@@ -687,6 +744,10 @@ class Sesion:
         self.db.execute("INSERT OR REPLACE INTO cliente_patrones (clave, valor) VALUES (?, ?)",
                         (",".join(ids), json.dumps(informe, ensure_ascii=False)))
         self.db.commit()
+        try:                                   # también en el análisis que se ve en Seguimiento
+            _memoria().cliente_guardar_patrones(ids, _sin_pii(informe))
+        except (sqlite3.Error, OSError):
+            aviso = " ".join(filter(None, [aviso, "Los patrones no se pudieron guardar en Seguimiento."]))
         salida = {"estado": "registrado", "informe": informe,
                   "siguiente_paso": (
                       ("Presenta al usuario estos patrones como PRELIMINARES (cobertura n de N, por año): pueden "

@@ -442,6 +442,12 @@ function TarjetaLimpia({
         {p.comuna ? ` · ${p.comuna}` : ''}
       </p>
 
+      {p.cliente && (
+        <p className="kcard__cliente" title={p.cliente.senales.map((s) => s.texto).join('\n')}>
+          Cliente analizado · {p.cliente.licitaciones ?? '—'} licitaciones{p.cliente.preliminar ? ' · preliminar' : ''}
+        </p>
+      )}
+
       {/* Mini-roadmap de 5 segmentos: refleja visualmente los 5 pasos del Expediente */}
       <div className="kcard__progreso" title={`Avance del expediente: ${hechos} de ${total} módulos`}>
         <div className="kcard__barras">
