@@ -358,3 +358,88 @@ html[data-perfil="ofertante"] { --modo: #e2c9a0; --modo-fondo: #6e5432; }
 .progreso__barra span { background: var(--modo); }
 .modo button[aria-checked="true"] { color: var(--modo); }
 .pestanas .pestana[aria-selected="true"] .pestana__n { color: var(--modo); }
+
+/* ================================================================ gráficos de lectura */
+:root { --chart-surface: #17171a; }
+.grafico { position: relative; width: 100%; margin-top: 14px; }
+.grafico svg { display: block; overflow: visible; }
+.grafico__eje { stroke: color-mix(in oklab, var(--ink) 18%, transparent); stroke-width: 1; }
+.grafico__rejilla { stroke: color-mix(in oklab, var(--ink) 7%, transparent); stroke-width: 1; }
+.grafico__cero { stroke: color-mix(in oklab, var(--ink) 22%, transparent); stroke-width: 1; }
+.grafico__t { font: 400 11px/1 var(--font-mono); fill: var(--muted); }
+.grafico__t--modo { fill: var(--modo); }
+.grafico__t--fuerte { fill: var(--ink); font-weight: 500; }
+.grafico [data-elegible], .grafico [tabindex] { outline: none; }
+.grafico [data-elegible] { cursor: pointer; }
+.grafico__punto { transition: transform 160ms var(--ease-ui), filter 160ms var(--ease-ui); transform-box: fill-box; transform-origin: center; }
+.grafico g:hover .grafico__punto, .grafico g:focus-visible .grafico__punto { transform: scale(1.25); filter: brightness(1.2); }
+.grafico g:focus-visible .grafico__punto { stroke: var(--ink); }
+
+.punta { position: fixed; z-index: 50; transform: translate(-50%, calc(-100% - 10px)); pointer-events: none; max-width: 280px;
+  padding: 8px 11px; border-radius: 10px; background: rgba(24, 24, 28, .92); backdrop-filter: blur(16px) saturate(140%);
+  box-shadow: 0 10px 30px rgba(0,0,0,.45), inset 0 0 0 1px rgba(255,255,255,.08); font-size: 12.5px; line-height: 1.4;
+  display: flex; flex-direction: column; gap: 2px; animation: punta-in 140ms var(--ease-ui); }
+.punta b { font-weight: 500; color: var(--ink); font-variant-numeric: tabular-nums; }
+.punta span { color: var(--muted); }
+@keyframes punta-in { from { opacity: 0; transform: translate(-50%, calc(-100% - 6px)); } }
+
+.lectura { padding: 22px 24px; }
+.lectura__texto .texto { max-width: 70ch; }
+.lectura--doble { display: grid; grid-template-columns: minmax(0, 2fr) minmax(240px, 1fr); gap: 36px; }
+.lectura--doble > div + div { padding-left: 36px; border-left: 1px solid var(--line); }
+
+.ranking { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.ranking__fila { width: 100%; display: grid; grid-template-columns: 104px 1fr 28px; align-items: center; gap: 10px; padding: 7px 8px; margin: 0 -8px;
+  border: 0; border-radius: 8px; background: none; color: var(--ink); font: inherit; font-size: 13.5px; text-align: left; }
+button.ranking__fila { cursor: pointer; transition: background 160ms var(--ease-ui); }
+button.ranking__fila:hover, button.ranking__fila.activo { background: color-mix(in oklab, var(--ink) 6%, transparent); }
+.ranking__t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ranking__pista { height: 8px; }
+.ranking__pista span { display: block; height: 100%; border-radius: 0 4px 4px 0; transition: width 400ms var(--ease-ui), background 200ms; }
+.ranking__v { font: 400 12px/1 var(--font-mono); color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+
+.columnas { position: relative; height: 120px; display: flex; align-items: flex-end; gap: 6px; margin-top: 14px; padding-bottom: 20px; }
+.columnas__c { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; position: relative; outline: none; border-radius: 6px; }
+.columnas__c:hover, .columnas__c:focus-visible { background: color-mix(in oklab, var(--ink) 5%, transparent); }
+.columnas__barra { width: min(22px, 70%); min-height: 2px; border-radius: 4px 4px 0 0; }
+.columnas__v { font: 500 11.5px/1 var(--font-mono); color: var(--ink); margin-bottom: 5px; min-height: 12px; }
+.columnas__t { position: absolute; bottom: -18px; font: 400 11px/1 var(--font-mono); color: var(--muted); }
+
+.paletas { list-style: none; margin: 16px 0 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.paletas li { display: grid; grid-template-columns: 120px 1fr 52px; align-items: center; gap: 14px; }
+.paletas__t { font-size: 13.5px; display: flex; flex-direction: column; gap: 2px; }
+.paletas__t small { font-size: 11.5px; color: var(--muted); }
+.paletas__pista { position: relative; height: 22px; border-right: 1px solid color-mix(in oklab, var(--ink) 22%, transparent); }
+.paletas__palo { position: absolute; top: 50%; right: 0; height: 2px; margin-top: -1px; background: color-mix(in oklab, var(--modo) 55%, transparent); }
+.paletas__punto { position: absolute; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: var(--modo); box-shadow: 0 0 0 2px var(--chart-surface); }
+.paletas__v { font: 500 14px/1 var(--font-mono); text-align: right; }
+.paletas__eje { margin-top: -6px; }
+.paletas__eje > span:nth-child(2) { display: flex; justify-content: space-between; font: 400 11px/1 var(--font-mono); color: var(--muted); }
+.paletas__eje i { font-style: normal; }
+
+.panel-mapa { padding: 24px 26px; display: flex; flex-direction: column; justify-content: flex-start; }
+.mapa { display: flex; flex-direction: column; gap: 26px; margin: 18px 0 8px; }
+.mapa__cab { display: flex; gap: 10px; align-items: baseline; font-size: 13px; margin-bottom: 14px; }
+.mapa__pista { position: relative; height: 34px; border-bottom: 1px solid color-mix(in oklab, var(--ink) 18%, transparent); margin: 0 10px; }
+.mapa__tick { position: absolute; bottom: -5px; width: 1px; height: 5px; background: color-mix(in oklab, var(--ink) 18%, transparent); }
+.mapa__tick i { position: absolute; top: 9px; left: 50%; transform: translateX(-50%); font: 400 10.5px/1 var(--font-mono); font-style: normal; color: var(--muted); }
+.mapa__marca { position: absolute; bottom: 4px; transform: translateX(-50%); width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center;
+  background: color-mix(in oklab, var(--ink) 6%, transparent); cursor: pointer; outline: none; transition: transform 160ms var(--ease-ui), background 160ms; }
+.mapa__marca i { font-style: normal; font-size: 11px; }
+.mapa__marca:hover, .mapa__marca:focus-visible { transform: translateX(-50%) translateY(-2px); background: color-mix(in oklab, var(--ink) 12%, transparent); }
+.mapa__marca.activa { box-shadow: 0 0 0 1.5px var(--modo); }
+.leyenda-sev { list-style: none; display: flex; gap: 16px; margin: 6px 0 0; padding: 0; font-size: 12.5px; color: var(--muted); }
+.leyenda-sev li { display: flex; align-items: center; gap: 6px; }
+
+/* el histograma usa el mismo gris de contexto y el tono del modo */
+.histo__barras > span:not(.histo__marca) { background: #707279; opacity: .55; }
+.histo__barras > span.bajo { background: var(--modo); opacity: .8; }
+.histo__marca { background: var(--ink); }
+.histo__marca b { color: var(--ink); }
+
+@media (max-width: 1100px) {
+  .lectura--doble { grid-template-columns: 1fr; }
+  .lectura--doble > div + div { padding-left: 0; border-left: 0; padding-top: 22px; border-top: 1px solid var(--line); }
+}
+.grafico__t--suave { opacity: .75; }
+.mapa { gap: 34px; margin-bottom: 30px; }

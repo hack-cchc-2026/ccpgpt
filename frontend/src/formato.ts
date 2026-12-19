@@ -108,3 +108,11 @@ export function nombrePropio(s: string | null | undefined) {
   if (s !== s.toUpperCase()) return s
   return s.toLowerCase().split(' ').map((p, i) => (i > 0 && MENORES.has(p) ? p : p.charAt(0).toUpperCase() + p.slice(1))).join(' ')
 }
+
+const REGION_CORTA: Record<string, string> = {
+  'Metropolitana de Santiago': 'Metropolitana',
+  'Libertador General Bernardo O´Higgins': "O'Higgins",
+  'Aysén del General Carlos Ibáñez del Campo': 'Aysén',
+  'Magallanes y de la Antártica Chilena': 'Magallanes',
+}
+export const regionCorta = (r: string) => REGION_CORTA[r] ?? r.charAt(0).toUpperCase() + r.slice(1)
