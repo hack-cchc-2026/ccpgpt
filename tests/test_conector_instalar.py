@@ -44,9 +44,9 @@ def test_ciclo_completo_todos_los_clientes_y_plataformas(tmp_path, monkeypatch, 
     assert srv["args"] == ["-m", "conector"]
     if cid == "gemini_cli":
         # Gemini CLI bloquea PYTHONPATH: el servidor corre desde la raíz del proyecto
-        assert srv["cwd"] == str(raiz_con_acentos) and "env" not in srv
+        assert srv["cwd"] == str(raiz_con_acentos.resolve()) and "env" not in srv
     else:
-        assert srv["env"]["PYTHONPATH"] == str(raiz_con_acentos)
+        assert srv["env"]["PYTHONPATH"] == str(raiz_con_acentos.resolve())  # en Windows lleva C:
     if cid == "vscode":
         assert srv["type"] == "stdio"
 
@@ -175,7 +175,9 @@ def test_cli_subproceso_detectar_instalar_todos_y_desinstalar_todos(tmp_path):
         "USERPROFILE": str(tmp_path),
         "APPDATA": str(tmp_path / "AppData" / "Roaming"),
         "PYTHONPATH": str(RAIZ),
-        "PATH": "",  # evita detectar binarios claude/codex/gemini del host
+        # evita detectar binarios claude/codex/gemini del host; en Windows deja System32, sin el cual
+        # Python no carga winsock (WinError 10106)
+        "PATH": os.path.join(os.environ.get("SYSTEMROOT", ""), "System32") if sys.platform == "win32" else "",
     }
 
     def run(*args):
@@ -230,7 +232,7 @@ def test_codex_no_duplica_bloque_con_comentario_y_rechaza_toml_invalido(tmp_path
     p.parent.mkdir()
     p.write_text('[mcp_servers.ccpgpt] # mio\ncommand = "python"\n')
     instalar("codex", home=tmp_path, plataforma="darwin", raiz=Path("/tmp/r"), python_bin=Path("/tmp/p"))
-    assert tomllib.loads(p.read_text())["mcp_servers"]["ccpgpt"]["command"] == "/tmp/p"
+    assert tomllib.loads(p.read_text())["mcp_servers"]["ccpgpt"]["command"] == str(Path("/tmp/p"))
     p.write_text("[roto\n")
     with pytest.raises(ValueError):
         instalar("codex", home=tmp_path, plataforma="darwin", raiz=Path("/tmp/r"), python_bin=Path("/tmp/p"))
@@ -298,3 +300,4 @@ def test_verificar_claude_explica_por_que_no(tmp_path, monkeypatch):
     assert r["ok"] is False and "no respondió" in r["detalle"]
     desinstalar("claude_code", home=casa)
     assert "no encuentra" in verificar_en_app("claude_code")["detalle"]
+
