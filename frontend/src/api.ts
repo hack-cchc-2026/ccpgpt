@@ -1,4 +1,5 @@
 /** Cliente del puente local (frontend/servidor/agente.ts). Tipos según docs/contrato-puente.md. */
+import { ErrorSinServidor, pedir } from './pedir.ts'
 import type { ClienteAnalizado } from './ui/seguimiento.ts'
 import type { Decision } from './decisiones.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -21,6 +22,8 @@ export interface Licitacion {
   mandante: string
   tipo_mandante: string
   tipo_licitacion?: string
+  comuna?: string | null
+  region?: string | null
   monto_estimado_clp: number | null
   fechas: { publicacion?: string; cierre_foro?: string; cierre_ofertas?: string }
   documentos: Documento[]
@@ -679,13 +682,6 @@ export interface ResultadoRiesgo {
   advertencias: string[]
 }
 
-async function pedir<T>(url: string, init?: RequestInit): Promise<T> {
-  const r = await fetch(url, init)
-  const datos = await r.json()
-  if (!r.ok) throw new Error(datos.error ?? `Error ${r.status}`)
-  return datos as T
-}
-
 export const api = {
   config: () => pedir<{ modos: ModoCliente[]; modulos: string[]; tiene_grabaciones?: boolean }>('/api/config'),
   casos: () => pedir<CasoReal[]>('/api/casos'),
@@ -921,16 +917,28 @@ function avisarCambioIA() {
   window.dispatchEvent(new Event(EVENTO_IA))
 }
 
-/** Pide una vez al montar; con `recargarCon`, vuelve a pedir cada vez que ocurre ese evento de window. */
+/** Pide al montar (y cada 5 s mientras el servidor no conteste); con `recargarCon`, vuelve a pedir cada vez que ocurre ese evento de window. */
 export function usePeticion<T>(f: () => Promise<T>, recargarCon?: string) {
   const [datos, setDatos] = useState<T | null>(null)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
-    const pedirYa = () => f().then((d) => { setDatos(d); setError(null) }).catch((e) => setError(String(e.message ?? e)))
+    let activo = true
+    let reloj: ReturnType<typeof setTimeout> | undefined
+    const pedirYa = () => {
+      clearTimeout(reloj)
+      f().then((d) => { if (activo) { setDatos(d); setError(null) } }).catch((e) => {
+        if (!activo) return
+        setError(String(e.message ?? e))
+        if (e instanceof ErrorSinServidor) reloj = setTimeout(pedirYa, 5000)
+      })
+    }
     pedirYa()
-    if (!recargarCon) return
-    window.addEventListener(recargarCon, pedirYa)
-    return () => window.removeEventListener(recargarCon, pedirYa)
+    if (recargarCon) window.addEventListener(recargarCon, pedirYa)
+    return () => {
+      activo = false
+      clearTimeout(reloj)
+      if (recargarCon) window.removeEventListener(recargarCon, pedirYa)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recargarCon])
   return { datos, error }

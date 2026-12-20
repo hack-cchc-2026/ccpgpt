@@ -108,7 +108,12 @@ export function ConectarIA() {
   const [aviso, setAviso] = useState<{ tipo: 'ok' | 'error'; texto: string } | null>(null)
   const [copiado, setCopiado] = useState<string | null>(null)
   // apps de ventana recién conectadas: leen la configuración solo al abrirse, hasta reiniciarlas no tienen Blueprint
-  const [porReiniciar, setPorReiniciar] = useState<string[]>(() => JSON.parse(sessionStorage.getItem(CLAVE_REINICIO) ?? '[]'))
+  const [porReiniciar, setPorReiniciar] = useState<string[]>(() => {
+    try {
+      const ids: unknown = JSON.parse(sessionStorage.getItem(CLAVE_REINICIO) ?? '[]')
+      return Array.isArray(ids) ? ids : []
+    } catch { return [] }
+  })
   const marcarReinicio = (ids: string[], agregar: boolean) => setPorReiniciar((prev) => {
     const sig = agregar ? [...new Set([...prev, ...ids])] : prev.filter((x) => !ids.includes(x))
     sessionStorage.setItem(CLAVE_REINICIO, JSON.stringify(sig))
@@ -249,7 +254,7 @@ export function ConectarIA() {
   }
 
   const copiar = async (texto: string) => {
-    await navigator.clipboard?.writeText(texto)
+    try { await navigator.clipboard.writeText(texto) } catch { return }   // sin permiso: no decir «Copiado»
     setCopiado(texto)
     setTimeout(() => setCopiado((c) => (c === texto ? null : c)), 1600)
   }

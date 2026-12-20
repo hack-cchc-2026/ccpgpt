@@ -72,13 +72,13 @@ const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFi
  */
 export function Expediente() {
   const params = useParams<{ codigo?: string; caso?: string }>()
-  const identificador = decodeURIComponent(params.codigo ?? params.caso ?? '')
+  const identificador = params.codigo ?? params.caso ?? ''   // el router ya lo decodifica
   const [searchParams, setSearchParams] = useSearchParams()
   const navegar = useNavigate()
 
   const proyectos = useProyectosSeguidos()
   const { rut, perfil: perfilMOP } = useEmpresaMOP()
-  const { datos: casosReales } = usePeticion(api.casos)
+  const { datos: casosReales, error: errorCasos } = usePeticion(api.casos)
 
   // Resuelve todas las fuentes posibles para el mismo proyecto
   const casoIlustrativo = useMemo(
@@ -98,14 +98,14 @@ export function Expediente() {
 
   // Si el código no está ni en mercado.json ni en casos ni en seguimiento, intentamos cargarlo en vivo
   const [fichaViva, setFichaViva] = useState<PreparacionRevision | null>(null)
-  const [cargandoViva, setCargandoViva] = useState(false)
   const [errorViva, setErrorViva] = useState<string | null>(null)
 
-  const necesitaViva = !fichaMP && !casoReal && !casoIlustrativo && !seguido && !!codigoCanonico
+  const sinFuente = !fichaMP && !casoReal && !casoIlustrativo && !seguido && !!codigoCanonico
+  // espera la lista de casos: puede que ya esté descargada y no haga falta ir a Mercado Público
+  const necesitaViva = sinFuente && (casosReales !== null || errorCasos !== null)
   useEffect(() => {
     if (!necesitaViva) return
     let activo = true
-    setCargandoViva(true)
     setErrorViva(null)
     api
       .prepararRevision(codigoCanonico)
@@ -114,9 +114,6 @@ export function Expediente() {
       })
       .catch((e: Error) => {
         if (activo) setErrorViva(e.message)
-      })
-      .finally(() => {
-        if (activo) setCargandoViva(false)
       })
     return () => {
       activo = false
@@ -165,8 +162,8 @@ export function Expediente() {
     seguido?.organismo ??
     fichaViva?.mandante ??
     '—'
-  const comuna = fichaMP?.comuna ?? seguido?.comuna ?? null
-  const region = fichaMP?.region ?? seguido?.region ?? null
+  const comuna = casoReal?.licitacion.comuna ?? fichaMP?.comuna ?? seguido?.comuna ?? null
+  const region = casoReal?.licitacion.region ?? fichaMP?.region ?? seguido?.region ?? null
   const monto =
     casoReal?.licitacion.monto_estimado_clp ??
     casoIlustrativo?.licitacion.monto_estimado_clp ??
@@ -383,7 +380,7 @@ export function Expediente() {
   const resumenPaso = (id: PasoId): { tono: TonoCobertura | null; detalle: string } => {
     const cob = seguido?.cobertura
     if (id === 'resumen') {
-      const ds = paquete?.elegibilidad_ds75
+      const ds = paquete?.elegibilidad_ds127 ?? paquete?.elegibilidad_ds75   // en obras SERVIU/MINVU manda el DS 127
       if (ds) return { tono: tonoClasificacionDS75(ds.clasificacion), detalle: ds.etiqueta }
       if (cob?.mop) return { tono: cob.mop.estado, detalle: cob.mop.etiqueta }
       return { tono: null, detalle: rut ? 'Cruzar DS 75' : 'Sin RUT MOP' }
@@ -436,7 +433,7 @@ export function Expediente() {
 
   const hito = proximoHito(fechas)
 
-  if (cargandoViva && necesitaViva) {
+  if (sinFuente && !fichaViva && !errorViva) {
     return (
       <section className="tarjeta vidrio" aria-busy="true">
         <h2 className="tarjeta__t">Cargando expediente {codigoCanonico}…</h2>

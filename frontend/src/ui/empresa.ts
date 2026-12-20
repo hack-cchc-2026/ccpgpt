@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import type { PerfilMOP } from '../api.ts'
 import { diasVigenciaCertificado, type DeclaracionMINVU, type PerfilRENAC } from './minvu.ts'
+import { deEsteRut } from './rut.ts'
 
 /**
  * Estado compartido de la empresa (RUT, certificado vigente MOP y, si la
@@ -17,6 +18,8 @@ export interface EstadoEmpresaMOP {
   actualizadoEn: string | null
   /** Inscripción en el Registro Nacional de Contratistas MINVU, declarada por la empresa. */
   minvu: DeclaracionMINVU | null
+  /** RUT con el que se guardó esa inscripción. */
+  rutMinvu?: string | null
 }
 
 function cargarInicial(): EstadoEmpresaMOP {
@@ -29,6 +32,8 @@ function cargarInicial(): EstadoEmpresaMOP {
         perfil: parsed.perfil ?? null,
         actualizadoEn: parsed.actualizadoEn ?? null,
         minvu: parsed.minvu ?? null,
+        // lo guardado antes de este campo es del RUT que había
+        rutMinvu: parsed.rutMinvu ?? parsed.perfil?.rut ?? parsed.rut ?? null,
       }
     }
   } catch {
@@ -42,10 +47,13 @@ function cargarInicial(): EstadoEmpresaMOP {
   }
 }
 
+/** Todo lo guardado; hacia afuera sale `visible`, solo con lo que es del RUT escrito. */
 let estado: EstadoEmpresaMOP = cargarInicial()
+let visible: EstadoEmpresaMOP = deEsteRut(estado)
 const oyentes = new Set<() => void>()
 
 function emitir() {
+  visible = deEsteRut(estado)
   try {
     localStorage.setItem(CLAVE_PERFIL, JSON.stringify(estado))
     if (estado.rut) localStorage.setItem(CLAVE_RUT_LEGADO, estado.rut)
@@ -57,7 +65,7 @@ function emitir() {
 }
 
 export function leerEmpresaMOP(): EstadoEmpresaMOP {
-  return estado
+  return visible
 }
 
 export function guardarRutEmpresa(rut: string) {
@@ -82,7 +90,7 @@ export function limpiarEmpresaMOP() {
 }
 
 export function guardarDeclaracionMINVU(minvu: DeclaracionMINVU) {
-  estado = { ...estado, minvu }
+  estado = { ...estado, minvu, rutMinvu: estado.rut }
   emitir()
 }
 
@@ -119,5 +127,5 @@ function suscribir(fn: () => void) {
 }
 
 export function useEmpresaMOP(): EstadoEmpresaMOP {
-  return useSyncExternalStore(suscribir, () => estado)
+  return useSyncExternalStore(suscribir, () => visible)
 }

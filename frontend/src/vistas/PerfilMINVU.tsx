@@ -34,8 +34,21 @@ export function TarjetaMINVU({ rut, minvu }: { rut: string; minvu: DeclaracionMI
     minvu?.inscripciones.length ? minvu.inscripciones : [{ registro: 'A1', categoria: '3ª', especialidades: [] }],
   )
 
-  const [consultando, setConsultando] = useState(false)
   const [renac, setRenac] = useState<PerfilRENAC | null>(null)
+  // al cambiar el RUT desaparece la inscripción de la otra empresa: el formulario no debe ofrecerla para esta
+  const [previa, setPrevia] = useState(minvu)
+  if (previa !== minvu) {
+    setPrevia(minvu)
+    if (!minvu || !previa) {
+      setRazonSocial(minvu?.razon_social ?? '')
+      setCertificado(minvu?.certificado_n ?? '')
+      setEmitido(minvu?.emitido ?? '')
+      setInscripciones(minvu?.inscripciones.length ? minvu.inscripciones : [{ registro: 'A1', categoria: '3ª', especialidades: [] }])
+      setEditando(!minvu)
+    }
+  }
+
+  const [consultando, setConsultando] = useState(false)
   const [errorRenac, setErrorRenac] = useState<string | null>(null)
 
   async function consultarRENAC(forzar = false) {

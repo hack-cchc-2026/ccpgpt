@@ -115,8 +115,11 @@ export function Consulta() {
   // servidor lo termina y lo guarda; al volver se lee de la memoria (y se sigue mirando hasta que llegue).
   const [retomando, setRetomando] = useState(false)
   const anteriores = useChatsRecientes(6)
+  const pedidoRef = useRef(0)
   const cargarConversacion = useCallback(async (id: string) => {
+    const yo = ++pedidoRef.current
     const c = await api.conversacion(id)
+    if (yo !== pedidoRef.current) return []   // se abrió otra charla mientras esta cargaba
     const ms = desdeMemoria(c)
     sesionRef.current = id
     setSesionId(id)
@@ -319,8 +322,11 @@ export function Consulta() {
           }))
         }
       } finally {
-        abortRef.current = null
-        setOcupado(false)
+        // si ya se abrió otra charla y hay un turno nuevo, ese es el que manda
+        if (abortRef.current === ac) {
+          abortRef.current = null
+          setOcupado(false)
+        }
         avisarChats()
         setTimeout(() => textareaRef.current?.focus(), 40)
       }
@@ -337,7 +343,9 @@ export function Consulta() {
   }, [])
 
   const nuevaConversacion = useCallback(() => {
+    pedidoRef.current++
     abortRef.current?.abort()
+    abortRef.current = null
     if (sesionRef.current) {
       // Libera el proceso; la conversación queda guardada y se puede retomar desde la portada del chat.
       api.eliminarSesionChat(sesionRef.current).catch(() => undefined)
@@ -361,6 +369,8 @@ export function Consulta() {
     if (id === null) return nuevaConversacion()
     if (id === sesionRef.current) return
     abortRef.current?.abort()
+    abortRef.current = null
+    setOcupado(false)
     if (sesionRef.current) api.eliminarSesionChat(sesionRef.current).catch(() => undefined)
     setRetomando(false)
     setEntrada('')
@@ -491,7 +501,7 @@ export function Consulta() {
         <div className={`chat-hilo${vacio ? ' chat-hilo--vacio' : ''}`}>
           {vacio ? (
             <div className="chat-bienvenida">
-              <span className="chat-bienvenida__eyebrow mono">HARNESS MULTI-TURNO · 20 HERRAMIENTAS</span>
+              <span className="chat-bienvenida__eyebrow mono">HARNESS MULTI-TURNO · HERRAMIENTAS EN VIVO</span>
               <h2>Investiga obras, selecciona candidatos y evalúa riesgo en una misma conversación</h2>
               <p className="texto">
                 El agente busca en vivo en Mercado Público, BIP y SEIA. A medida que encuentra datos o detecta vacíos, se

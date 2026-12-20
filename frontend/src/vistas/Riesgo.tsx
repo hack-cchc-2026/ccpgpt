@@ -99,8 +99,10 @@ export function AnalisisRiesgo({ base, onResultado }: { base: EntradaRiesgo; onR
         a.click()
         a.remove()
       } else {
-        const w = window.open(url, '_blank', 'noopener,noreferrer')
-        if (!w) {
+        // sin «noopener» en las opciones: con él, window.open siempre devuelve null y además se descargaba el archivo
+        const w = window.open(url, '_blank')
+        if (w) w.opener = null
+        else {
           const a = document.createElement('a')
           a.href = url
           a.download = inf.archivo_sugerido
@@ -177,6 +179,7 @@ export function AnalisisRiesgo({ base, onResultado }: { base: EntradaRiesgo; onR
             <span className={`veredicto veredicto--${v.clase}`}>{v.t}</span>
           </div>
         </div>
+        {error && <p className="aviso aviso--caja" role="alert">No se pudo recalcular: {error} Las cifras de abajo son del cálculo anterior.</p>}
         {avisoInforme && <p className="nota riesgo__aviso-informe">{avisoInforme}</p>}
         <p className="texto">
           Si ofertas <b>{montoCorto(p.oferta_evaluada_clp)}</b> ({ptsPres(p.razon_oferta_sobre_actualizado)} del presupuesto al presente),

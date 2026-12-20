@@ -67,7 +67,7 @@ export function Oferta({ ocultarChecklist = false }: { ocultarChecklist?: boolea
   const noCumple = admisibilidadIlustrativa.filter((r) => r.estado === 'no_cumple').length
 
   const copiar = async (i: number, texto: string) => {
-    await navigator.clipboard?.writeText(texto)
+    try { await navigator.clipboard.writeText(texto) } catch { return }   // sin permiso: no decir «Copiado»
     setCopiada(i)
     setTimeout(() => setCopiada(null), 1600)
   }

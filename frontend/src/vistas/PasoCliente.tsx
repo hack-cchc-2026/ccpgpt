@@ -97,15 +97,17 @@ function AnalisisCliente({ codigo, organismo, onGuardado, onLeido }: Pick<Props,
   const corriendo = avance?.estado === 'corriendo'
   useEffect(() => {
     if (!corriendo) return
+    let activo = true
     const t = setInterval(() => {
       api.avanceCliente(codigo)
         .then((a) => {
+          if (!activo) return
           setAvance(a)
           if (a?.con_metricas) return cargar()
         })
         .catch(() => undefined)
     }, 4000)
-    return () => clearInterval(t)
+    return () => { activo = false; clearInterval(t) }
   }, [corriendo, codigo, cargar])
 
   const analizar = (compradorId?: string) => {
