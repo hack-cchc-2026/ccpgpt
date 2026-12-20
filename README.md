@@ -68,7 +68,6 @@ garantías, anexos exigidos y fechas, no lo necesita.
 | **Seguimiento** | Los proyectos que la empresa sigue: en radar, en estudio, foro abierto, preparando oferta y cerrados |
 | **Explorar obras** | Licitaciones de obras abiertas |
 | **Cruce masivo MOP** | Cruza el registro de la empresa con las licitaciones y marca cada brecha, sin ocultar ninguna |
-| **Panel de control** | La cartera por etapa |
 | **Mi empresa** | Perfil y registros con los que se compara cada obra |
 | **Conecta tu IA** | Conexión con la cuenta de IA de la empresa |
 
