@@ -10,15 +10,37 @@ import { extraerTextoYOpciones, MarkdownChat } from './MarkdownChat.tsx'
 
 interface Mensaje { id: string; rol: 'usuario' | 'asistente'; texto: string; error?: string | null; paso?: string | null }
 
-const PREGUNTAS = [
+const SOBRE_CLIENTE = [
   '¿Por qué deja licitaciones desiertas y qué tipo de obras son?',
-  '¿Cuáles fueron sus mayores atrasos en resolver?',
   '¿Qué me conviene cuidar si oferto a este cliente?',
 ]
 
-/** Chat del expediente sobre el organismo comprador. La IA parte con el documento del análisis ya leído. */
-export function ChatCliente({ codigo, organismo, cliente }: { codigo: string; organismo: string; cliente: ClienteAnalizado }) {
-  const clave = `ccpgpt:chat-cliente:${cliente.ids.join(',')}`
+interface Sugerencia { label: string; prompt: string; /** Queda en el cuadro de texto para completar el nombre. */ completar?: boolean }
+const OTRA_EMPRESA: Sugerencia = { label: '¿Le interesaría a otra empresa?', prompt: '¿Le interesaría esta licitación a ', completar: true }
+
+function sobreRivales(rival: string | null): Sugerencia[] {
+  if (!rival) return [OTRA_EMPRESA]
+  return [
+    { label: '¿Cuáles de mis posibles competidores ofertan más barato?', prompt: '¿Cuáles de mis posibles competidores en esta licitación suelen ofertar más barato?' },
+    OTRA_EMPRESA,
+    { label: `¿Qué licitaciones abiertas le interesarían a ${rival}?`, prompt: `¿Qué licitaciones abiertas hoy podrían interesarle a ${rival}?` },
+  ]
+}
+
+/** Chat del expediente sobre el organismo comprador y los posibles competidores. La IA parte con ambos ya leídos. */
+export function ChatCliente({ codigo, organismo, region, rut, cliente, rival, pregunta }: {
+  codigo: string
+  organismo: string
+  region: string | null
+  rut: string
+  /** null: todavía no se analiza al organismo; igual se puede preguntar por competidores. */
+  cliente: ClienteAnalizado | null
+  rival: string | null
+  /** Pregunta que se eligió en el cuadro de competidores. */
+  pregunta: { texto: string } | null
+}) {
+  // fija mientras el chat está abierto: si el análisis termina en medio de una charla, la charla sigue
+  const [clave] = useState(cliente ? `ccpgpt:chat-cliente:${cliente.ids.join(',')}` : `ccpgpt:chat-expediente:${codigo}`)
   const [ia, setIa] = useState<CliIA | null | undefined>(undefined)
   const [mensajes, setMensajes] = useState<Mensaje[]>([])
   const [entrada, setEntrada] = useState('')
@@ -26,6 +48,7 @@ export function ChatCliente({ codigo, organismo, cliente }: { codigo: string; or
   const sesionRef = useRef<string | null>(null)
   const abortRef = useRef<AbortController | null>(null)
   const hiloRef = useRef<HTMLDivElement | null>(null)
+  const campoRef = useRef<HTMLTextAreaElement | null>(null)
 
   // La misma regla del copiloto: una IA con sesión y conectada en «Conecta tu IA», de preferencia Claude.
   useEffect(() => {
@@ -59,6 +82,21 @@ export function ChatCliente({ codigo, organismo, cliente }: { codigo: string; or
     return () => { activo = false }
   }, [clave])
 
+  const escribir = (texto: string) => {
+    setEntrada(texto)
+    campoRef.current?.focus()
+  }
+  const [vista, setVista] = useState(pregunta)
+  if (pregunta !== vista) {
+    setVista(pregunta)
+    if (pregunta) setEntrada(pregunta.texto)
+  }
+  useEffect(() => {
+    if (!pregunta) return
+    campoRef.current?.focus({ preventScroll: true })
+    campoRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }, [pregunta])
+
   // baja solo el hilo, sin mover la página
   useEffect(() => {
     const h = hiloRef.current
@@ -72,7 +110,7 @@ export function ChatCliente({ codigo, organismo, cliente }: { codigo: string; or
     const cambiar = (fn: (m: Mensaje) => Mensaje) => setMensajes((l) => l.map((m) => (m.id === id ? fn(m) : m)))
     setEntrada('')
     setOcupado(true)
-    setMensajes((l) => [...l, { id: `u-${id}`, rol: 'usuario', texto }, { id, rol: 'asistente', texto: '', paso: 'Leyendo el análisis…' }])
+    setMensajes((l) => [...l, { id: `u-${id}`, rol: 'usuario', texto }, { id, rol: 'asistente', texto: '', paso: 'Leyendo los datos…' }])
     const ac = new AbortController()
     abortRef.current = ac
     try {
@@ -85,7 +123,7 @@ export function ChatCliente({ codigo, organismo, cliente }: { codigo: string; or
         else if (ev.tipo === 'herramienta_inicio') cambiar((m) => ({ ...m, paso: `${etiquetaHerramienta(ev.datos.nombre)}…` }))
         else if (ev.tipo === 'fin') cambiar((m) => ({ ...m, texto: ev.datos.textoFinal || m.texto, error: ev.datos.ok ? null : ev.datos.error }))
         else if (ev.tipo === 'error') cambiar((m) => ({ ...m, error: ev.datos.mensaje }))
-      }, ac.signal, { codigo, organismo })
+      }, ac.signal, { codigo, organismo, region, rut })
     } catch (e) {
       if ((e as Error).name !== 'AbortError') cambiar((m) => ({ ...m, error: (e as Error).message }))
       else cambiar((m) => ({ ...m, texto: m.texto || 'Respuesta detenida.' }))
@@ -95,7 +133,7 @@ export function ChatCliente({ codigo, organismo, cliente }: { codigo: string; or
       setOcupado(false)
       avisarChats()
     }
-  }, [ocupado, ia, clave, codigo, organismo])
+  }, [ocupado, ia, clave, codigo, organismo, region, rut])
 
   const detener = () => {
     abortRef.current?.abort()
@@ -109,14 +147,16 @@ export function ChatCliente({ codigo, organismo, cliente }: { codigo: string; or
 
   const ultimo = mensajes.at(-1)
   const opciones = !ocupado && ultimo?.rol === 'asistente' ? extraerTextoYOpciones(ultimo.texto).opciones.slice(0, 3) : []
-  const sugeridas = mensajes.length === 0 ? PREGUNTAS.map((t) => ({ label: t, prompt: t })) : opciones
+  const sugeridas: Sugerencia[] = mensajes.length === 0
+    ? [...(cliente ? SOBRE_CLIENTE.map((t) => ({ label: t, prompt: t })) : []), ...sobreRivales(rival)]
+    : opciones.length > 0 ? opciones : ocupado ? [] : [OTRA_EMPRESA]
 
   return (
-    <section className="vidrio cli-chat" aria-label="Chat sobre el cliente">
+    <section className="vidrio cli-chat" aria-label="Chat sobre el cliente y tus competidores">
       <header className="chat-cab">
         <div>
-          <h2 className="tarjeta__t">Pregunta sobre {nombrePropio(cliente.nombre)}</h2>
-          <p className="nota">La IA responde con este análisis y el detalle guardado de cada licitación.</p>
+          <h2 className="tarjeta__t">Pregunta sobre {cliente ? nombrePropio(cliente.nombre) : 'esta licitación'} y tus competidores</h2>
+          <p className="nota">{cliente ? 'La IA responde con este análisis, el detalle de cada licitación y el historial público de otras empresas.' : 'La IA responde con el historial público de otras empresas. Para preguntar por el cliente, analízalo primero.'}</p>
         </div>
         {mensajes.length > 0 && !ocupado && (
           <button type="button" className="btn btn--secondary btn--sm" onClick={nueva}>Nueva charla</button>
@@ -140,7 +180,7 @@ export function ChatCliente({ codigo, organismo, cliente }: { codigo: string; or
       {ia && sugeridas.length > 0 && (
         <div className="chat-opciones__lista cli-chat__op">
           {sugeridas.map((o) => (
-            <button key={o.label} type="button" className="btn-chip" disabled={ocupado} onClick={() => enviar(o.prompt)}>{o.label}</button>
+            <button key={o.label} type="button" className="btn-chip" disabled={ocupado} onClick={() => (o.completar ? escribir(o.prompt) : void enviar(o.prompt))}>{o.label}</button>
           ))}
         </div>
       )}
@@ -149,12 +189,12 @@ export function ChatCliente({ codigo, organismo, cliente }: { codigo: string; or
       ) : (
         <form className="chat-composer" onSubmit={(e: FormEvent) => { e.preventDefault(); void enviar(entrada) }}>
           <textarea
-            className="campo chat-composer__input" rows={2} value={entrada} disabled={ocupado || !ia}
+            ref={campoRef} className="campo chat-composer__input" rows={2} value={entrada} disabled={ocupado || !ia}
             onChange={(e) => setEntrada(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void enviar(entrada) }
             }}
-            placeholder="Ej.: ¿cuántas obras de pavimentación adjudicó en 2025?" aria-label="Pregunta sobre el cliente"
+            placeholder="Ej.: ¿le interesaría esta licitación a Constructora…?" aria-label="Pregunta sobre el cliente o tus competidores"
           />
           <div className="chat-composer__pie">
             <span className="nota">Enter para enviar</span>

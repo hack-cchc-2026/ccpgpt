@@ -1,6 +1,7 @@
 """Análisis del cliente para el expediente (paso 4). Lee un JSON por stdin.
 
     {"accion": "panel" | "documento" | "planilla", "codigo": "...", "organismo": "..."}   → un JSON
+    {"accion": "competidores", "codigo": "...", "organismo": "...", "region", "presupuesto", "rut"}          → un JSON
     {"accion": "analizar", "codigo": "...", "organismo": "...", "comprador_id": null}     → un JSON por línea
 
 «analizar» corre el mismo cliente_analizar del conector, sin IA, hasta completarlo. Apenas hay métricas, baja
@@ -109,6 +110,12 @@ def main() -> None:
     try:
         if e.get("accion") == "analizar":
             analizar(codigo, organismo, e.get("comprador_id"), emitir)
+        elif e.get("accion") == "competidores":
+            from conector.candidatos import posibles
+            from conector.sesion import Sesion
+            monto = e.get("presupuesto")
+            emitir(posibles(Sesion(":memory:"), codigo, organismo, e.get("region") or None,
+                            monto if isinstance(monto, (int, float)) and monto > 0 else None, e.get("rut") or None))
         else:
             emitir(leer(str(e.get("accion")), codigo, organismo))
     except Exception as err:  # noqa: BLE001 — el panel muestra el motivo en vez de quedarse esperando

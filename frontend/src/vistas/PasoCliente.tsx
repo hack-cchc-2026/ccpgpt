@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
-import { api, type AvanceCliente, type PanelCliente } from '../api.ts'
+import { api, type AvanceCliente, type CompetidorPosible, type PanelCliente } from '../api.ts'
 import { fechaCorta, nombrePropio } from '../formato.ts'
 import { BarrasApiladas } from '../ui/graficos.tsx'
 import type { ClienteAnalizado } from '../ui/seguimiento.ts'
 import { ChatCliente } from './ChatCliente.tsx'
+import { CompetidoresCliente } from './CompetidoresCliente.tsx'
 import { GraficosCliente } from './GraficosCliente.tsx'
 import { MarkdownChat } from './MarkdownChat.tsx'
 
@@ -20,16 +21,56 @@ const SERIES = [
   { clave: 'otras', nombre: 'Revocadas o sin resolver', tono: 'contorno' as const },
 ]
 
-/** Paso 4 del expediente: cómo se comporta el organismo comprador, con lo que guardó el análisis en Python. */
-export function PasoCliente({ codigo, organismo, ficticia, onGuardado }: {
+interface Props {
   codigo: string
   organismo: string
+  region: string | null
+  monto: number | null
+  /** RUT de la empresa, para no proponerla como su propia competidora. */
+  rut: string
   ficticia: boolean
   /** El análisis se creó o se actualizó. */
   onGuardado: (c: ClienteAnalizado) => void
+}
+
+/** Paso 4 del expediente: el organismo comprador, los posibles competidores y, al final, el chat sobre ambos. */
+export function PasoCliente(props: Props) {
+  const { codigo, organismo, region, monto, rut, ficticia, onGuardado } = props
+  const [cliente, setCliente] = useState<ClienteAnalizado | null>(null)
+  const [leido, setLeido] = useState(false)
+  const [rivales, setRivales] = useState<CompetidorPosible[]>([])
+  const [pregunta, setPregunta] = useState<{ texto: string } | null>(null)
+  const alGuardar = useCallback((c: ClienteAnalizado) => { setCliente(c); onGuardado(c) }, [onGuardado])
+  if (ficticia) {
+    return (
+      <section className="tarjeta vidrio">
+        <h2 className="tarjeta__t">Análisis del cliente</h2>
+        <p className="tenue">Esta es una licitación de ejemplo y su mandante no existe. Abre una real para analizar a su organismo comprador.</p>
+      </section>
+    )
+  }
+  return (
+    <div className="columna cli">
+      <AnalisisCliente codigo={codigo} organismo={organismo} onGuardado={alGuardar} onLeido={setLeido} />
+      <CompetidoresCliente
+        codigo={codigo} organismo={organismo} region={region} monto={monto} rut={rut} onCargados={setRivales}
+        onPreguntar={(empresa) => setPregunta({ texto: `¿Qué tan probable es que ${empresa} se interese en esta licitación, y cómo suele ofertar?` })}
+      />
+      {leido && <ChatCliente
+        key={codigo} codigo={codigo} organismo={organismo} region={region} rut={rut}
+        cliente={cliente} rival={rivales[0]?.nombre ?? null} pregunta={pregunta}
+      />}
+    </div>
+  )
+}
+
+/** Cómo se comporta el organismo comprador, con lo que guardó el análisis en Python. */
+function AnalisisCliente({ codigo, organismo, onGuardado, onLeido }: Pick<Props, 'codigo' | 'organismo' | 'onGuardado'> & {
+  /** Ya se sabe si hay un análisis guardado. */
+  onLeido: (si: boolean) => void
 }) {
   const [datos, setDatos] = useState<{ cliente: ClienteAnalizado; panel: PanelCliente } | null>(null)
-  const [cargando, setCargando] = useState(!ficticia)
+  const [cargando, setCargando] = useState(true)
   const [avance, setAvance] = useState<AvanceCliente | null>(null)
   const [error, setError] = useState<string | null>(null)
   const avisarRef = useRef(onGuardado)
@@ -44,14 +85,13 @@ export function PasoCliente({ codigo, organismo, ficticia, onGuardado }: {
   }, [codigo, organismo])
 
   useEffect(() => {
-    if (ficticia) return
     let activo = true
     Promise.all([cargar(), api.avanceCliente(codigo)])
       .then(([, a]) => { if (activo) setAvance(a) })
       .catch((e: Error) => { if (activo) setError(e.message) })
-      .finally(() => { if (activo) setCargando(false) })
+      .finally(() => { if (activo) { setCargando(false); onLeido(true) } })
     return () => { activo = false }
-  }, [cargar, codigo, ficticia])
+  }, [cargar, codigo, onLeido])
 
   // Mientras corre, se mira el avance; los gráficos se refrescan a medida que llega el historial.
   const corriendo = avance?.estado === 'corriendo'
@@ -77,14 +117,6 @@ export function PasoCliente({ codigo, organismo, ficticia, onGuardado }: {
     })
   }
 
-  if (ficticia) {
-    return (
-      <section className="tarjeta vidrio">
-        <h2 className="tarjeta__t">Análisis del cliente</h2>
-        <p className="tenue">Esta es una licitación de ejemplo y su mandante no existe. Abre una real para analizar a su organismo comprador.</p>
-      </section>
-    )
-  }
   if (cargando) {
     return (
       <section className="tarjeta vidrio" aria-busy="true">
@@ -115,7 +147,7 @@ export function PasoCliente({ codigo, organismo, ficticia, onGuardado }: {
   const { cliente, panel: p } = datos
   const docUrl = api.urlCliente(codigo, organismo, 'documento')
   return (
-    <div className="columna cli">
+    <>
       <section className="tarjeta vidrio">
         <div className="riesgo__cabeza cli-cab">
           <div>
@@ -157,9 +189,7 @@ export function PasoCliente({ codigo, organismo, ficticia, onGuardado }: {
         <TablaAnios p={p} />
         <Documento url={docUrl} version={cliente.fecha} />
       </section>
-
-      <ChatCliente codigo={codigo} organismo={organismo} cliente={cliente} />
-    </div>
+    </>
   )
 }
 

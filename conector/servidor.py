@@ -648,6 +648,22 @@ PROPIAS = [
          "minvu": _MINVU_SCHEMA},
          "required": ["codigo"]},
      "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True, "openWorldHint": True}},
+    {"name": "competidores_posibles",
+     "description": (
+         "Propone qué empresas podrían presentarse a una licitación, según los organismos y regiones donde han ofertado "
+         "antes (sin «empresa»), o dice si una empresa puntual tendría interés y dónde suele ofertar (con «empresa»; "
+         "«senal»: fuerte = ese organismo es de sus habituales, media = solo la región, sin_senal = ninguno). Para buscarle "
+         "licitaciones abiertas a un rival, llámala con «empresa» y usa sus organismos y regiones habituales en "
+         "licitaciones_buscar. Es una señal, no un pronóstico: di la «nota» y de qué año son los datos. Para precios usa "
+         "competidores_analizar. Sin red."),
+     "inputSchema": {**_OBJ, "properties": {
+         "codigo": {"type": ["string", "null"], "description": "Código de Mercado Público de la licitación."},
+         "organismo": {"type": ["string", "null"], "description": "Organismo o unidad que licita, si no hay código."},
+         "region": {"type": ["string", "null"], "description": "Región de la obra."},
+         "empresa": {"type": ["string", "null"], "description": "Nombre o RUT de una empresa, para revisar su interés."},
+         "excluir_rut": {"type": ["string", "null"], "description": "RUT de la propia empresa."}},
+         "required": []},
+     "annotations": {"readOnlyHint": True}},
     {"name": "competidores_analizar",
      "description": (
          "Analiza competidores interesados en una licitación (por nombres, RUTs o texto de un "
@@ -775,6 +791,8 @@ def _ejecutar(sesion: Sesion, nombre: str, args: dict) -> tuple[str, bool]:
         if nombre == "postulacion_preparar":
             return json.dumps(sesion.preparar_postulacion(args.get("codigo", ""), args.get("rut"), args.get("minvu")),
                               ensure_ascii=False), False
+        if nombre == "competidores_posibles":
+            return json.dumps(sesion.competidores_posibles(args), ensure_ascii=False), False
         if nombre == "competidores_analizar":
             return json.dumps(sesion.analizar_competidores(args), ensure_ascii=False), False
         if nombre not in _NOMBRES_CASO:

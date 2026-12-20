@@ -77,13 +77,14 @@ El copiloto conversa con esa IA desde cualquier sección. Cada proyecto tiene un
 1. **Resumen y MOP:** ¿puedo postular?
 2. **Historia BIP/SEIA:** ¿tiene bandera roja?
 3. **Bases y hallazgos:** ¿qué trampas hay?
-4. **Análisis del cliente:** ¿cómo se comporta el organismo? Gráficos, informe y chat sobre esos datos.
+4. **Análisis del cliente:** ¿cómo se comporta el organismo y quién podría competir? Gráficos, informe, posibles
+   competidores y chat sobre esos datos.
 5. **Precio y riesgo:** ¿a cuánto oferto?
 6. **Postulación y foro:** ¿qué entrego?
 
 ## El conector
 
-`python -m conector` expone 33 herramientas; la IA de la persona razona y estas ponen los datos, las reglas y
+`python -m conector` expone 34 herramientas; la IA de la persona razona y estas ponen los datos, las reglas y
 la verificación. Las principales:
 
 | Tema | Herramientas |
@@ -91,7 +92,7 @@ la verificación. Las principales:
 | Buscar y abrir | `pedido_enrutar`, `licitaciones_buscar`, `licitacion_descargar`, `caso_abrir`, `oportunidad_guardar` |
 | Historia y cliente | `proyecto_historial`, `seia_expediente`, `cliente_analizar`, `cliente_datos`, `cliente_patrones_ver` |
 | Precio y riesgo | `presupuesto_actualizar`, `mercado_consultar`, `riesgo_hibrido_evaluar`, `riesgo_informe_generar` |
-| Admisibilidad y postulación | `oferta_revisar_admisibilidad`, `mop_vigencia_verificar`, `renac_verificar`, `postulacion_evaluar_ofertante`, `postulacion_preparar`, `competidores_analizar` |
+| Admisibilidad y postulación | `oferta_revisar_admisibilidad`, `mop_vigencia_verificar`, `renac_verificar`, `postulacion_evaluar_ofertante`, `postulacion_preparar`, `competidores_posibles`, `competidores_analizar` |
 | Revisión de bases | `docs_buscar`, `docs_leer_pagina`, `itemizado_ver`, `hallazgo_registrar`, `hallazgos_ver`, `foro_respuestas` |
 
 Flujo típico: `pedido_enrutar` → `licitacion_descargar` → `caso_abrir` → `presupuesto_actualizar` →
