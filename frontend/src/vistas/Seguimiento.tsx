@@ -11,6 +11,9 @@ import {
   contarCobertura,
   dejarDeSeguir,
   moverEtapa,
+  obtenerProyectoSeguido,
+  OPCIONES_ETAPA,
+  valorEtapa,
   proyectoDesdeCaso,
   proyectoDesdeFicha,
   proximoHito,
@@ -77,7 +80,9 @@ export function Seguimiento() {
     for (const c of casosReales) {
       const hs = c.hallazgos ?? []
       if (!hs.length) continue
-      const cob = coberturaDesdeHallazgos(hs)
+      // lo ya revisado se cuenta en el expediente: aquí no se vuelve a cero
+      const revisados = obtenerProyectoSeguido(c.licitacion.codigo)?.cobertura.bases?.revisados ?? 0
+      const cob = coberturaDesdeHallazgos(hs, Math.min(revisados, hs.length))
       if (cob) actualizarCobertura(c.licitacion.codigo, { bases: cob })
     }
   }, [casosReales])
@@ -606,7 +611,9 @@ function VistaCronograma({
           <h2 className="tarjeta__t">Agenda de vencimientos</h2>
           <ol className="agenda-lista">
             {proximosLista.slice(0, 12).map((item, idx) => (
-              <li key={`${item.p.codigo}-${item.tipo}-${idx}`} className="agenda-item" onClick={() => onAbrir(item.p, item.paso)}>
+              <li key={`${item.p.codigo}-${item.tipo}-${idx}`} className="agenda-item" role="button" tabIndex={0}
+                onClick={() => onAbrir(item.p, item.paso)}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onAbrir(item.p, item.paso) } }}>
                 <span className={`crono-dot crono-dot--${item.tipo}`} />
                 <span className="mono agenda-item__fecha">{fechaCorta(item.fecha, true)}</span>
                 <span className="agenda-item__tipo">{item.etiqueta}</span>
@@ -658,12 +665,16 @@ function VistaTabla({
                 <td onClick={(e) => e.stopPropagation()}>
                   <select
                     className="seg-etapa-sel"
-                    value={p.etapa}
-                    onChange={(e) => moverEtapa(p.codigo, e.target.value as EtapaProyecto)}
+                    aria-label={`Etapa de ${p.codigo}`}
+                    value={valorEtapa(p)}
+                    onChange={(e) => {
+                      const op = OPCIONES_ETAPA.find((o) => o.valor === e.target.value)
+                      if (op) moverEtapa(p.codigo, op.etapa, op.resultado)
+                    }}
                   >
-                    {ETAPAS.map((et) => (
-                      <option key={et.id} value={et.id}>
-                        {et.titulo}
+                    {OPCIONES_ETAPA.map((op) => (
+                      <option key={op.valor} value={op.valor}>
+                        {op.titulo}
                       </option>
                     ))}
                   </select>

@@ -1,3 +1,4 @@
+import { crearCola } from './colaGuardado.ts'
 import { useSyncExternalStore } from 'react'
 import type { CasoReal, ClasificacionDS75, Severidad } from '../api.ts'
 import { casosIlustrativos } from '../datos/ilustrativos.ts'
@@ -126,6 +127,7 @@ export interface HitoProximo {
 
 const CLAVE_SEGUIMIENTO = 'ccpgpt:seguimiento-v1'
 const CLAVE_SEMBRADO = 'ccpgpt:seguimiento-sembrado'
+const CLAVE_PENDIENTES = 'ccpgpt:seguimiento-pendientes'
 
 /** Opciones del selector de etapa: «cerrada» se abre en ofertada o descartada. */
 export const OPCIONES_ETAPA: { valor: string; etapa: EtapaProyecto; resultado?: ProyectoSeguido['resultado']; titulo: string }[] = [
@@ -290,8 +292,8 @@ function guardarCopia() {
 }
 
 let proyectos: ProyectoSeguido[] = leerCopia() ?? []
-/** Lo último que el servidor tiene, por código: para mandar solo lo que cambió. */
-let enServidor = new Map<string, ProyectoSeguido>()
+/** Lo último que se mandó (o llegó) por código: para mandar solo lo que cambió. */
+let enviados = new Map(proyectos.map((p) => [p.codigo, p]))
 let servidorDisponible = false
 const oyentes = new Set<() => void>()
 
@@ -300,21 +302,45 @@ function avisar() {
   oyentes.forEach((fn) => fn())
 }
 
+const cola = crearCola<ProyectoSeguido>(async (codigo, p) => {
+  const r = await fetch(`/api/seguimiento/${encodeURIComponent(codigo)}`, p
+    ? { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ proyecto: p }) }
+    : { method: 'DELETE' })
+  if (!r.ok) throw new Error(String(r.status))
+}, () => {
+  anotarPendientes(cola.pendientes())
+  oyentes.forEach((fn) => fn())
+})
+
+/** Códigos que el servidor aún no confirma: sobreviven a cerrar la app y se mandan al volver a abrirla. */
+function leerPendientes(): string[] {
+  try {
+    const c: unknown = JSON.parse(localStorage.getItem(CLAVE_PENDIENTES) ?? '[]')
+    return Array.isArray(c) ? c.filter((x): x is string => typeof x === 'string') : []
+  } catch {
+    return []
+  }
+}
+function anotarPendientes(codigos: string[]) {
+  try { localStorage.setItem(CLAVE_PENDIENTES, JSON.stringify(codigos)) } catch { /* sin almacenamiento */ }
+}
+
 /** Manda al servidor los proyectos que cambiaron y borra los que se dejaron de seguir. */
 function emitir() {
   avisar()
-  if (!servidorDisponible) return
   const actuales = new Map(proyectos.map((p) => [p.codigo, p]))
-  for (const p of proyectos) {
-    if (enServidor.get(p.codigo) === p) continue
-    fetch(`/api/seguimiento/${encodeURIComponent(p.codigo)}`, {
-      method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ proyecto: p }),
-    }).catch(() => {})
-  }
-  for (const codigo of enServidor.keys()) {
-    if (!actuales.has(codigo)) fetch(`/api/seguimiento/${encodeURIComponent(codigo)}`, { method: 'DELETE' }).catch(() => {})
-  }
-  enServidor = actuales
+  const cambios = [
+    ...proyectos.filter((p) => enviados.get(p.codigo) !== p).map((p) => p.codigo),
+    ...[...enviados.keys()].filter((codigo) => !actuales.has(codigo)),
+  ]
+  enviados = actuales
+  if (servidorDisponible) for (const codigo of cambios) cola.guardar(codigo, actuales.get(codigo) ?? null)
+  else if (cambios.length) anotarPendientes([...new Set([...leerPendientes(), ...cambios])])
+}
+
+/** true cuando hay cambios del seguimiento que el servidor no pudo guardar (se reintentan solos). */
+export function useSeguimientoSinGuardar(): boolean {
+  return useSyncExternalStore(suscribir, () => cola.conFalla())
 }
 
 /**
@@ -322,6 +348,8 @@ function emitir() {
  * La primera vez sube lo que había solo en este navegador o, si no hay nada, la semilla de ejemplo.
  */
 export async function recargarSeguimiento(): Promise<void> {
+  cola.reintentar()
+  const desde = cola.marca()
   let lista: ProyectoSeguido[]
   try {
     const r = await fetch('/api/seguimiento')
@@ -331,12 +359,18 @@ export async function recargarSeguimiento(): Promise<void> {
     // sin servidor (el pitch o una vista previa estática): queda la copia local, o la semilla
     if (!servidorDisponible && !leerCopia()) {
       proyectos = crearSemillaInicial()
+      enviados = new Map(proyectos.map((p) => [p.codigo, p]))
       avisar()
     }
     return
   }
   const primeraVez = !servidorDisponible
   servidorDisponible = true
+  if (primeraVez) {
+    // cambios hechos sin servidor (o que no alcanzaron a guardarse antes de cerrar)
+    for (const codigo of leerPendientes()) cola.guardar(codigo, proyectos.find((p) => p.codigo === codigo) ?? null)
+  }
+  lista = cola.mezclar(lista, desde)
   let sembrado = false
   try { sembrado = localStorage.getItem(CLAVE_SEMBRADO) === '1' } catch { /* sin almacenamiento */ }
   if (primeraVez && !sembrado) {
@@ -345,18 +379,15 @@ export async function recargarSeguimiento(): Promise<void> {
     try { localStorage.setItem(CLAVE_SEMBRADO, '1') } catch { /* sin almacenamiento */ }
     const local = leerCopia() ?? (lista.length ? [] : crearSemillaInicial())
     const codigos = new Set(lista.map((p) => p.codigo))
-    enServidor = new Map(lista.map((p) => [p.codigo, p]))
+    enviados = new Map(lista.map((p) => [p.codigo, p]))
     proyectos = [...lista, ...local.filter((p) => !codigos.has(p.codigo))]
     emitir()
     return
   }
   // si la lista no cambió, no se re-renderiza
-  if (JSON.stringify(lista) === JSON.stringify(proyectos)) {
-    enServidor = new Map(proyectos.map((p) => [p.codigo, p]))
-    return
-  }
+  if (JSON.stringify(lista) === JSON.stringify(proyectos)) return
   proyectos = lista
-  enServidor = new Map(lista.map((p) => [p.codigo, p]))
+  enviados = new Map(lista.map((p) => [p.codigo, p]))
   avisar()
 }
 
@@ -419,6 +450,11 @@ export function estaSeguido(codigo: string): boolean {
   return proyectos.some((p) => p.codigo === codigo || p.casoId === codigo)
 }
 
+/** Sin los campos vacíos: quien la sigue desde el copiloto no siempre sabe el monto o la comuna, y no debe borrarlos. */
+function conDato<T extends object>(entrada: T): Partial<T> {
+  return Object.fromEntries(Object.entries(entrada).filter(([, v]) => v != null && v !== '')) as Partial<T>
+}
+
 export function seguirProyecto(
   entrada: Partial<Omit<ProyectoSeguido, 'agregadoEn' | 'actualizadoEn'>> & { codigo: string; nombre: string },
 ): ProyectoSeguido {
@@ -427,8 +463,10 @@ export function seguirProyecto(
   if (existente) {
     const actualizado: ProyectoSeguido = {
       ...existente,
-      ...entrada,
-      fechas: { ...existente.fechas, ...(entrada.fechas ?? {}) },
+      ...conDato(entrada),
+      etapa: existente.etapa,   // volver a seguirla desde otra pantalla no la devuelve a «En estudio»
+      origen: existente.origen,
+      fechas: { ...existente.fechas, ...conDato(entrada.fechas ?? {}) },
       cobertura: { ...existente.cobertura, ...(entrada.cobertura ?? {}) },
       checklist: { ...existente.checklist, ...(entrada.checklist ?? {}) },
       actualizadoEn: ahora,

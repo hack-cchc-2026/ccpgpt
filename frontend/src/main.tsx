@@ -7,7 +7,7 @@ import type { Ctx } from './ui/contexto.ts'
 import { minvuVigente, useEmpresaMOP } from './ui/empresa.ts'
 import { Icono, type NombreIcono } from './ui/iconos.tsx'
 import { capitalizar } from './formato.ts'
-import { deshacerQuitar, olvidarQuitado, useProyectosSeguidos, useUltimoQuitado } from './ui/seguimiento.ts'
+import { deshacerQuitar, olvidarQuitado, useProyectosSeguidos, useSeguimientoSinGuardar, useUltimoQuitado } from './ui/seguimiento.ts'
 import { Signo } from './ui/signo.tsx'
 import { BandejaGlass } from './vistas/Bandeja.tsx'
 import { ConectarIA } from './vistas/ConectarIA.tsx'
@@ -125,6 +125,7 @@ function Shell() {
   const { datos: ias } = usePeticion(api.clisIA, EVENTO_IA)
   const iaConectada = (ias ?? []).filter((c) => c.sesion && c.conectada)
   const proyectos = useProyectosSeguidos()
+  const sinGuardar = useSeguimientoSinGuardar()
   const activosCount = proyectos.filter((p) => p.etapa !== 'cerrada').length
   const { perfil: perfilMOP, minvu, rut: rutEmpresa } = useEmpresaMOP()
   const minvuOk = minvuVigente(minvu)
@@ -258,6 +259,11 @@ function Shell() {
                 <span className="punto" />
                 MINVU · {rutEmpresa}
               </Link>
+            )}
+            {sinGuardar && (
+              <span className="agente-estado" role="status" title="Tus cambios siguen en este equipo. Blueprint vuelve a intentar guardarlos cada medio minuto.">
+                <span className="punto punto--error" />Cambios sin guardar
+              </span>
             )}
             {sinAgente ? (
               <span className="agente-estado" data-tour="agente" title="No se pudo conectar con el agente local">
