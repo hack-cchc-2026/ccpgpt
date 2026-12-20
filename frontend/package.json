@@ -41,7 +41,7 @@
     "productName": "Blueprint",
     "directories": {
       "output": "release",
-      "buildResources": "build"
+      "buildResources": "recursos-app"
     },
     "asar": false,
     "files": [
@@ -50,7 +50,8 @@
       "dist/**",
       "servidor/**",
       "!servidor/__pycache__/**",
-      "src/ui/herramientas.ts"
+      "src/ui/herramientas.ts",
+      "recursos-app/icon.png"
     ],
     "mac": {
       "category": "public.app-category.business",
@@ -81,6 +82,7 @@
           "**/*"
         ]
       }
-    ]
+    ],
+    "icon": "recursos-app/icon.png"
   }
 }
