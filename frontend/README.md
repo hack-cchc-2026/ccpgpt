@@ -46,7 +46,11 @@ npm run app:instalador   # arma el instalador: .dmg en Mac, .exe en Windows, App
 - El instalador se arma en el mismo sistema para el que es: el `.dmg`, en un Mac.
 - La app guarda sus datos en la carpeta de usuario (en Mac, `~/Library/Application Support/Blueprint/blueprint`).
   Al actualizarla se renueva el código y los datos no se tocan.
-- El `.dmg` sale **sin firmar** (`"identity": null`): para repartirlo hace falta una cuenta de desarrollador de Apple.
+- Preparar un Mac: instala Node 24 y [uv](https://docs.astral.sh/uv/), crea el `.venv` del repo con
+  `pip install -e ".[dev,bip]"` (el empaquetado copia de ahí los paquetes) y corre `npm install` en `frontend/`.
+- El `.dmg` lleva solo una **firma local** (`"identity": "-"`), sin certificado: en otro Mac hay que autorizarlo en
+  Ajustes → Privacidad y seguridad. Para repartirlo sin ese aviso hace falta una cuenta de desarrollador de Apple.
+- Instala la app en Aplicaciones antes de conectar tu IA: la conexión guarda la ruta de la app.
 - Leer los registros MOP y MINVU necesita Chrome o Edge en el equipo, o el Chromium de Playwright.
 
 ## Pruebas

@@ -58,7 +58,8 @@
       "target": [
         "dmg"
       ],
-      "identity": null
+      "identity": "-",
+      "hardenedRuntime": false
     },
     "win": {
       "target": [

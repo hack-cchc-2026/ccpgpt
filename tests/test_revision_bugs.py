@@ -202,3 +202,10 @@ def test_el_panel_y_el_chat_dan_el_mismo_presupuesto_y_riesgo(tmp_path, monkeypa
     panel = json.loads(r.stdout)
     for grupo in ("parametros_simulacion", "monte_carlo_oferta", "probabilidad_ganar", "recomendaciones_precio", "semaforo_integrado"):
         assert panel[grupo] == chat[grupo], grupo
+
+
+def test_la_app_de_mac_se_sella_con_firma_local():
+    """Sin ninguna firma, macOS en Apple Silicon puede rechazar la app por «dañada»."""
+    mac = json.loads((RAIZ / "frontend" / "package.json").read_text(encoding="utf-8"))["build"]["mac"]
+    assert mac["identity"] == "-"
+    assert mac["hardenedRuntime"] is False  # con firma local, el modo estricto impide cargar Electron
