@@ -12,6 +12,7 @@ export const ETIQUETAS_HERRAMIENTA: Record<string, string> = {
   proyecto_historial: 'Buscando la historia de la obra',
   seia_expediente: 'Revisando los permisos ambientales',
   presupuesto_actualizar: 'Llevando el presupuesto a precios de hoy',
+  empresa_costos: 'Revisando los costos de tu empresa',
   riesgo_hibrido_evaluar: 'Calculando el riesgo y un precio sugerido',
   mercado_consultar: 'Comparando con obras parecidas',
   riesgo_informe_generar: 'Armando el informe de riesgo',

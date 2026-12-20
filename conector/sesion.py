@@ -20,6 +20,11 @@ from agente.herramientas.registro import Registro
 from agente.ingesta.indice import Indice
 from agente.reglas.admisibilidad import revisar_admisibilidad
 from agente.reglas.consistencia import candidatos_itemizado_eett
+from agente.reglas.estructura_costos import (
+    cruzar_con_presupuesto,
+    importar_costos_unitarios,
+    normalizar_estructura,
+)
 from agente.reglas.presupuesto import (
     actualizar_presupuesto_caso,
     cargar_ipmic,
@@ -150,6 +155,50 @@ def _texto_opcional(args: dict, clave: str) -> str | None:
     if v is not None and not isinstance(v, str):
         raise ErrorConector(f"«{clave}» debe ser texto.")
     return v
+
+
+def _peso_materiales(estructura: dict | None) -> float:
+    comp = (estructura or {}).get("composicion")
+    return float(comp["materiales"]) if comp else 0.55
+
+
+def _cruzar(estructura, monto_actualizado, partidas, fecha_destino, division) -> dict | None:
+    if not estructura:
+        return None
+    try:
+        return cruzar_con_presupuesto(estructura, monto_actualizado_clp=monto_actualizado,
+                                      partidas_actualizadas=partidas, fecha_destino=fecha_destino,
+                                      division=division)
+    except ValueError as e:
+        raise ErrorConector(f"Cruce con la estructura de costos: {e}") from e
+
+
+def _cruzar_caso(estructura, pres: dict) -> dict | None:
+    """Cruza con el resultado de actualizar_presupuesto_caso (partidas oficiales ya actualizadas)."""
+    if not estructura:
+        return None
+    por_partida = pres.get("actualizacion_por_partida") or {}
+    return _cruzar(estructura, pres["resumen"]["monto_actualizado_clp"], por_partida.get("partidas"),
+                   pres["resumen"].get("fecha_destino_usada"), pres["division_ipmic"]["codigo"])
+
+
+def _desde_cruce(cruce, costo_usuario, margen_usuario, margen_por_defecto: bool):
+    """Lo que el usuario pasa explícito manda; si no, el costo y la utilidad de la empresa."""
+    motores = (cruce or {}).get("para_motores") or {}
+    costo, origen = costo_usuario, None
+    if costo_usuario is None and motores.get("costo_estimado_clp"):
+        costo, origen = float(motores["costo_estimado_clp"]), "estructura_costos_empresa"
+    margen = margen_usuario
+    if margen_por_defecto and motores.get("margen_meta_pct") is not None:
+        margen = float(motores["margen_meta_pct"])
+    return costo, margen, origen
+
+
+def _resumen_estructura(e: dict) -> dict:
+    cus = e.get("costos_unitarios") or []
+    return {k: e.get(k) for k in ("empresa", "fecha_costos", "composicion", "gastos_generales_pct",
+                                   "utilidad_pct", "costo_directo_clp")} | {
+        "n_costos_unitarios": len(cus), "muestra_costos_unitarios": cus[:5]}
 
 
 def _dir_descargas_por_defecto() -> Path:
@@ -720,6 +769,77 @@ class Sesion:
                                 "por año. Informa el avance y vuelve a llamar cliente_analizar más tarde.")
         return metricas_cliente(list(lic.values()), regs, hoy, historial_completo=av["completo"]), set(lic), av
 
+    # --- Estructura de costos de la empresa ---------------------------------------------
+    def _estructura_guardada(self) -> dict | None:
+        texto = self._leer("estructura_costos")
+        return json.loads(texto) if texto else None
+
+    def _estructura_costos(self, args: dict) -> dict | None:
+        """La que viene en la llamada; si no, la guardada con empresa_costos (salvo que se pida no usarla)."""
+        raw = args.get("estructura_costos")
+        if raw is not None:
+            try:
+                return normalizar_estructura(raw)
+            except ValueError as e:
+                raise ErrorConector(f"estructura_costos: {e}") from e
+        if args.get("usar_estructura_guardada") is False:
+            return None
+        return self._estructura_guardada()
+
+    def empresa_costos(self, args: dict) -> dict:
+        """Ve, define, importa desde planilla o borra la estructura de costos de la empresa."""
+        accion = (args.get("accion") or "ver").strip()
+        if accion not in ("ver", "definir", "importar", "borrar"):
+            raise ErrorConector("«accion» debe ser ver, definir, importar o borrar.")
+        actual = self._estructura_guardada()
+        if accion == "borrar":
+            self.db.execute("DELETE FROM conector WHERE clave='estructura_costos'")
+            self.db.commit()
+            return {"estructura_costos": None, "borrada": actual is not None}
+        if accion == "ver":
+            if not actual:
+                return {"estructura_costos": None, "siguiente_paso": (
+                    "No hay estructura de costos guardada. Pide a la persona su composición de costo "
+                    "directo (materiales, mano de obra, equipos, subcontratos), gastos generales y "
+                    "utilidad, y su planilla de APU (código de partida + costo unitario) para importarla.")}
+            r = {"estructura_costos": _resumen_estructura(actual)}
+            if args.get("completa"):
+                r["completa"] = actual
+            return r
+
+        base = dict(actual or {}) if args.get("reemplazar") is not True else {}
+        importacion = None
+        if accion == "definir":
+            nueva = args.get("estructura")
+            if not isinstance(nueva, dict):
+                raise ErrorConector("Con accion=definir, «estructura» debe ser un objeto (ver el esquema).")
+            base.update({k: v for k, v in nueva.items() if v is not None})
+        else:
+            archivo = _texto_opcional(args, "archivo")
+            if not archivo:
+                raise ErrorConector("Con accion=importar, indica en «archivo» la ruta de la planilla de APU.")
+            try:
+                importacion = importar_costos_unitarios(archivo)
+            except ValueError as e:
+                raise ErrorConector(str(e)) from e
+            previos = {c["codigo"]: c for c in base.get("costos_unitarios") or []}
+            previos.update({c["codigo"]: c for c in importacion["costos_unitarios"]})
+            base["costos_unitarios"] = list(previos.values())
+            if args.get("fecha_costos"):
+                base["fecha_costos"] = args["fecha_costos"]
+        try:
+            normal = normalizar_estructura(base)
+        except ValueError as e:
+            raise ErrorConector(str(e)) from e
+        self._guardar("estructura_costos", json.dumps(normal, ensure_ascii=False))
+        r = {"estructura_costos": _resumen_estructura(normal), "guardada": True, "completa": normal,
+             "nota": ("presupuesto_actualizar, riesgo_hibrido_evaluar y diagnostico_armar usarán esta "
+                      "estructura desde ahora (usar_estructura_guardada=false para no usarla).")}
+        if importacion:
+            r["importacion"] = {k: importacion[k] for k in
+                                ("archivo", "fila_cabecera", "n_filas_leidas", "filas_omitidas")}
+        return r
+
     def cliente_patrones_registrar(self, args: dict) -> dict:
         """Etapa 6: verifica y guarda los patrones que redactó la IA. Solo pasa lo que tiene respaldo."""
         from agente.reglas.patrones_cliente import metricas_id, verificar_patrones
@@ -1062,6 +1182,8 @@ class Sesion:
         plazo_meses = _entero(args, "plazo_meses", 12, 1, 120)
         rezago_meses = _entero(args, "rezago_meses", 12, 0, 120)
         division = _division(args)
+        estructura = self._estructura_costos(args)
+        peso_mat = _peso_materiales(estructura)
 
         if monto_clp is not None:
             supuesto = None
@@ -1073,7 +1195,8 @@ class Sesion:
                     monto_clp, fecha_base, fecha_destino=fecha_destino, division=division
                 )
                 estres = prueba_estres_costos(
-                    act["monto_actualizado_clp"], division=division, plazo_meses=plazo_meses
+                    act["monto_actualizado_clp"], division=division, plazo_meses=plazo_meses,
+                    peso_materiales_en_costo=peso_mat,
                 )
                 sens = tabla_sensibilidad_rezago(
                     monto_clp, fecha_destino=fecha_destino, division=division
@@ -1087,6 +1210,10 @@ class Sesion:
                 "sensibilidad_rezago": sens,
                 "prueba_estres": estres,
             }
+            cruce = _cruzar(estructura, act["monto_actualizado_clp"], None,
+                            act.get("fecha_destino_usada"), division)
+            if cruce:
+                salida["cruce_estructura_costos"] = cruce
             return self._con_calculo_id("presupuesto_actualizar", args, salida, "pres")
 
         codigo, _ = self.caso()
@@ -1098,9 +1225,13 @@ class Sesion:
                 fecha_destino=fecha_destino,
                 rezago_meses_defecto=rezago_meses,
                 plazo_meses=plazo_meses,
+                peso_materiales_en_costo=peso_mat,
             )
         except ValueError as e:
             raise ErrorConector(str(e)) from e
+        cruce = _cruzar_caso(estructura, resultado)
+        if cruce:
+            resultado["cruce_estructura_costos"] = cruce
 
         cid = self.registro.guardar_calculo(
             codigo, "presupuesto_actualizar", args, resultado, "pres"
@@ -1159,6 +1290,8 @@ class Sesion:
         usar_mercado_vivo = bool(args.get("usar_mercado_vivo", False))
         refrescar_ine = bool(args.get("refrescar_ine", False))
         max_comp = _entero(args, "max_comparables", 5, 1, 50)
+        estructura = self._estructura_costos(args)
+        peso_mat = _peso_materiales(estructura)
 
         if monto_clp is not None:
             datos_mercado = None
@@ -1182,19 +1315,24 @@ class Sesion:
                     monto_clp, fecha_base, fecha_destino=fecha_destino, division=division
                 )
                 pres_act = act["monto_actualizado_clp"]
+                cruce = _cruzar(estructura, pres_act, None, act.get("fecha_destino_usada"), division)
+                costo_u, margen_u, origen_costo = _desde_cruce(
+                    cruce, costo_estimado_clp, margen_meta, args.get("margen_meta_pct") is None)
                 res = evaluar_riesgo_hibrido(
                     presupuesto_actualizado_clp=pres_act,
                     presupuesto_oficial_clp=float(monto_clp),
                     codigo=args.get("codigo") or "SIMULACION",
                     division=division,
                     oferta_clp=oferta_clp,
-                    costo_estimado_clp=costo_estimado_clp,
+                    costo_estimado_clp=costo_u,
+                    peso_materiales=peso_mat,
+                    origen_costo_base=origen_costo,
                     costo_ofertar_clp=costo_ofertar_clp,
                     plazo_meses=plazo_meses,
                     tipo_contrato=tipo_contrato,
                     reajuste_polinomico=reajuste,
                     n_competidores=n_comp,
-                    margen_meta_pct=margen_meta,
+                    margen_meta_pct=margen_u,
                     tipo_mandante=args.get("institucion"),
                     n_iteraciones=n_iter,
                     datos_mercado=datos_mercado,
@@ -1208,6 +1346,8 @@ class Sesion:
                 res.setdefault("advertencias", []).insert(0, supuesto)
             salida = {"modo_consulta": "monto_directo", "supuesto_fecha_base": supuesto,
                       "presupuesto_al_presente": act, **res}
+            if cruce:
+                salida["cruce_estructura_costos"] = cruce
             return self._con_calculo_id("riesgo_hibrido_evaluar", args, salida, "hib")
 
         codigo, _ = self.caso()
@@ -1226,6 +1366,18 @@ class Sesion:
                 obtener_post=self._post,
             )
         try:
+            pres = actualizar_presupuesto_caso(
+                self.indice,
+                codigo,
+                fecha_base=fecha_base,
+                fecha_destino=fecha_destino,
+                rezago_meses_defecto=rezago_meses,
+                plazo_meses=plazo_meses,
+                peso_materiales_en_costo=peso_mat,
+            )
+            cruce = _cruzar_caso(estructura, pres)
+            costo_u, margen_u, origen_costo = _desde_cruce(
+                cruce, costo_estimado_clp, margen_meta, args.get("margen_meta_pct") is None)
             res = evaluar_riesgo_hibrido_caso(
                 self.indice,
                 codigo,
@@ -1234,12 +1386,15 @@ class Sesion:
                 rezago_meses_defecto=rezago_meses,
                 plazo_meses=plazo_meses,
                 oferta_clp=oferta_clp,
-                costo_estimado_clp=costo_estimado_clp,
+                costo_estimado_clp=costo_u,
                 costo_ofertar_clp=costo_ofertar_clp,
                 tipo_contrato=tipo_contrato,
                 reajuste_polinomico=reajuste,
+                peso_materiales=peso_mat,
+                origen_costo_base=origen_costo,
+                presupuesto=pres,
                 n_competidores=n_comp,
-                margen_meta_pct=margen_meta,
+                margen_meta_pct=margen_u,
                 n_iteraciones=n_iter,
                 datos_mercado=datos_mercado,
                 tasa_exigencia_anual_pct=tasa_exig,
@@ -1248,6 +1403,8 @@ class Sesion:
             )
         except ValueError as e:
             raise ErrorConector(str(e)) from e
+        if cruce:
+            res["cruce_estructura_costos"] = cruce
 
         cid = self.registro.guardar_calculo(
             codigo, "riesgo_hibrido_evaluar", args, res, "hib"
@@ -1345,6 +1502,8 @@ class Sesion:
         n_comp = _entero(args, "n_competidores", None, 1, 200)
         margen_meta = _numero(args, "margen_meta_pct", 8.0)
         n_iter = _entero(args, "n_iteraciones", 3000, 100, 20_000)
+        estructura = self._estructura_costos(args)
+        peso_mat = _peso_materiales(estructura)
         oferta_adm = args.get("oferta")
         if oferta_adm is not None and not isinstance(oferta_adm, dict):
             raise ErrorConector("«oferta» debe ser un objeto (ver el esquema de la herramienta).")
@@ -1366,7 +1525,9 @@ class Sesion:
             n_competidores=n_comp,
             margen_meta_pct=margen_meta,
             n_iteraciones=n_iter,
+            peso_materiales=peso_mat,
         )
+        cruce = None
         try:
             pres = actualizar_presupuesto_caso(
                 self.indice,
@@ -1375,7 +1536,14 @@ class Sesion:
                 fecha_destino=fecha_destino,
                 rezago_meses_defecto=rezago_meses,
                 plazo_meses=plazo_meses,
+                peso_materiales_en_costo=peso_mat,
             )
+            cruce = _cruzar_caso(estructura, pres)
+            costo_u, margen_u, origen_costo = _desde_cruce(
+                cruce, costo_estimado_clp, margen_meta, args.get("margen_meta_pct") is None)
+            kwargs_hib.update(costo_estimado_clp=costo_u, margen_meta_pct=margen_u,
+                              origen_costo_base=origen_costo)
+            costo_estimado_clp = costo_u
             hib = evaluar_riesgo_hibrido_caso(self.indice, codigo, presupuesto=pres, **kwargs_hib)
         except ValueError as e:
             raise ErrorConector(str(e)) from e
@@ -1418,7 +1586,10 @@ class Sesion:
             "fecha_base_detalle": origen_fb.get("detalle") or f"Detectada en {origen_fb.get('tipo')}",
             "costo_base_es_supuesto": costo_estimado_clp is None,
             "costo_base_detalle": (
-                "Entregado por la constructora."
+                ("Calculado con la estructura de costos de la empresa "
+                 f"({(cruce or {}).get('resumen', {}).get('origen_costo')})."
+                 if params.get("origen_costo_base") == "estructura_costos_empresa"
+                 else "Entregado por la constructora.")
                 if costo_estimado_clp is not None
                 else "Supuesto por defecto: 88% del presupuesto actualizado (pedir costo propio a la constructora)."
             ),
@@ -1427,6 +1598,8 @@ class Sesion:
             "modelo_ganar_estado": hib["probabilidad_ganar"]["estado"],
             "modelo_desierta_brecha_confianza": (hib.get("desierta_brecha_o1") or {}).get("confianza"),
             "freno_cuadratura_aplicado": bool(pres["resumen"].get("freno_cuadratura_aplicado")),
+            "peso_materiales_es_supuesto": not (estructura or {}).get("composicion"),
+            "peso_materiales": peso_mat,
         }
 
         antecedentes = self._antecedentes_bip_seia(codigo)
@@ -1466,6 +1639,7 @@ class Sesion:
             "sensibilidad_rezago": pres["sensibilidad_rezago"],
             "definiciones_desierta": hib.get("definiciones_desierta"),
             "cuadratura_ficha_itemizado": cuad or None,
+            "cruce_estructura_costos": cruce,
             "recomendaciones_precio": hib["recomendaciones_precio"],
             "matriz_riesgo_resumen": hib["matriz_riesgo"]["resumen"],
             "reduccion_incertidumbre_top": hib["reduccion_incertidumbre"]["accion_mayor_reduccion"],

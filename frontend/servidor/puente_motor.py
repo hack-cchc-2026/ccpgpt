@@ -54,6 +54,96 @@ def _descripcion(codigo: str) -> str:
         return ""
 
 
+def _sesion():
+    from conector.sesion import Sesion
+    return Sesion(ocr=(None, None))
+
+
+def _costos(e: dict) -> dict:
+    """Estructura de costos de la empresa: la misma que guarda la herramienta empresa_costos del chat."""
+    import base64
+    import tempfile
+    from pathlib import Path
+    from conector.sesion import ErrorConector
+    op = e.get("op") or "ver"
+    sesion = _sesion()
+    try:
+        if op == "ver":
+            return sesion.empresa_costos({"accion": "ver", "completa": True})
+        if op == "borrar":
+            return sesion.empresa_costos({"accion": "borrar"})
+        if op == "definir":
+            return sesion.empresa_costos({"accion": "definir", "estructura": e.get("estructura"),
+                                          "reemplazar": bool(e.get("reemplazar", True))})
+        if op == "importar":
+            nombre = Path(str(e.get("nombre") or "apu.csv")).name
+            try:
+                contenido = base64.b64decode(str(e.get("base64") or ""), validate=True)
+            except ValueError as err:
+                raise ValueError("El archivo no llegó bien; vuelve a elegirlo.") from err
+            if not contenido:
+                raise ValueError("El archivo está vacío.")
+            if len(contenido) > 10 * 1024 * 1024:
+                raise ValueError("El archivo pesa más de 10 MB.")
+            with tempfile.TemporaryDirectory() as carpeta:
+                ruta = Path(carpeta) / nombre
+                ruta.write_bytes(contenido)
+                return sesion.empresa_costos({"accion": "importar", "archivo": str(ruta),
+                                              "fecha_costos": e.get("fecha_costos") or None})
+        raise ValueError("Operación de costos desconocida.")
+    except ErrorConector as err:
+        raise ValueError(str(err)) from err
+
+
+def _estructura_guardada() -> dict | None:
+    try:
+        return _sesion()._estructura_guardada()
+    except Exception:  # sin estructura legible, el panel sigue con sus supuestos
+        return None
+
+
+def _cruce_apu(est: dict, codigo: str, base_ym: str | None, monto_actualizado: float,
+               division: str, plazo: int) -> tuple[dict | None, str | None]:
+    """Cruza los APU de la empresa con el itemizado de la licitación, si está descargada.
+
+    Nunca rompe la evaluación: ante cualquier problema devuelve (None, motivo) y el panel
+    sigue con el deslizador de costo, como antes.
+    """
+    if not est or not est.get("costos_unitarios"):
+        return None, None
+    try:
+        import sqlite3
+        from agente.ingesta.indice import Indice
+        from agente.reglas.estructura_costos import cruzar_con_presupuesto
+        from agente.reglas.presupuesto import actualizar_presupuesto_caso
+        fotos = _sesion().fotos()
+        caso = codigo if codigo in fotos else None
+        if caso is None:  # la carpeta puede llamarse distinto del código de Mercado Público (ej. C01)
+            for nombre, carpeta in fotos.items():
+                try:
+                    if json.loads((carpeta / "licitacion.json").read_text(encoding="utf-8")).get("codigo") == codigo:
+                        caso = nombre
+                        break
+                except (OSError, ValueError):
+                    continue
+        if caso is None:
+            return None, "La licitación no está descargada: tus APU se cruzan cuando bajes sus bases."
+        indice = Indice(sqlite3.connect(":memory:"), ocr=(None, None))
+        indice.ingerir_foto(caso, fotos[caso])
+        pres = actualizar_presupuesto_caso(indice, caso, fecha_base=base_ym, plazo_meses=plazo)
+        partidas = (pres.get("actualizacion_por_partida") or {}).get("partidas")
+        if not partidas:
+            return None, "La licitación no trae itemizado valorizado: no hay partidas para cruzar tus APU."
+        cruce = cruzar_con_presupuesto(est, monto_actualizado_clp=monto_actualizado, partidas_actualizadas=partidas,
+                                       fecha_destino=pres["resumen"].get("fecha_destino_usada"), division=division)
+        if not cruce["partidas_cruzadas"]:
+            return None, "Ningún código de tus APU calza con las partidas del itemizado de esta licitación."
+        cruce["detalle_partidas"] = cruce["detalle_partidas"][:60]
+        return cruce, None
+    except Exception as err:  # el cruce es un extra: nunca tumba la evaluación
+        return None, f"No se pudo cruzar tus APU con el itemizado ({str(err)[:160]})."
+
+
 def _evaluar(e: dict) -> dict:
     monto = e.get("monto")
     if not monto or monto <= 0:
@@ -74,6 +164,7 @@ def _evaluar(e: dict) -> dict:
         except ValueError:
             presente = None
     base = presente["monto_actualizado_clp"] if presente else monto
+    base_ym = _mes_menos(publicacion, rezago) if presente else None
 
     oferta_pct = e.get("oferta_pct")
     inst = _normalizar_institucion_m7(None, e.get("organismo"))
@@ -81,18 +172,51 @@ def _evaluar(e: dict) -> dict:
     tasa_exig = float(e["exigencia_pct"]) if e.get("exigencia_pct") is not None else 15.0
     desfase_pago = int(e["desfase_pago_meses"]) if e.get("desfase_pago_meses") is not None else 1
     retencion = float(e["retencion_pct"]) if e.get("retencion_pct") is not None else 0.05
+
+    # Estructura de costos de la empresa (pantalla «Costos de mi empresa» o empresa_costos del chat):
+    # el deslizador es costo DIRECTO, así que se le suman los gastos generales; materiales y utilidad
+    # reemplazan el 55 % y el margen meta de 8 % por defecto.
+    est = _estructura_guardada()
+    costo_directo_pct = float(e.get("costo_pct") or 0.88)
+    costo_ratio, peso_mat, margen_meta = costo_directo_pct, 0.55, float(e.get("margen_meta") or 8.0)
+    aplicada = None
+    if est:
+        gg = float(est.get("gastos_generales_pct") or 0.0)
+        comp = est.get("composicion") or {}
+        costo_ratio = costo_directo_pct * (1 + gg)
+        if comp:
+            peso_mat = float(comp.get("materiales") or 0.0)
+        if e.get("margen_meta") is None and est.get("utilidad_pct") is not None:
+            margen_meta = float(est["utilidad_pct"]) * 100
+        aplicada = {"empresa": est.get("empresa"), "gastos_generales_pct": gg * 100,
+                    "costo_directo_pct": costo_directo_pct, "costo_total_pct": costo_ratio,
+                    "peso_materiales": peso_mat if comp else None,
+                    "utilidad_pct": (float(est["utilidad_pct"]) * 100 if est.get("utilidad_pct") is not None else None),
+                    "n_costos_unitarios": len(est.get("costos_unitarios") or [])}
+
+    cruce_apu, motivo_sin_apu = _cruce_apu(est, e["codigo"], base_ym, base, division, int(e.get("plazo_meses") or 12))
+    costo_apu = ((cruce_apu or {}).get("para_motores") or {}).get("costo_estimado_clp")
+    usar_apu = bool(costo_apu) and e.get("usar_apu") is not False
+    if aplicada is not None:
+        aplicada["usa_apu"] = usar_apu
+        aplicada["motivo_sin_apu"] = motivo_sin_apu
+        if costo_apu:
+            aplicada["costo_apu_pct"] = costo_apu / base
     res = evaluar_riesgo_hibrido(
         presupuesto_actualizado_clp=base,
         presupuesto_oficial_clp=float(monto),
         codigo=e["codigo"],
         division=division,
         oferta_clp=base * oferta_pct if oferta_pct else None,
-        costo_sobre_presupuesto_ratio=float(e.get("costo_pct") or 0.88),
+        costo_sobre_presupuesto_ratio=costo_ratio,
+        costo_estimado_clp=float(costo_apu) if usar_apu else None,
+        origen_costo_base="apu_empresa" if usar_apu else None,
+        peso_materiales=peso_mat,
         plazo_meses=int(e.get("plazo_meses") or 12),
         tipo_contrato=e.get("tipo_contrato") or "suma_alzada",
         reajuste_polinomico=bool(e.get("reajuste")),
         n_competidores=int(e["competidores"]) if e.get("competidores") else None,
-        margen_meta_pct=float(e.get("margen_meta") or 8.0),
+        margen_meta_pct=margen_meta,
         tipo_mandante=tipo_mandante,
         mandante=e.get("organismo"),
         n_iteraciones=3000,
@@ -107,10 +231,12 @@ def _evaluar(e: dict) -> dict:
         "rezago_meses": rezago,
         "presupuesto_al_presente": presente,
         **res,
+        "estructura_costos_aplicada": aplicada,
+        "cruce_apu": cruce_apu,
     }
     supuestos = {k: e.get(k) for k in ("monto", "oferta_pct", "costo_pct", "plazo_meses", "tipo_contrato", "reajuste",
                                        "competidores", "margen_meta", "rezago_meses", "division",
-                                       "exigencia_pct", "desfase_pago_meses", "retencion_pct")}
+                                       "exigencia_pct", "desfase_pago_meses", "retencion_pct", "usar_apu")}
     memoria.guardar_riesgo(e["codigo"], supuestos, salida)
     return salida
 
@@ -481,6 +607,8 @@ def main() -> None:
                 out = Sesion().preparar_postulacion(str(e.get("codigo") or ""), e.get("rut") or None, e.get("minvu"))
             except ErrorConector as err:
                 raise ValueError(str(err)) from err
+        elif e.get("accion") == "costos":
+            out = _costos(e)
         elif e.get("accion") == "semaforo":
             out = _semaforo(e.get("items") or [])
         elif e.get("accion") == "informe":

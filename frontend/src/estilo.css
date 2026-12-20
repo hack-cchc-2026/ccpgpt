@@ -2910,3 +2910,16 @@ button.ranking__fila:hover, button.ranking__fila.activo { background: color-mix(
 .ia-cuenta__fila { display: flex; align-items: center; gap: 10px; }
 .ia-cuenta__avatar { width: 30px; height: 30px; border-radius: 50%; display: inline-grid; place-items: center; background: rgba(255,255,255,.1); font-weight: 600; flex: none; }
 .ia-cuenta__acciones { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Costos de mi empresa */
+.costos { display: flex; flex-direction: column; gap: 18px; }
+.costos__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px 16px; margin-top: 12px; }
+.costos__sub { margin: 20px 0 0; font-size: 14px; font-weight: 500; }
+.costos__tabla-caja { overflow-x: auto; margin: 12px 0; }
+.costos__tabla td { vertical-align: top; }
+.costos__tabla td .campo { padding: 6px 8px; min-width: 90px; }
+.costos__tabla td .nota { display: block; margin-top: 2px; }
+.costos__tabla td:nth-child(2) .campo { min-width: 220px; }
+.costos__ok { color: var(--ok, #16a34a); }
+.costos__acciones { justify-content: flex-start; }
+.riesgo__costos-empresa { margin-top: 10px; }

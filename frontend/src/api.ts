@@ -482,6 +482,7 @@ export interface EntradaRiesgo {
   reajuste?: boolean
   competidores?: number
   margen_meta?: number
+  usar_apu?: boolean
   exigencia_pct?: number
   desfase_pago_meses?: number
   retencion_pct?: number
@@ -641,7 +642,55 @@ export interface FlujoCajaVan {
   flujo_mensual: FlujoCajaMensualItem[]
 }
 
+/** Estructura de costos de la empresa (la misma que guarda empresa_costos en el conector). */
+export type ComponenteCosto = 'materiales' | 'mano_obra' | 'equipos' | 'subcontratos'
+export interface CostoUnitario { codigo: string; costo_unitario_clp: number; descripcion?: string | null }
+export interface EstructuraCostos {
+  empresa?: string | null
+  fecha_costos?: string | null
+  composicion?: Partial<Record<ComponenteCosto, number>> | null
+  gastos_generales_pct?: number | null
+  utilidad_pct?: number | null
+  costos_unitarios?: CostoUnitario[]
+}
+export interface RespuestaCostos {
+  estructura_costos: { n_costos_unitarios: number } | null
+  completa?: EstructuraCostos
+  guardada?: boolean
+  borrada?: boolean
+  importacion?: { archivo: string; fila_cabecera: number; n_filas_leidas: number; filas_omitidas: { fila: number; codigo?: string; motivo: string }[] }
+}
+export interface EstructuraAplicada {
+  empresa: string | null
+  gastos_generales_pct: number
+  costo_directo_pct: number
+  costo_total_pct: number
+  peso_materiales: number | null
+  utilidad_pct: number | null
+  n_costos_unitarios: number
+  usa_apu?: boolean
+  motivo_sin_apu?: string | null
+  costo_apu_pct?: number
+}
+export interface CruceApu {
+  resumen: {
+    origen_costo: string | null
+    cobertura_itemizado_con_apu: number
+    presupuesto_oficial_actualizado_clp: number
+    costo_directo_empresa_clp?: number
+    costo_total_empresa_clp?: number
+    margen_bruto_a_precio_oficial_pct?: number
+    precio_minimo_con_utilidad_clp?: number
+    holgura_vs_presupuesto_clp?: number
+  }
+  partidas_cruzadas: number
+  partidas_que_no_cubren_costo: { codigo: string; descripcion: string | null; precio_oficial_actualizado_clp: number; costo_con_gastos_generales_clp: number; deficit_clp: number }[]
+  avisos: string[]
+}
+
 export interface ResultadoRiesgo {
+  cruce_apu?: CruceApu | null
+  estructura_costos_aplicada?: EstructuraAplicada | null
   monto_publicado_clp: number
   division: string
   rezago_meses: number
@@ -778,6 +827,20 @@ export const api = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(entrada),
+    }),
+  verCostos: () => pedir<RespuestaCostos>('/api/costos'),
+  guardarCostos: (estructura: EstructuraCostos) =>
+    pedir<RespuestaCostos>('/api/costos', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ estructura }),
+    }),
+  borrarCostos: () => pedir<RespuestaCostos>('/api/costos', { method: 'DELETE' }),
+  importarCostos: (nombre: string, base64: string, fecha_costos: string | null) =>
+    pedir<RespuestaCostos>('/api/costos/importar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ nombre, base64, fecha_costos }),
     }),
   generarInformeRiesgo: (entrada: EntradaRiesgo & { resultado?: ResultadoRiesgo }) =>
     pedir<InformeRiesgoRespuesta>('/api/riesgo/informe', {

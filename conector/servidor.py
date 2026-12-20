@@ -80,6 +80,10 @@ Cómo trabajar con este conector:
   advertencias. sensibilidad_rezago viene en presupuesto_actualizar y diagnostico_armar;
   supuestos_activos, en diagnostico_armar; definiciones_desierta, en riesgo_hibrido_evaluar y
   diagnostico_armar.
+- Los costos de la propia constructora (APU, composición, gastos generales, utilidad) se guardan con
+  empresa_costos y las tres herramientas anteriores los cruzan solas (cruce_estructura_costos). Si
+  no hay estructura guardada y la persona pide margen, precio o costo, pídeselos (o su planilla de
+  APU para accion=importar): sin ellos el costo es un supuesto y debes decirlo.
 - licitaciones_buscar busca en Mercado Público (estado, región, comunas, tipo, texto, palabras).
   Cuando pregunte por un proyecto o código BIP, busca primero por el código BIP y también por
   el nombre del recinto/obra usando sinónimos y quitando verbos de etapa (reposición,
@@ -119,6 +123,29 @@ Cómo trabajar con este conector:
 """
 
 _OBJ = {"type": "object", "additionalProperties": False}
+_PCT = {"type": ["number", "null"]}
+_ESTRUCTURA_COSTOS = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "empresa": {"type": ["string", "null"]},
+        "fecha_costos": {"type": ["string", "null"],
+                         "description": "Mes de los precios de la empresa (ej. '2026-06'); se reajustan con INE al mes del presupuesto."},
+        "composicion": {"type": ["object", "null"], "additionalProperties": False,
+                        "description": "Composición del costo directo, en fracción o % (se normaliza).",
+                        "properties": {"materiales": _PCT, "mano_obra": _PCT,
+                                       "equipos": _PCT, "subcontratos": _PCT}},
+        "gastos_generales_pct": {**_PCT, "description": "% sobre costo directo (ej. 12)."},
+        "utilidad_pct": {**_PCT, "description": "% sobre costo total (ej. 8)."},
+        "costo_directo_clp": {**_PCT, "description": "Costo directo total estimado por la empresa."},
+        "costos_unitarios": {"type": ["array", "null"],
+                             "description": "APU propios: costo directo unitario por código de partida del itemizado.",
+                             "items": {"type": "object", "additionalProperties": False,
+                                       "properties": {"codigo": {"type": "string"},
+                                                      "costo_unitario_clp": {"type": "number"},
+                                                      "descripcion": {"type": ["string", "null"]}},
+                                       "required": ["codigo", "costo_unitario_clp"]}}},
+}
 
 # Inscripción MINVU (DS 127) declarada por la empresa desde su certificado.
 _MINVU_SCHEMA = {
@@ -692,7 +719,42 @@ PROPIAS = [
                          "description": "RUT de la propia empresa para excluirla del cálculo de rivales."}},
          "required": []},
      "annotations": {"readOnlyHint": True}},
+    {"name": "empresa_costos",
+     "description": (
+         "Ve, define, importa o borra la estructura de costos de la propia constructora: "
+         "composición del costo directo (materiales, mano de obra, equipos, subcontratos), gastos "
+         "generales, utilidad, costo directo total y APU propios por partida (código + costo unitario). "
+         "Queda guardada y presupuesto_actualizar, riesgo_hibrido_evaluar y diagnostico_armar la cruzan "
+         "con el itemizado oficial actualizado en vez de usar los supuestos fijos (55 % materiales, "
+         "costo = 88 % del presupuesto). accion=importar lee una planilla CSV o Excel de APU que la "
+         "persona indique. Pide estos datos a la persona: no los inventes ni los estimes."),
+     "inputSchema": {**_OBJ, "properties": {
+         "accion": {"type": "string", "enum": ["ver", "definir", "importar", "borrar"]},
+         "estructura": {**_ESTRUCTURA_COSTOS,
+                        "description": "Con accion=definir: los campos a guardar (se combinan con los ya guardados)."},
+         "archivo": {"type": ["string", "null"],
+                     "description": "Con accion=importar: ruta de la planilla (.csv, .xlsx) con columnas de "
+                                    "código de partida y costo unitario."},
+         "fecha_costos": {"type": ["string", "null"],
+                          "description": "Con accion=importar: mes de los precios de la planilla (ej. '2026-06')."},
+         "reemplazar": {"type": ["boolean", "null"],
+                        "description": "true descarta lo guardado antes de definir o importar (defecto: combina)."}},
+         "required": ["accion"]},
+     "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True}},
 ]
+# Las tres herramientas de cifras aceptan la estructura de costos de la empresa en la llamada.
+for _h in PROPIAS:
+    if _h["name"] in ("presupuesto_actualizar", "riesgo_hibrido_evaluar", "diagnostico_armar"):
+        _h["inputSchema"]["properties"]["estructura_costos"] = {
+            **_ESTRUCTURA_COSTOS,
+            "type": ["object", "null"],
+            "description": ("Opcional: estructura de costos de la empresa para esta llamada. Si es null "
+                            "se usa la guardada con empresa_costos. El costo, el peso de materiales y la "
+                            "utilidad que salen de ella reemplazan los supuestos; costo_estimado_clp y "
+                            "margen_meta_pct explícitos mandan sobre ella.")}
+        _h["inputSchema"]["properties"]["usar_estructura_guardada"] = {
+            "type": ["boolean", "null"],
+            "description": "false para no usar la estructura guardada con empresa_costos (defecto true)."}
 # diagnostico_armar acepta la misma «oferta» que oferta_revisar_admisibilidad (una sola
 # definición, así el esquema MCP y sesion.diagnostico_armar no se desalinean).
 _ESQUEMAS = {h["name"]: h["inputSchema"] for h in PROPIAS}
@@ -794,6 +856,8 @@ def _ejecutar(sesion: Sesion, nombre: str, args: dict) -> tuple[str, bool]:
                               ensure_ascii=False), False
         if nombre == "presupuesto_actualizar":
             return json.dumps(sesion.actualizar_presupuesto(args), ensure_ascii=False), False
+        if nombre == "empresa_costos":
+            return json.dumps(sesion.empresa_costos(args), ensure_ascii=False), False
         if nombre == "riesgo_hibrido_evaluar":
             return json.dumps(sesion.evaluar_riesgo_hibrido(args), ensure_ascii=False), False
         if nombre == "riesgo_informe_generar":

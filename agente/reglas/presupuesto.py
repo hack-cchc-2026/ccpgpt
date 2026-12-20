@@ -953,6 +953,7 @@ def actualizar_presupuesto_caso(
     rezago_meses_defecto: int = 12,
     plazo_meses: int = 12,
     ipmic: dict | None = None,
+    peso_materiales_en_costo: float = 0.55,
 ) -> dict:
     if rezago_meses_defecto < 0:
         raise ValueError("rezago_meses_defecto no puede ser negativo.")
@@ -1102,6 +1103,7 @@ def actualizar_presupuesto_caso(
         division=div_cod,
         pesos_canasta=pesos_canasta,
         plazo_meses=plazo_meses,
+        peso_materiales_en_costo=peso_materiales_en_costo,
         ipmic=datos_ipmic,
     )
 

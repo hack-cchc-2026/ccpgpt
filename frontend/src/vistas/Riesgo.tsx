@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import {
   api,
   type EntradaRiesgo,
@@ -6,6 +7,7 @@ import {
   type MatrizRiesgo,
   type PuntoCurva,
   type ResultadoRiesgo,
+  type CruceApu,
   type SemaforoIntegrado,
   type SensibilidadArana,
   type SeveridadMatriz,
@@ -22,7 +24,7 @@ import { useCaso } from '../ui/contexto.ts'
 
 type Supuestos = Pick<
   EntradaRiesgo,
-  'oferta_pct' | 'costo_pct' | 'plazo_meses' | 'tipo_contrato' | 'reajuste' | 'competidores' | 'exigencia_pct' | 'desfase_pago_meses'
+  'oferta_pct' | 'costo_pct' | 'plazo_meses' | 'tipo_contrato' | 'reajuste' | 'competidores' | 'exigencia_pct' | 'desfase_pago_meses' | 'usar_apu'
 >
 
 const VEREDICTO: Record<SemaforoIntegrado, { t: string; clase: string }> = {
@@ -283,6 +285,24 @@ export function AnalisisRiesgo({ base, onResultado }: { base: EntradaRiesgo; onR
               <input type="checkbox" checked={!!sup.reajuste} onChange={(e) => fijar({ reajuste: e.target.checked })} />
             </label>
           </div>
+          {res.cruce_apu && <CruceApuNota cruce={res.cruce_apu} usando={!!res.estructura_costos_aplicada?.usa_apu} alCambiar={(v) => fijar({ usar_apu: v })} />}
+          {!res.cruce_apu && res.estructura_costos_aplicada?.motivo_sin_apu && (
+            <p className="nota riesgo__costos-empresa">{res.estructura_costos_aplicada.motivo_sin_apu}</p>
+          )}
+          {res.estructura_costos_aplicada ? (
+            <p className="nota riesgo__costos-empresa">
+              <b>Con los costos de tu empresa:</b>{' '}
+              {res.estructura_costos_aplicada.usa_apu ? <>costo según tus APU (el deslizador de costo no se usa)</> : <>costo directo {ptsPres(res.estructura_costos_aplicada.costo_directo_pct)}
+              {res.estructura_costos_aplicada.gastos_generales_pct > 0 && <> + {pct(res.estructura_costos_aplicada.gastos_generales_pct, 1)} de gastos generales = costo total {ptsPres(res.estructura_costos_aplicada.costo_total_pct)} del presupuesto</>}</>}
+              {res.estructura_costos_aplicada.peso_materiales != null && <> · materiales {ptsPres(res.estructura_costos_aplicada.peso_materiales)} del costo</>}
+              {res.estructura_costos_aplicada.utilidad_pct != null && <> · margen meta {pct(res.estructura_costos_aplicada.utilidad_pct, 1)}</>}
+              . <Link to="/costos">Editar costos</Link>
+            </p>
+          ) : (
+            <p className="nota riesgo__costos-empresa">
+              Costos supuestos (55 % materiales, sin gastos generales, margen meta 8 %). <Link to="/costos">Ingresa los de tu empresa</Link>.
+            </p>
+          )}
         </section>
 
         <div className="columna">
@@ -915,5 +935,33 @@ function Tornado({ items }: { items: ResultadoRiesgo['monte_carlo_oferta']['torn
         </li>
       ))}
     </ul>
+  )
+}
+
+/** Cruce de los APU de la empresa con el itemizado oficial actualizado. */
+function CruceApuNota({ cruce, usando, alCambiar }: { cruce: CruceApu; usando: boolean; alCambiar: (v: boolean) => void }) {
+  const r = cruce.resumen
+  const pctPres = (n?: number) => (n == null || !r.presupuesto_oficial_actualizado_clp ? '—' : ptsPres(n / r.presupuesto_oficial_actualizado_clp))
+  const faltan = cruce.partidas_que_no_cubren_costo ?? []
+  return (
+    <div className="riesgo__costos-empresa riesgo__apu">
+      <label className="supuesto supuesto--fila supuesto--check">
+        <span>Usar mis APU como costo (en vez del deslizador)</span>
+        <input type="checkbox" checked={usando} onChange={(e) => alCambiar(e.target.checked)} />
+      </label>
+      <p className="nota">
+        <b>Tus APU vs el itemizado:</b> {cruce.partidas_cruzadas} partida{cruce.partidas_cruzadas === 1 ? '' : 's'} cruzada{cruce.partidas_cruzadas === 1 ? '' : 's'},
+        cubren el {ptsPres(r.cobertura_itemizado_con_apu ?? 0)} del presupuesto.
+        {r.costo_total_empresa_clp != null && <> Costo total {montoCorto(r.costo_total_empresa_clp)} ({pctPres(r.costo_total_empresa_clp)} del presupuesto).</>}
+        {r.precio_minimo_con_utilidad_clp != null && <> Precio mínimo con tu utilidad {montoCorto(r.precio_minimo_con_utilidad_clp)}.</>}
+      </p>
+      {faltan.length > 0 && (
+        <p className="nota">
+          <b>No cubren tu costo + GG:</b>{' '}
+          {faltan.slice(0, 5).map((f) => `${f.codigo} ${f.descripcion ?? ''} (faltan ${montoCorto(f.deficit_clp)})`).join(' · ')}
+        </p>
+      )}
+      {(cruce.avisos ?? []).slice(0, 2).map((a, i) => <p key={i} className="nota">{a}</p>)}
+    </div>
   )
 }

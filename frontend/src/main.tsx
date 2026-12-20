@@ -18,6 +18,7 @@ import { CLAVE_INICIO, Inicio } from './vistas/Inicio.tsx'
 import { PerfilVista } from './vistas/Perfil.tsx'
 import { Postulacion } from './vistas/Postulacion.tsx'
 import { Charlas } from './vistas/Charlas.tsx'
+import { Costos } from './vistas/Costos.tsx'
 import { CLAVE_RECORRIDO, Recorrido, type ModoRecorrido } from './vistas/Recorrido.tsx'
 import { Seguimiento } from './vistas/Seguimiento.tsx'
 import { abrirChat, useChatActual, useChatsRecientes } from './ui/chats.ts'
@@ -69,6 +70,7 @@ const GRUPOS: { titulo: string; items: Herramienta[] }[] = [
     titulo: 'Tu empresa',
     items: [
       { to: '/perfil', icono: 'perfil', texto: 'Mi empresa', activa: (r) => r === '/perfil', tour: 'empresa-nav', insignia: 'mop' },
+      { to: '/costos', icono: 'presupuesto', texto: 'Costos de mi empresa', activa: (r) => r === '/costos', tour: 'costos-nav' },
       { to: '/conectar', icono: 'ia', texto: 'Conecta tu IA', activa: (r) => r === '/conectar', tour: 'conectar-ia' },
     ],
   },
@@ -339,6 +341,7 @@ createRoot(document.getElementById('root')!).render(
           <Route path="seguimiento" element={<Seguimiento />} />
           <Route path="explorar" element={<BandejaGlass />} />
           <Route path="perfil" element={<PerfilVista />} />
+          <Route path="costos" element={<Costos />} />
           <Route path="conectar" element={<ConectarIA />} />
           <Route path="consulta" element={null} />
           <Route path="postulacion" element={<Postulacion />} />

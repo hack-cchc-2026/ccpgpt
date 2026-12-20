@@ -79,9 +79,23 @@ Cada resultado dice en `coincidencias` en qué campo calzó cada término; si ni
 | Buscar y abrir | `pedido_enrutar`, `licitaciones_buscar`, `licitacion_descargar`, `carpeta_licitaciones`, `casos_listar`, `caso_abrir`, `licitacion_ver`, `oportunidad_guardar` |
 | Historia | `proyecto_historial`, `seia_expediente` |
 | Cliente y competidores | `cliente_analizar`, `cliente_datos`, `cliente_patrones_ver`, `cliente_patrones_registrar`, `competidores_posibles`, `competidores_analizar` |
-| Precio y riesgo | `presupuesto_actualizar`, `mercado_consultar`, `riesgo_hibrido_evaluar`, `riesgo_informe_generar`, `diagnostico_armar` |
+| Precio y riesgo | `presupuesto_actualizar`, `empresa_costos`, `mercado_consultar`, `riesgo_hibrido_evaluar`, `riesgo_informe_generar`, `diagnostico_armar` |
 | Admisibilidad y postulación | `oferta_revisar_admisibilidad`, `mop_vigencia_verificar`, `renac_verificar`, `postulacion_evaluar_ofertante`, `postulacion_preparar` |
 | Revisión de bases | `docs_buscar`, `docs_leer_pagina`, `itemizado_ver`, `dato_validar`, `hallazgo_registrar`, `candidato_descartar`, `hallazgos_ver`, `foro_respuestas` |
+
+### Costos de la empresa
+
+`empresa_costos` guarda la estructura de costos de la constructora: composición del costo directo
+(materiales, mano de obra, equipos, subcontratos), gastos generales, utilidad, costo directo total
+y sus APU por partida (código del itemizado + costo unitario). Los APU se pueden escribir o importar
+desde una planilla CSV o Excel (`accion=importar`, con columnas de código y costo unitario).
+
+Con una estructura guardada (o pasada en `estructura_costos`), `presupuesto_actualizar`,
+`riesgo_hibrido_evaluar` y `diagnostico_armar` devuelven `cruce_estructura_costos`: costo de la
+empresa partida por partida contra el precio oficial actualizado, partidas que no cubren costo
+más gastos generales, costo total y precio mínimo con utilidad frente al presupuesto. El costo, el
+peso de materiales y la utilidad de la empresa reemplazan los supuestos fijos (costo = 88 % del
+presupuesto, 55 % materiales, margen meta 8 %). Lo que no viene de la empresa se marca como supuesto.
 
 ## Conectarlo
 

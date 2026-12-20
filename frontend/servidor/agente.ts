@@ -837,6 +837,22 @@ export function crearPuente(opciones: Opciones) {
         return json(res, conError ? 422 : 200, r)
       }
 
+      // GET /api/costos · PUT /api/costos {estructura} · DELETE /api/costos · POST /api/costos/importar {nombre, base64, fecha_costos}
+      // Estructura de costos de la empresa: la misma que guarda empresa_costos en el conector.
+      if (partes[1] === 'costos' && (partes.length === 2 || (partes.length === 3 && partes[2] === 'importar'))) {
+        let entrada: Record<string, unknown>
+        if (partes.length === 3) {
+          if (req.method !== 'POST') return json(res, 405, { error: 'Método no permitido' })
+          const c = await leerCuerpo(req)
+          entrada = { op: 'importar', nombre: c.nombre, base64: c.base64, fecha_costos: c.fecha_costos }
+        } else if (req.method === 'GET') entrada = { op: 'ver' }
+        else if (req.method === 'PUT') entrada = { op: 'definir', estructura: (await leerCuerpo(req)).estructura, reemplazar: true }
+        else if (req.method === 'DELETE') entrada = { op: 'borrar' }
+        else return json(res, 405, { error: 'Método no permitido' })
+        const r = await correrRiesgo({ ...entrada, accion: 'costos' })
+        return json(res, r && typeof r === 'object' && !Array.isArray(r) && 'error' in r ? 422 : 200, r)
+      }
+
       // POST /api/chat/sesiones {cliente?}: crea una sesión conversacional multi-turno
       if (req.method === 'POST' && partes[1] === 'chat' && partes[2] === 'sesiones' && partes.length === 3) {
         const { cliente = 'claude-code' } = await leerCuerpo(req)

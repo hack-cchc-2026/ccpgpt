@@ -1692,6 +1692,7 @@ def evaluar_riesgo_hibrido(
     tasa_exigencia_anual_pct: float = 15.0,
     desfase_pago_meses: int = 1,
     retencion_pct: float = 0.05,
+    origen_costo_base: str | None = None,
 ) -> dict:
     """Combina M7 + Logit brecha O1 + Monte Carlo con acoplamiento de colas + P(ganar) calibrado."""
     presupuesto_actualizado_clp = _validar_finito("presupuesto_actualizado_clp", presupuesto_actualizado_clp)
@@ -2060,7 +2061,7 @@ def evaluar_riesgo_hibrido(
             "costo_esperado_base_clp": round(costo_base),
             "costo_base_es_supuesto": costo_estimado_clp is None,
             "origen_costo_base": ("supuesto_ratio_presupuesto" if costo_estimado_clp is None
-                                  else "parametro_usuario"),
+                                  else (origen_costo_base or "parametro_usuario")),
             "costo_ofertar_clp": round(costo_estudiar),
             "plazo_meses": plazo_meses,
             "tipo_contrato": tipo_contrato,
@@ -2128,6 +2129,7 @@ def evaluar_riesgo_hibrido_caso(
     tasa_exigencia_anual_pct: float = 15.0,
     desfase_pago_meses: int = 1,
     retencion_pct: float = 0.05,
+    origen_costo_base: str | None = None,
 ) -> dict:
     """Pipeline completo sobre una licitación indexada: Presupuesto al Presente → M7 + Monte Carlo.
 
@@ -2181,6 +2183,7 @@ def evaluar_riesgo_hibrido_caso(
         tasa_exigencia_anual_pct=tasa_exigencia_anual_pct,
         desfase_pago_meses=desfase_pago_meses,
         retencion_pct=retencion_pct,
+        origen_costo_base=origen_costo_base,
     )
 
     return {
