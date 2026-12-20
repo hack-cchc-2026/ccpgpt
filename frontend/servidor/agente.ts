@@ -1,7 +1,8 @@
 /**
  * Puente local entre el frontend y el harness del agente (ver docs/contrato-puente.md).
  *
- * Es un middleware del servidor de Vite: no hay backend aparte. Lanza el agente como un
+ * Es un middleware: en desarrollo lo monta el servidor de Vite (puenteAgente) y en la app
+ * empaquetada lo sirve servidor.ts, un servidor Node propio. Lanza el agente como un
  * comando, lee la base SQLite que el agente va escribiendo y se la transmite al navegador
  * por SSE. También expone las fotos descargadas por el conector MCP (`fotos/`) junto con
  * sus hallazgos y candidatos en `estado/conector.sqlite`. La clave de Anthropic nunca pasa
@@ -22,10 +23,13 @@ const execFileAsync = promisify(execFile)
 export type ModoCliente = 'vivo' | 'repetir' | 'simulado'
 export type OrigenCaso = 'evals' | 'conector'
 
-interface Opciones {
+export interface Opciones {
   raiz: string // raíz del repo (donde están agente/, evals/, fotos/ y estado/)
   python: string
   simulado: boolean // habilita el agente simulado (solo para desarrollar la interfaz)
+  // carpeta de los scripts de Python del panel (memoria.py, puente_motor.py…). Por defecto, junto a este
+  // archivo; en la app instalada viven dentro de la copia de Blueprint, porque calculan la raíz desde su ubicación.
+  dirScripts?: string
 }
 
 interface Corrida {
@@ -360,6 +364,8 @@ export function crearPuente(opciones: Opciones) {
       cliente === 'simulado'
         ? spawn(process.execPath, [path.join(import.meta.dirname, 'agente_simulado.mjs'), db, resultado, caso, modulo], {
             cwd: opciones.raiz,
+            // dentro de la app de escritorio process.execPath es Electron: así corre como Node y no abre otra ventana
+            env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
           })
         : spawn(
             opciones.python,
@@ -669,7 +675,7 @@ export function crearPuente(opciones: Opciones) {
   /** Memoria del agente (memoria.py → estado/memoria.sqlite): lee y guarda lo que produce el panel. */
   function correrMemoria(entrada: Record<string, unknown>): Promise<any> {
     return new Promise((resolver, rechazar) => {
-      const p = spawn(opciones.python, [path.join(import.meta.dirname, 'memoria.py')], { cwd: opciones.raiz })
+      const p = spawn(opciones.python, [path.join(opciones.dirScripts ?? import.meta.dirname, 'memoria.py')], { cwd: opciones.raiz })
       let out = ''
       let err = ''
       const reloj = setTimeout(() => p.kill(), 20_000)
@@ -688,7 +694,7 @@ export function crearPuente(opciones: Opciones) {
   correrMemoria({ op: 'cerrar_huerfanas' }).catch(() => {})
 
   /** Análisis del cliente (cliente_panel.py): panel, documento y planilla desde lo guardado. */
-  const lanzarCliente = () => spawn(opciones.python, [path.join(import.meta.dirname, 'cliente_panel.py')], {
+  const lanzarCliente = () => spawn(opciones.python, [path.join(opciones.dirScripts ?? import.meta.dirname, 'cliente_panel.py')], {
     cwd: opciones.raiz, env: { ...process.env, PYTHONPATH: opciones.raiz, PYTHONUTF8: '1' },
   })
   function correrCliente(entrada: Record<string, unknown>): Promise<any> {
@@ -744,7 +750,7 @@ export function crearPuente(opciones: Opciones) {
 
   function correrRiesgo(entrada: unknown, limiteMs = 30_000): Promise<unknown> {
     return new Promise((resolver, rechazar) => {
-      const p = spawn(opciones.python, [path.join(import.meta.dirname, 'puente_motor.py')], {
+      const p = spawn(opciones.python, [path.join(opciones.dirScripts ?? import.meta.dirname, 'puente_motor.py')], {
         cwd: opciones.raiz,
         env: { ...process.env, PYTHONPATH: opciones.raiz },
       })
