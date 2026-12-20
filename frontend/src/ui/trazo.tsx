@@ -36,8 +36,8 @@ export function TrazoPensando() {
           {/* En coordenadas de la grilla: una recta horizontal no tiene alto y con «objectBoundingBox» perdería el color. */}
           <linearGradient id={`plata-${id}`} gradientUnits="userSpaceOnUse" x1="5" y1="4" x2="19" y2="20">
             <stop offset="0" stopColor="#ffffff" />
-            <stop offset=".55" stopColor="#d4d7dd" />
-            <stop offset="1" stopColor="#8f949d" />
+            <stop offset=".55" stopColor="#b9c6de" />
+            <stop offset="1" stopColor="#8aa8df" />
           </linearGradient>
           <radialGradient id={`brillo-${id}`} cx=".35" cy=".3" r=".8">
             <stop offset="0" stopColor="#ffffff" />

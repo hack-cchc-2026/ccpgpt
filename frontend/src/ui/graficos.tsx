@@ -1,14 +1,14 @@
 /**
  * Gráficos de lectura: pocos, delgados y dentro del texto que explican.
  * Regla de color: un elemento destacado en el tono del modo (--modo) y el contexto en gris.
- * Gris #707279 y los dos tonos de modo validados contra la superficie oscura (contraste ≥ 3:1, ΔE ≥ 23).
+ * Gris #6b7388 y los dos tonos de modo validados contra la superficie oscura (contraste ≥ 3:1, ΔE ≥ 23).
  */
 import { useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { ICONO_SEV } from '../formato.ts'
 import type { Hallazgo } from '../api.ts'
 
-const GRIS = '#707279'
+const GRIS = '#6b7388'
 const ANILLO = 'var(--chart-surface)'
 
 function useAncho<T extends HTMLElement>() {

@@ -1,21 +1,25 @@
-/* Prueba de estilo «liquid glass» gris/negro sobre el sistema del kit (system.css + motion.css).
-   Criterio: una cosa protagonista por pantalla; el vidrio solo en los contenedores principales;
+/* Gama de la presentación (pitch) sobre el sistema del kit (system.css + motion.css): azul noche,
+   plata azulada, tarjetas azul profundo y Antonio fina en títulos y cifras.
+   Criterio: una cosa protagonista por pantalla; la placa solo en los contenedores principales;
    lo secundario en gris, a un clic o en un title. */
 
 :root {
-  --glass: color-mix(in oklab, var(--ink) 5%, transparent);
-  --glass-hi: color-mix(in oklab, var(--ink) 8.5%, transparent);
-  --glass-edge: color-mix(in oklab, var(--ink) 10%, transparent);
-  --glass-rim: color-mix(in oklab, white 18%, transparent);
-  --glass-blur: blur(28px) saturate(150%);
+  --glass: rgb(12 15 24 / .82);
+  --glass-hi: rgb(26 35 58 / .82);
+  --glass-edge: rgb(185 198 222 / .18);
+  --glass-rim: rgb(255 255 255 / .08);
+  --glass-blur: blur(18px);
+  --line: rgb(185 198 222 / .14);
+  --azul: #7cb3ff;
   --sombra: 0 24px 60px -28px rgb(0 0 0 / .85), 0 2px 6px -2px rgb(0 0 0 / .5);
   --alta: #f0806f;
-  --media: #e3b866;
-  --baja: #a4a7ae;
-  --ok: #8fd1a8;
+  --media: #e6c97a;
+  --baja: #9aa3b4;
+  --ok: #9fd8b2;
   --ease-ui: cubic-bezier(.2, .8, .2, 1);
 }
 
+html { color-scheme: dark; scrollbar-color: rgb(185 198 222 / .28) transparent; }
 body { background: var(--bg); color: var(--ink); font-family: var(--font-text); min-height: 100svh; }
 button { font: inherit; color: inherit; }
 
@@ -23,14 +27,13 @@ button { font: inherit; color: inherit; }
 .fondo {
   position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none;
   background:
-    radial-gradient(50% 45% at 80% 0%, #3a3d44 0%, transparent 70%),
-    radial-gradient(40% 40% at 30% 30%, #202227 0%, transparent 70%),
-    radial-gradient(45% 40% at 10% 95%, #25272c 0%, transparent 70%),
-    #060607;
+    radial-gradient(60% 46% at 64% 0%, rgb(86 146 255 / .12) 0%, transparent 76%),
+    radial-gradient(circle at 1px 1px, rgb(185 198 222 / .05) 1px, transparent 0) 0 0 / 28px 28px,
+    radial-gradient(120% 80% at 50% 86%, #141a29 0%, var(--bg) 62%);
 }
 .fondo::before, .fondo::after { content: ""; position: absolute; border-radius: 50%; filter: blur(70px); }
-.fondo::before { width: 620px; height: 420px; right: 4%; top: -120px; background: #555962; opacity: .45; }
-.fondo::after { width: 520px; height: 380px; left: 26%; top: 38%; background: #34363c; opacity: .4; }
+.fondo::before { width: 620px; height: 420px; right: 4%; top: -120px; background: #22345c; opacity: .4; }
+.fondo::after { width: 520px; height: 380px; left: 26%; top: 38%; background: #18223a; opacity: .45; }
 .fondo__grano {
   position: absolute; inset: -50%; opacity: .06; mix-blend-mode: overlay;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
@@ -39,7 +42,7 @@ button { font: inherit; color: inherit; }
 /* ---------- el material ---------- */
 .vidrio {
   position: relative;
-  background: linear-gradient(180deg, var(--glass-hi), var(--glass) 40%);
+  background: linear-gradient(165deg, var(--glass-hi), var(--glass));
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
   border: 1px solid var(--glass-edge);
@@ -171,7 +174,7 @@ button { font: inherit; color: inherit; }
 
 /* ---------- encabezado ---------- */
 .encabezado { padding-top: 8px; }
-.encabezado h1 { font-size: 40px; line-height: 1.05; letter-spacing: -.035em; font-weight: 400; }
+.encabezado h1 { font-family: "Antonio", var(--font-display); font-size: 46px; line-height: 1.08; letter-spacing: -.005em; font-weight: 200; }
 .encabezado p { color: var(--muted); margin-top: 8px; font-size: 15px; }
 .encabezado--caso { display: flex; align-items: flex-end; gap: 32px; }
 .encabezado--caso h1 { font-size: 30px; margin-top: 12px; max-width: 26ch; text-wrap: balance; }
@@ -324,8 +327,8 @@ a.agente-estado { transition: color 150ms var(--ease-ui); }
 .ficha-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
 .tarjeta { padding: 22px 24px; }
 .tarjeta--angosta { max-width: 720px; }
-.tarjeta__t { font-size: 15px; font-weight: 500; letter-spacing: -.01em; margin-bottom: 14px; display: flex; gap: 10px; align-items: baseline; }
-.tarjeta__t .tenue { font-size: 13px; font-weight: 400; }
+.tarjeta__t { font-family: "Antonio", var(--font-display); font-size: 21px; line-height: 1.15; font-weight: 300; letter-spacing: .005em; margin-bottom: 14px; display: flex; gap: 10px; align-items: baseline; }
+.tarjeta__t .tenue { font-family: var(--font-text); font-size: 13px; font-weight: 400; }
 .texto { font-size: 14.5px; line-height: 1.6; color: color-mix(in oklab, var(--ink) 82%, var(--muted)); max-width: 62ch; }
 .texto b { color: var(--ink); font-weight: 500; }
 .texto + .histo, .cifra-grande + .texto { margin-top: 16px; }
@@ -335,7 +338,7 @@ a.agente-estado { transition: color 150ms var(--ease-ui); }
 .aviso--caja b { color: var(--ink); font-weight: 500; }
 
 .cifra-grande { display: flex; flex-direction: column; gap: 4px; }
-.cifra-grande__n { font: 400 40px/1 var(--font-display); letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+.cifra-grande__n { font: 200 48px/1 "Antonio", var(--font-display); letter-spacing: -.005em; font-variant-numeric: tabular-nums; }
 .cifra-grande .tenue { font-size: 13px; }
 
 /* calendario */
@@ -372,7 +375,7 @@ a.agente-estado { transition: color 150ms var(--ease-ui); }
 .indicadores-lista > div { padding: 14px 0; border-top: 1px solid var(--line); display: grid; grid-template-columns: 1fr auto; align-items: baseline; column-gap: 16px; }
 .indicadores-lista > div:first-child { border-top: 0; padding-top: 0; }
 .indicadores-lista dt { font-size: 14px; }
-.indicadores-lista dd { margin: 0; font: 400 26px/1 var(--font-display); letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.indicadores-lista dd { margin: 0; font: 300 30px/1 "Antonio", var(--font-display); letter-spacing: 0; font-variant-numeric: tabular-nums; }
 .indicadores-lista .nota { grid-column: 1 / -1; margin-top: 4px; }
 
 .requisitos { list-style: none; margin: 0; padding: 0; }
@@ -415,13 +418,13 @@ a.agente-estado { transition: color 150ms var(--ease-ui); }
 .btn:disabled { opacity: .4; pointer-events: none; }
 
 /* ================================================================ identidad por modo
-   Mandante: azul frío (quien licita). Ofertante: arena cálida (quien postula).
+   Mandante: azul frío (quien licita). Ofertante: la plata azulada del pitch (quien postula).
    El tinte va en el fondo y en los indicadores de "dónde estoy", nunca en las severidades. */
-html { --modo: #d4d7dd; --modo-fondo: #555962; }
+html { --modo: #b9c6de; --modo-fondo: #22345c; }
 html[data-perfil="mandante"] { --modo: #9dbbe6; --modo-fondo: #3d5f94; }
-html[data-perfil="ofertante"] { --modo: #e2c9a0; --modo-fondo: #6e5432; }
+html[data-perfil="ofertante"] { --modo: #b9c6de; --modo-fondo: #22345c; }
 
-.fondo::before { background: var(--modo-fondo); opacity: .55; transition: background-color 700ms var(--ease-ui); }
+.fondo::before { background: var(--modo-fondo); opacity: .4; transition: background-color 700ms var(--ease-ui); }
 .fondo { transition: background 700ms var(--ease-ui); }
 
 .identidad { display: flex; gap: 10px; align-items: flex-start; margin: 0 4px 18px; padding: 10px 12px; border-radius: 12px;
@@ -437,7 +440,7 @@ html[data-perfil="ofertante"] { --modo: #e2c9a0; --modo-fondo: #6e5432; }
 .pestanas .pestana[aria-selected="true"] .pestana__n { color: var(--modo); }
 
 /* ================================================================ gráficos de lectura */
-:root { --chart-surface: #17171a; }
+:root { --chart-surface: #121726; }
 .grafico { position: relative; width: 100%; margin-top: 14px; }
 .grafico svg { display: block; overflow: visible; }
 .grafico__eje { stroke: color-mix(in oklab, var(--ink) 18%, transparent); stroke-width: 1; }
@@ -453,7 +456,7 @@ html[data-perfil="ofertante"] { --modo: #e2c9a0; --modo-fondo: #6e5432; }
 .grafico g:focus-visible .grafico__punto { stroke: var(--ink); }
 
 .punta { position: fixed; z-index: 50; transform: translate(-50%, calc(-100% - 10px)); pointer-events: none; max-width: 280px;
-  padding: 8px 11px; border-radius: 10px; background: rgba(24, 24, 28, .92); backdrop-filter: blur(16px) saturate(140%);
+  padding: 8px 11px; border-radius: 10px; background: rgba(18, 23, 38, .95); backdrop-filter: blur(16px) saturate(140%);
   box-shadow: 0 10px 30px rgba(0,0,0,.45), inset 0 0 0 1px rgba(255,255,255,.08); font-size: 12.5px; line-height: 1.4;
   display: flex; flex-direction: column; gap: 2px; animation: punta-in 140ms var(--ease-ui); }
 .punta b { font-weight: 500; color: var(--ink); font-variant-numeric: tabular-nums; }
@@ -509,7 +512,7 @@ button.ranking__fila:hover, button.ranking__fila.activo { background: color-mix(
 .leyenda-sev li { display: flex; align-items: center; gap: 6px; }
 
 /* el histograma usa el mismo gris de contexto y el tono del modo */
-.histo__barras > span:not(.histo__marca) { background: #707279; opacity: .55; }
+.histo__barras > span:not(.histo__marca) { background: #6b7388; opacity: .55; }
 .histo__barras > span.bajo { background: var(--modo); opacity: .8; }
 .histo__marca { background: var(--ink); }
 .histo__marca b { color: var(--ink); }
@@ -689,7 +692,7 @@ button.ranking__fila:hover, button.ranking__fila.activo { background: color-mix(
   background: color-mix(in oklab, #05060a 62%, transparent); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
   animation: desvanecer 300ms ease both; }
 .tut { width: min(920px, 100%); border-radius: 18px; overflow: hidden; outline: none; color: var(--ink);
-  background: linear-gradient(180deg, #16181f, #101218); border: 1px solid rgba(255,255,255,.09);
+  background: linear-gradient(180deg, #182034, #0c0f18); border: 1px solid rgba(255,255,255,.09);
   box-shadow: 0 40px 120px -20px rgba(0,0,0,.7), inset 0 1px 0 rgba(255,255,255,.06);
   animation: tut-abre 520ms var(--m-ease-enter) both; }
 @keyframes tut-abre { from { opacity: 0; transform: translateY(18px) scale(.97); } }
@@ -701,7 +704,7 @@ button.ranking__fila:hover, button.ranking__fila.activo { background: color-mix(
 .tut__cerrar:hover { background: rgba(255,255,255,.07); color: var(--ink); }
 
 .tut__escenario { position: relative; aspect-ratio: 16 / 8.6; container-type: size; overflow: hidden;
-  background: radial-gradient(90% 70% at 50% 0%, #1b2030 0%, #0e1016 70%); border-bottom: 1px solid rgba(255,255,255,.06); }
+  background: radial-gradient(90% 70% at 50% 0%, #1b2030 0%, #0c0f18 70%); border-bottom: 1px solid rgba(255,255,255,.06); }
 .tut-escena { position: absolute; inset: 0; font-size: clamp(10px, 1.55cqw, 14px); }
 .tut-escena > * { position: absolute; margin: 0; }
 .tut__texto { padding: 18px 24px 6px; animation: entrar 420ms var(--m-ease-enter) both; }
@@ -795,7 +798,7 @@ button.ranking__fila:hover, button.ranking__fila.activo { background: color-mix(
 
 /* 4 · entrega */
 .tut-pagina { left: 6%; top: 9%; width: 34%; height: 82%; border-radius: 10px; background: #f1f2f4; padding: 3cqw 2.6cqw; }
-.tut-pagina .tut-linea { background: #d4d7dd; }
+.tut-pagina .tut-linea { background: #cfd7e6; }
 .tut-pagina__cab { display: block; color: #6b6e76; font-size: .78em; }
 .tut-marcador { position: absolute; left: 2.6cqw; right: 2.6cqw; top: 58%; height: 1.5em; border-radius: 3px; background: rgba(240,190,60,.55); mix-blend-mode: multiply; transform-origin: left; animation: tut-carga 700ms var(--m-ease-io) both; }
 .tut-hallazgo { left: 46%; top: 9%; width: 48%; height: 82%; border-radius: 14px; padding: 2.2cqw 2.4cqw; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.09); animation: tut-in 420ms var(--m-ease-enter) both; }
@@ -993,7 +996,7 @@ button.ranking__fila:hover, button.ranking__fila.activo { background: color-mix(
 .riesgo__cifra { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--line); }
 .riesgo__cifra--destacada { border-color: color-mix(in oklab, var(--ink) 40%, transparent); background: color-mix(in oklab, var(--ink) 5%, transparent); }
 .riesgo__cifra-t { font-size: 12.5px; color: var(--muted); }
-.riesgo__cifra-n { font: 400 28px/1 var(--font-display); letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.riesgo__cifra-n { font: 300 32px/1 "Antonio", var(--font-display); letter-spacing: 0; font-variant-numeric: tabular-nums; }
 .riesgo__cifra .nota { margin-top: 0; }
 .riesgo__esqueleto { height: 220px; margin-top: 16px; border-radius: 14px; background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--ink) 6%, transparent), transparent) 0 0 / 200% 100%; animation: riesgo-brillo 1.4s linear infinite; }
 @keyframes riesgo-brillo { to { background-position: -200% 0; } }
@@ -1321,6 +1324,11 @@ button.ranking__fila:hover, button.ranking__fila.activo { background: color-mix(
   font-weight: 400;
   margin: 0;
   text-wrap: balance;
+  font-family: "Antonio", var(--font-display);
+  font-size: 34px;
+  font-weight: 200;
+  line-height: 1.15;
+  letter-spacing: 0;
 }
 .chat-bienvenida .texto { margin: 0; color: var(--muted); font-size: 14.5px; line-height: 1.55; max-width: 62ch; }
 .chat-ejemplos {
@@ -2157,7 +2165,7 @@ button.ranking__fila:hover, button.ranking__fila.activo { background: color-mix(
   gap: 16px;
   flex-wrap: wrap;
 }
-.seg-cab__izq h1 { margin: 0; font-size: clamp(26px, 3vw, 34px); font-weight: 400; letter-spacing: -.02em; }
+.seg-cab__izq h1 { margin: 0; font-family: "Antonio", var(--font-display); font-size: clamp(34px, 3.4vw, 46px); line-height: 1.08; font-weight: 200; letter-spacing: -.005em; }
 .seg-resumen-linea { margin: 6px 0 0; font-size: 13.5px; color: var(--muted); }
 .seg-resumen-linea b { color: var(--ink); font-weight: 500; }
 .seg-resumen-link {
@@ -2634,7 +2642,7 @@ button.ranking__fila:hover, button.ranking__fila.activo { background: color-mix(
   font-size: 13px;
   font-weight: 600;
   color: var(--muted);
-  background: #141518;
+  background: #121726;
   border: 2px solid color-mix(in oklab, var(--ink) 20%, transparent);
   margin-bottom: 4px;
   transition: border-color 180ms var(--ease-ui), background-color 180ms var(--ease-ui), color 180ms var(--ease-ui), box-shadow 180ms var(--ease-ui), transform 180ms var(--ease-ui);
@@ -2645,17 +2653,17 @@ button.ranking__fila:hover, button.ranking__fila.activo { background: color-mix(
 }
 .roadmap__nodo.is-ok .roadmap__circulo {
   border-color: var(--ok);
-  background: color-mix(in oklab, var(--ok) 16%, #141518);
+  background: color-mix(in oklab, var(--ok) 16%, #121726);
   color: var(--ok);
 }
 .roadmap__nodo.is-media .roadmap__circulo {
   border-color: var(--media);
-  background: color-mix(in oklab, var(--media) 14%, #141518);
+  background: color-mix(in oklab, var(--media) 14%, #121726);
   color: var(--media);
 }
 .roadmap__nodo.is-alta .roadmap__circulo {
   border-color: var(--alta);
-  background: color-mix(in oklab, var(--alta) 16%, #141518);
+  background: color-mix(in oklab, var(--alta) 16%, #121726);
   color: var(--alta);
 }
 .roadmap__nodo.is-activo .roadmap__circulo {
@@ -2795,7 +2803,7 @@ button.ranking__fila:hover, button.ranking__fila.activo { background: color-mix(
 .ayuda:hover, .ayuda:focus-visible { color: var(--ink); }
 .ayuda:focus-visible { outline: 2px solid var(--modo); outline-offset: -2px; }
 .ayuda__globo { position: fixed; z-index: 90; width: min(300px, calc(100vw - 24px)); padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px;
-  background: #1c1c1f; color: var(--ink); font-size: 13px; line-height: 1.5; box-shadow: 0 12px 32px rgb(0 0 0 / .45); transform: translateX(-50%); pointer-events: none; }
+  background: #161e31; color: var(--ink); font-size: 13px; line-height: 1.5; box-shadow: 0 12px 32px rgb(0 0 0 / .45); transform: translateX(-50%); pointer-events: none; }
 .ayuda__globo--arriba { transform: translate(-50%, -100%); }
 .ayuda__globo p { margin: 0; }
 .ayuda__globo .ayuda__fuente { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
@@ -2816,8 +2824,8 @@ button.ranking__fila:hover, button.ranking__fila.activo { background: color-mix(
 .apiladas__barra span { flex-basis: 0; min-height: 2px; }
 .apiladas__barra span:first-child { border-radius: 4px 4px 0 0; }
 .apiladas__s--modo { background: var(--modo); }
-.apiladas__s--gris { background: #707279; }
-.apiladas__s--contorno { box-shadow: inset 0 0 0 1px #707279; }
+.apiladas__s--gris { background: #6b7388; }
+.apiladas__s--contorno { box-shadow: inset 0 0 0 1px #6b7388; }
 .apiladas__t { position: absolute; bottom: -20px; font: 400 12px/1 var(--font-mono); color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { .apiladas__barra { animation: none; } }
 
