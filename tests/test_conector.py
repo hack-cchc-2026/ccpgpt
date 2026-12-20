@@ -532,3 +532,10 @@ def test_bip_sin_conexion_dice_que_es_del_bip(monkeypatch):
     monkeypatch.setattr(Sesion, "proyecto", caido)
     _, [(texto, error)] = conversar([("proyecto_historial", {"consulta": "hospital de castro"})])
     assert error and _es_aviso_de_conexion(texto, "el BIP"), texto
+
+
+@pytest.mark.parametrize("nombre", ["licitacion_descargar", "oportunidad_guardar", "foro_respuestas"])
+def test_codigo_que_no_es_texto_es_error_de_la_llamada_no_interno(tmp_path, nombre):
+    # Antes un «codigo» numérico caía como «error interno» y la IA no sabía qué corregir.
+    texto, error = servidor.ejecutar(Sesion(tmp_path / "c.sqlite", ocr=(None, None)), nombre, {"codigo": 123})
+    assert error and texto == "«codigo» debe ser texto."
