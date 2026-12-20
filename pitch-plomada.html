@@ -7,7 +7,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#0a0c12" />
+    <meta name="theme-color" content="#060607" />
     <title>Blueprint · Pitch Hack CChC 2026</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -999,10 +999,161 @@
         .piezas__lineas path { animation: none; stroke-dashoffset: 0; }
         .linea__hito, .garantia { transform: none; }
       }
+
+      /* ════════ Liquid glass: el mismo material de la app (frontend/src/estilo.css) ════════
+         Fondo gris con luces difusas, que el vidrio refracta; el vidrio va solo en los contenedores
+         principales. Todo lo de este bloque pisa los estilos de arriba. */
+      :root {
+        --pf: #060607;
+        --inicio-fondo: #0b0c0e;
+        --pi: #f1f2f4;
+        --pm: #a3a7b0;
+        --pa: #c9cfda;
+        --pl: rgba(241, 242, 244, 0.13);
+        --glass: rgba(241, 242, 244, 0.05);
+        --glass-hi: rgba(241, 242, 244, 0.1);
+        --glass-edge: rgba(241, 242, 244, 0.13);
+        --glass-rim: rgba(255, 255, 255, 0.24);
+        --glass-blur: blur(28px) saturate(150%);
+        --sombra: 0 24px 60px -28px rgba(0, 0, 0, 0.85), 0 2px 6px -2px rgba(0, 0, 0, 0.5);
+      }
+      .pitch {
+        background:
+          radial-gradient(50% 45% at 80% 0%, #3a3d44 0%, transparent 70%),
+          radial-gradient(40% 40% at 30% 30%, #202227 0%, transparent 70%),
+          radial-gradient(45% 40% at 10% 95%, #2b2e35 0%, transparent 70%),
+          var(--pf);
+      }
+      .fondo { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+      .fondo::before, .fondo::after { content: ""; position: absolute; border-radius: 50%; filter: blur(70px); }
+      .fondo::before { width: 42vw; height: 46vh; right: 4%; top: -14vh; background: #5d626d; opacity: 0.45; }
+      .fondo::after { width: 36vw; height: 44vh; left: 24%; top: 42%; background: #3d4048; opacity: 0.45; }
+      /* Si la escena entera se desvaneciera, el vidrio no vería el fondo hasta el final: entra cada pieza por su cuenta */
+      .escena { animation: none; }
+      .d--linea > .antetitulo, .cifra > .antetitulo { animation: sube 700ms var(--pe) both; }
+
+      .vidrio, .linea, .sol-card, .flujo__lienzo, .entel__grid, .notas {
+        position: relative;
+        background: linear-gradient(180deg, var(--glass-hi), var(--glass) 40%);
+        -webkit-backdrop-filter: var(--glass-blur);
+        backdrop-filter: var(--glass-blur);
+        border: 1px solid var(--glass-edge);
+        border-radius: 24px;
+        box-shadow: inset 0 1px 0 var(--glass-rim), inset 0 -1px 0 rgba(0, 0, 0, 0.35), var(--sombra);
+      }
+      .vidrio::after, .sol-card::after, .flujo__lienzo::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        pointer-events: none;
+        background:
+          linear-gradient(90deg, transparent 10%, rgba(255, 255, 255, 0.32) 50%, transparent 90%) top / 100% 1px no-repeat,
+          radial-gradient(60% 50% at 18% 0%, rgba(255, 255, 255, 0.07), transparent 100%);
+      }
+      .vidrio--capsula, .harness-pills li, .demo-btn, .sello, .entel__n {
+        border: 1px solid var(--glass-edge);
+        border-radius: 999px;
+        background: linear-gradient(180deg, rgba(241, 242, 244, 0.14), rgba(241, 242, 244, 0.05) 60%);
+        -webkit-backdrop-filter: blur(18px) saturate(150%);
+        backdrop-filter: blur(18px) saturate(150%);
+        box-shadow: inset 0 1px 0 var(--glass-rim), inset 0 -1px 0 rgba(0, 0, 0, 0.3), 0 14px 34px -18px rgba(0, 0, 0, 0.8);
+      }
+
+      /* Portada, caso y cierre: placas sobre el grabado */
+      .d--titulo .bajada { display: inline-block; padding: 0.62em 1.4em; color: var(--pi); text-shadow: none; }
+      .d--foto .d__pie { position: absolute; padding: 2.6vh 2.4vw 2.8vh; animation: sube 800ms var(--pe) both; }
+      .d--foto .d__pie > * { animation: none; }
+      .d--cierre .cierre__placa { display: inline-block; padding: 3.2vh 3.4vw; }
+      .d--cierre .d__centro { text-shadow: none; }
+
+      /* Línea de tiempo */
+      .linea { width: 90vw; padding: 4.4vh 1.2vw 4.4vh 2.2vw; animation: sube 700ms var(--pe) 120ms both; }
+      .linea::before { left: 2.2vw; right: 2.2vw; top: calc(4.4vh + 7px); background: rgba(241, 242, 244, 0.22); }
+      .linea__punto { background: #2a2c31; box-shadow: 0 0 0 4px rgba(241, 242, 244, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.4); }
+      .linea__hito span:last-child { display: block; color: #b4b8c1; }
+
+      /* Cifras: el número queda libre y su lectura va en la placa */
+      .cifra:not(.cifra--billon) { grid-template-rows: auto; align-items: center; }
+      .cifra:not(.cifra--billon) .cifra__n { grid-row: auto; }
+      .cifra__placa { justify-self: start; padding: 4.4vh 3vw; animation: sube 900ms var(--pe) 250ms both; }
+      .cifra__placa > * { animation: none; }
+      .cifra__f { line-height: 1.45; max-width: 62ch; }
+      .cifra--billon .cifra__placa { justify-self: center; display: grid; justify-items: center; gap: 3vh; padding: 5.5vh 5vw; animation-delay: 80ms; }
+      .cifra--billon .cifra__n, .cifra--billon .cifra__f { grid-row: auto; grid-column: auto; }
+      .cifra__t { color: #d3d6dd; }
+
+      /* La causa */
+      .d--causa { grid-template-columns: 0.72fr 1.5fr; gap: 5vw; padding: 0 6vw; }
+      .paginas { width: min(24vw, 46vh, 420px); }
+      .paginas span {
+        border-color: rgba(241, 242, 244, 0.16);
+        border-radius: 10px;
+        background:
+          repeating-linear-gradient(to bottom, transparent 0 14px, rgba(241, 242, 244, 0.09) 14px 15px),
+          linear-gradient(160deg, rgba(74, 78, 88, 0.5), rgba(22, 23, 27, 0.82));
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+      }
+      .causa__texto { padding: 4.4vh 3.2vw 4vh; }
+      .causa__texto .titulo-l { font-size: min(clamp(34px, 4vw, 72px), 8vh); margin-bottom: 3vh; }
+      .causa__linea { font-size: min(clamp(15px, 1.35vw, 22px), 2.6vh); max-width: none; margin-bottom: 1.9vh; color: #c5c9d1; }
+      .causa__linea:last-child { margin-bottom: 0; }
+
+      /* La solución */
+      .d--solucion { background: radial-gradient(60% 46% at 50% 32%, rgba(150, 176, 222, 0.2) 0%, transparent 76%); }
+      .sol-card::before { z-index: 1; height: 2px; opacity: 0.85; }
+      .sol-card p { color: #c0c5ce; }
+      .sol-svg rect { fill-opacity: 0.5; }
+      .sol-svg rect[fill="#131b2e"] { fill: #5f7fb5; fill-opacity: 0.16; }
+      .sol-svg rect[fill="#12211d"] { fill: #7fb596; fill-opacity: 0.14; }
+      .sol-svg rect[fill="#1b1812"] { fill: #c9ab62; fill-opacity: 0.14; }
+
+      .sol-svg rect[rx="999"] { x: 340px; width: 480px; rx: 24px; }
+      .flujo__svg rect[rx="999"] { rx: 18px; }
+
+      /* Demo */
+      .demo-btn { color: var(--pi); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42), inset 0 -1px 0 rgba(0, 0, 0, 0.35), 0 30px 80px -30px rgba(0, 0, 0, 0.9), 0 0 90px rgba(201, 207, 218, 0.14); }
+      .demo-btn:hover { border-color: rgba(241, 242, 244, 0.4); background: linear-gradient(180deg, rgba(241, 242, 244, 0.22), rgba(241, 242, 244, 0.08) 60%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 0 120px rgba(201, 207, 218, 0.24); }
+
+      /* Equipo y Torre Entel: las fotos se montan en el vidrio */
+      .d--equipo { padding: 0 5vw; gap: 3vw; }
+      .equipo__marco { padding: 1.1vw 1.1vw 1.6vh; }
+      .equipo__foto-wrap { border-radius: 15px; border-color: rgba(241, 242, 244, 0.14); box-shadow: none; }
+      .equipo__texto { padding: 4vh 2.6vw; animation: sube 800ms var(--pe) 120ms both; }
+      .equipo__texto .titulo-l { font-size: clamp(34px, 3.7vw, 62px); }
+      .equipo__relato { max-width: none; color: #c5c9d1; }
+      .entel__grid { padding: 1.5vh 0.9vw; width: min(90vw, 112vh); border-radius: 22px; }
+      .entel__toma { border-radius: 13px; border-color: rgba(241, 242, 244, 0.14); box-shadow: none; }
+      .entel__toma--ok { border-color: rgba(241, 242, 244, 0.75); box-shadow: 0 0 0 2px rgba(241, 242, 244, 0.28); }
+      .entel__n { background: rgba(14, 15, 18, 0.5); }
+
+      /* Arquitectura: las cajas del diagrama son del mismo material */
+      .flujo__lienzo { background: radial-gradient(circle at 1px 1px, rgba(241, 242, 244, 0.07) 1px, transparent 0) 0 0 / 24px 24px, linear-gradient(180deg, var(--glass-hi), var(--glass) 40%); }
+      .flujo__pie { color: #c9cdd5; }
+      .fx-box { fill: rgba(241, 242, 244, 0.06); stroke: rgba(241, 242, 244, 0.22); }
+      .fx-box--hi { fill: rgba(124, 179, 255, 0.13); stroke: #8dbbfb; }
+      .fx-box--ok { fill: rgba(159, 216, 178, 0.12); stroke: #9fd8b2; }
+      .fx-box--bad { fill: rgba(224, 165, 143, 0.12); stroke: #e0a58f; }
+      .fx-box--soft { fill: rgba(241, 242, 244, 0.03); stroke: rgba(241, 242, 244, 0.24); }
+      .fx-s { fill: #b1b5be; }
+
+      /* Avance y notas */
+      .progreso { left: 50%; right: auto; bottom: 1.6vh; translate: -50% 0; width: 168px; height: 5px; border-radius: 999px; overflow: hidden; background: rgba(241, 242, 244, 0.12); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12); }
+      .progreso span { border-radius: 999px; }
+      .notas { position: fixed; background: linear-gradient(180deg, rgba(58, 61, 68, 0.82), rgba(20, 21, 24, 0.88)); }
+
+      /* Sin desenfoque (navegador antiguo): placas más opacas para que se lea igual */
+      @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+        .vidrio, .linea, .sol-card, .flujo__lienzo, .entel__grid { background: rgba(30, 32, 37, 0.94); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .linea, .cifra__placa, .equipo__texto, .d--foto .d__pie, .sol-card, .flujo__cab, .flujo__lienzo, .flujo__pie { animation-name: fundido; }
+      }
     </style>
   </head>
   <body>
     <main class="pitch" id="pitch">
+      <div class="fondo" aria-hidden="true"></div>
       <section class="escena" id="escena" aria-roledescription="diapositiva"></section>
       <div class="progreso" aria-hidden="true"><span id="progreso-barra"></span></div>
       <aside class="notas" id="notas" hidden>
@@ -1302,7 +1453,7 @@
                 <div class="d__centro">
                   <p class="antetitulo">Hack CChC 2026 · equipo ccpgpt</p>
                   <h1 class="titulo-xl">Blueprint</h1>
-                  <p class="bajada">Revisar una licitación cuesta minutos.</p>
+                  <p class="bajada vidrio--capsula">Revisar una licitación cuesta minutos.</p>
                 </div>
               </div>`,
           },
@@ -1312,7 +1463,7 @@
             html: () => `
               <div class="d d--foto">
                 ${BIBLIO_OBRA_HTML}
-                <div class="d__pie">
+                <div class="d__pie vidrio">
                   <p class="titulo-l">Claro Vicuña Valenzuela</p>
                   <p class="mono-chico">65 años de historia · 2.500 trabajadores · 30 obras activas</p>
                 </div>
@@ -1358,8 +1509,10 @@
             html: () => `
               <div class="cifra">
                 <p class="cifra__n"><span data-cuenta>64</span><span class="cifra__u">%</span></p>
+                <div class="cifra__placa vidrio">
                 <p class="cifra__t">de las obras grandes del MOP salen con <b>presupuesto bajo el mercado</b> (1 de cada 4 >20% corta) — multiplicando <b>4,5×</b> las desiertas (<b>27,8%</b>) y atrasando hasta <b>14 meses</b>.</p>
                 <p class="cifra__f">62.521 licitaciones (2015–2025) · Los desfases en MOP y SERVIU han crecido en 10 años</p>
+                </div>
               </div>`,
           },
           {
@@ -1369,8 +1522,10 @@
             html: () => `
               <div class="cifra">
                 <p class="cifra__n"><span data-cuenta>51</span><span class="cifra__u">%</span></p>
+                <div class="cifra__placa vidrio">
                 <p class="cifra__t">de las desiertas municipales <b>rechazaron todas las ofertas</b> por errores formales en 200 páginas — aunque en 6 de cada 10 la plata sí alcanzaba (<b>2.364 obras</b>).</p>
                 <p class="cifra__f">Plazos de 12 a 30 días para estudiar · Validado contra FNE NC-482-20</p>
+                </div>
               </div>`,
           },
           {
@@ -1379,10 +1534,12 @@
             cuenta: { hasta: 1061604516293, decimales: 0 },
             html: () => `
               <div class="cifra cifra--billon">
+                <div class="cifra__placa vidrio">
                 <p class="antetitulo">Contratos MOP expuestos sin cobertura de reajuste (882 obras)</p>
                 <p class="cifra__n">$<span data-cuenta>1.061.604.516.293</span></p>
                 <p class="cifra__t">en contratos adjudicados donde las constructoras quedaron expuestas al alza de costos (~<b>$68 mil MM</b> absorbidos del margen) — y <b>6.663 obras</b> en el país con sobrecosto sobre presupuesto.</p>
                 <p class="cifra__f">ChileCompra · 882 contratos MOP O1 (jul-2019 a ago-2021) · Serie oficial INE IPMIC</p>
+                </div>
               </div>`,
           },
           {
@@ -1392,8 +1549,10 @@
             html: () => `
               <div class="cifra">
                 <p class="cifra__n"><span class="cifra__u" style="margin-left:0;margin-right:0.04em">+</span><span data-cuenta>48,6</span><span class="cifra__u">%</span></p>
+                <div class="cifra__placa vidrio">
                 <p class="cifra__t">subieron los materiales civiles (<b>+73,5%</b> el hormigón), mientras los presupuestos desfasados <b>han ido en aumento</b> y el <b>75% del error (±21%)</b> es propio de cada obra.</p>
                 <p class="cifra__f">INE IPMIC obras civiles · Tendencia creciente 2015–2025 en MOP O1 y SERVIU (p &lt; 0,001)</p>
+                </div>
               </div>`,
           },
           {
@@ -1404,7 +1563,7 @@
                 <div class="paginas" aria-hidden="true">
                   ${Array.from({ length: 14 }, (_, i) => `<span style="--i:${i}"></span>`).join('')}
                 </div>
-                <div class="causa__texto">
+                <div class="causa__texto vidrio">
                   <p class="antetitulo" style="margin-bottom: 1.4vh; color: var(--pmalo);">No trabajes a ciegas</p>
                   <h2 class="titulo-l">Una mala decisión puede costarte la quiebra</h2>
                   <p class="causa__linea"><b>Presupuestos cada vez más desfasados</b> 64% en MOP bajo el mercado y en aumento en 10 años.</p>
@@ -1519,7 +1678,7 @@
             nota: '«Quiénes somos: 4 estudiantes de Concepción uniendo la UdeC, la UBB y la UDD. Viajamos 500 kilómetros, llegamos tan temprano que estaba todo cerrado así que fuimos a La Moneda — y en 2 días y muy pocas horas de sueño logramos hacer un producto que ya puede estar en su computador en un par de clics.»',
             html: () => `
               <div class="d d--equipo">
-                <figure class="equipo__marco">
+                <figure class="equipo__marco vidrio">
                   <div class="equipo__foto-wrap">
                     <img class="equipo__foto" src="${FOTO_EQUIPO_SRC}" alt="Los 4 integrantes de ccpgpt frente al Palacio de La Moneda en Santiago" />
                   </div>
@@ -1528,7 +1687,7 @@
                     <span>Recién llegados · todo cerrado</span>
                   </figcaption>
                 </figure>
-                <div class="equipo__texto">
+                <div class="equipo__texto vidrio">
                   <p class="antetitulo">Quiénes somos · equipo ccpgpt</p>
                   <h2 class="titulo-l">4 estudiantes uniendo UdeC + UBB + UDD</h2>
                   <p class="equipo__relato">Viajamos <b>500 km</b> desde Concepción. Llegamos tan temprano que estaba todo cerrado — así que fuimos a <b>La Moneda</b>.</p>
@@ -1986,7 +2145,7 @@
               <div class="d d--foto d--cierre">
                 ${BIBLIO_FIN_HTML}
                 <div class="d__centro d__centro--alto">
-                  <p class="titulo-l">Revisar una licitación cuesta minutos.<br /><span class="tenue-pitch">Una mala adjudicación puede costar la empresa.</span></p>
+                  <p class="titulo-l cierre__placa vidrio">Revisar una licitación cuesta minutos.<br /><span class="tenue-pitch">Una mala adjudicación puede costar la empresa.</span></p>
                   <p class="antetitulo cierre__firma">ccpgpt · Blueprint</p>
                 </div>
               </div>`,
