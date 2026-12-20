@@ -21,8 +21,9 @@ interface Paso {
   zoom?: number
 }
 
-const CASO_DEMO = '9999-31-LP26'
-const CASO_CLIENTE_REAL = '1048-93-LR26'
+// Licitación real de Mercado Público para el recorrido del pitch (antes: caso ficticio 9999-31-LP26).
+const CASO_DEMO = '1048-93-LR26'
+const CASO_CLIENTE_REAL = CASO_DEMO
 
 const PASOS_GUIADO: Paso[] = [
   { ruta: '/', titulo: 'Bienvenido', texto: 'Te mostramos en 1 minuto cómo seguir tus obras y revisar bases sin enredos.' },
@@ -105,7 +106,7 @@ const PASOS_DEMO: Paso[] = [
     objetivo: '[data-tour="exp-postulacion"]',
     etapa: 'Parte 6/6 · Postulación y foro',
     titulo: 'Cero errores formales antes de subir',
-    texto: 'Checklist final de garantías, anexos y preguntas al foro para no caer en ese 51%.',
+    texto: 'Checklist final de garantías, anexos y preguntas al foro para no quedar rechazado en admisibilidad.',
     zoom: 1.035,
   },
   {
