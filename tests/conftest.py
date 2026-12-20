@@ -12,10 +12,33 @@ def _bloquear(*args, **kwargs):
     raise RedBloqueada("Los tests no pueden usar la red")
 
 
+_CONNECT = socket.socket.connect
+_CONNECT_EX = socket.socket.connect_ex
+_LOCALES = {"127.0.0.1", "::1"}
+
+
+def _es_local(direccion) -> bool:
+    # Solo direcciones de loopback literales (sin DNS): en Windows asyncio arma su canal interno
+    # con un socketpair que se conecta a 127.0.0.1, y bloquearlo impide crear el event loop.
+    return isinstance(direccion, tuple) and bool(direccion) and direccion[0] in _LOCALES
+
+
+def _connect_local(sock, direccion):
+    if _es_local(direccion):
+        return _CONNECT(sock, direccion)
+    _bloquear()
+
+
+def _connect_ex_local(sock, direccion):
+    if _es_local(direccion):
+        return _CONNECT_EX(sock, direccion)
+    _bloquear()
+
+
 @pytest.fixture(autouse=True)
 def sin_red(monkeypatch, tmp_path_factory):
-    monkeypatch.setattr(socket.socket, "connect", _bloquear)
-    monkeypatch.setattr(socket.socket, "connect_ex", _bloquear)
+    monkeypatch.setattr(socket.socket, "connect", _connect_local)
+    monkeypatch.setattr(socket.socket, "connect_ex", _connect_ex_local)
     monkeypatch.setattr(socket, "create_connection", _bloquear)
     monkeypatch.setattr(socket, "getaddrinfo", _bloquear)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
