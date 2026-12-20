@@ -6,6 +6,7 @@ import { app, BrowserWindow, dialog, shell } from 'electron'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import { esPropia, renovarCodigo } from './apoyo.mjs'
 
 const PUERTO = Number(process.env.BLUEPRINT_PUERTO ?? 5180)
 const ORIGEN = `http://127.0.0.1:${PUERTO}`
@@ -15,7 +16,8 @@ let servidor = null
 let ventana = null
 
 // Una sola instancia: abrir la app de nuevo trae la ventana existente al frente.
-if (!app.requestSingleInstanceLock()) app.quit()
+// app.exit corta de inmediato: con app.quit esta segunda instancia alcanzaba a arrancar y mostraba «puerto ocupado».
+if (!app.requestSingleInstanceLock()) app.exit(0)
 app.on('second-instance', () => {
   if (!ventana) return
   if (ventana.isMinimized()) ventana.restore()
@@ -71,9 +73,8 @@ function resolverEntorno() {
   let copiada = null
   try { copiada = fs.readFileSync(marca, 'utf8') } catch { /* primera vez */ }
   if (copiada !== version) {
-    fs.mkdirSync(raiz, { recursive: true })
     // sobrescribe el código y deja intactos estado/, fotos/ y demás datos
-    fs.cpSync(path.join(incluido, 'codigo'), raiz, { recursive: true, force: true })
+    renovarCodigo(path.join(incluido, 'codigo'), raiz)
     fs.writeFileSync(marca, version)
   }
   return { raiz, python }
@@ -83,6 +84,21 @@ const faltaEn = ({ raiz, python }) =>
   !fs.existsSync(path.join(raiz, 'conector')) ? `la carpeta «conector» en ${raiz}`
   : !fs.existsSync(python) ? `Python en ${python}`
   : null
+
+// Enlaces externos (Mercado Público, SEIA, páginas de inicio de sesión) en el navegador de la persona.
+// Vale para todas las ventanas, también las que abre el panel (informes, documentos).
+app.on('web-contents-created', (_evento, contenido) => {
+  contenido.setWindowOpenHandler(({ url }) => {
+    if (esPropia(url, ORIGEN)) return { action: 'allow' }
+    if (/^https?:\/\//.test(url)) shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  contenido.on('will-navigate', (evento, url) => {
+    if (esPropia(url, ORIGEN)) return
+    evento.preventDefault()
+    if (/^https?:\/\//.test(url)) shell.openExternal(url)
+  })
+})
 
 function crearVentana() {
   ventana = new BrowserWindow({
@@ -97,17 +113,6 @@ function crearVentana() {
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
   })
   ventana.once('ready-to-show', () => ventana.show())
-  // enlaces externos (Mercado Público, SEIA, páginas de inicio de sesión) en el navegador de la persona
-  ventana.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith(ORIGEN)) return { action: 'allow' }
-    if (/^https?:\/\//.test(url)) shell.openExternal(url)
-    return { action: 'deny' }
-  })
-  ventana.webContents.on('will-navigate', (evento, url) => {
-    if (url.startsWith(ORIGEN)) return
-    evento.preventDefault()
-    if (/^https?:\/\//.test(url)) shell.openExternal(url)
-  })
   ventana.on('closed', () => { ventana = null })
   ventana.loadURL(`${ORIGEN}/`)
 }
