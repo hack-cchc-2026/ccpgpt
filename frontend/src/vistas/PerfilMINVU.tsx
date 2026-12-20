@@ -87,7 +87,7 @@ export function TarjetaMINVU({ rut, minvu }: { rut: string; minvu: DeclaracionMI
   const deRenac = minvu?.fuente === 'renac'
 
   return (
-    <section className="tarjeta vidrio post-bloque">
+    <section className="tarjeta vidrio post-bloque" data-tour="empresa-minvu">
       <div className="riesgo__cabeza">
         <div>
           <h2 className="tarjeta__t">Inscripción en Registro Nacional de Contratistas MINVU</h2>

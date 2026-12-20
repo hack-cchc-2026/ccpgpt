@@ -155,7 +155,7 @@ export function AnalisisRiesgo({ base, onResultado }: { base: EntradaRiesgo; onR
       <section className="tarjeta vidrio riesgo" data-tour="riesgo">
         <div className="riesgo__cabeza">
           <h2 className="tarjeta__t">¿Conviene ofertar?</h2>
-          <div className="riesgo__acciones">
+          <div className="riesgo__acciones" data-tour="riesgo-informe">
             <button
               type="button"
               className="btn btn--secondary riesgo__btn-informe"
@@ -231,7 +231,7 @@ export function AnalisisRiesgo({ base, onResultado }: { base: EntradaRiesgo; onR
 
       {res.matriz_riesgo && <MatrizRiesgoBloque matriz={res.matriz_riesgo} />}
 
-      <div className="ficha-grid">
+      <div className="ficha-grid" data-tour="riesgo-supuestos">
         <section className="tarjeta vidrio">
           <h2 className="tarjeta__t">Tus supuestos</h2>
           <div className="supuestos">
@@ -353,7 +353,7 @@ function FlujoCajaVanBloque({
     .join(' ')
 
   return (
-    <section className="tarjeta vidrio van-bloque">
+    <section className="tarjeta vidrio van-bloque" data-tour="riesgo-van">
       <div className="riesgo__cabeza">
         <div>
           <h2 className="tarjeta__t">Caja de flujos futuros y VAN</h2>
@@ -529,7 +529,7 @@ function GraficoArana({ arana }: { arana: SensibilidadArana }) {
   }
 
   return (
-    <section className="tarjeta vidrio arana">
+    <section className="tarjeta vidrio arana" data-tour="riesgo-arana">
       <div className="riesgo__cabeza">
         <div>
           <h2 className="tarjeta__t">Gráfico de araña y punto de quiebre</h2>
@@ -725,7 +725,7 @@ function MatrizRiesgoBloque({ matriz }: { matriz: MatrizRiesgo }) {
   const clasePuntaje = puntaje >= 60 ? 'alta' : puntaje >= 35 ? 'media' : 'ok'
 
   return (
-    <section className="tarjeta vidrio matriz-riesgo">
+    <section className="tarjeta vidrio matriz-riesgo" data-tour="riesgo-matriz">
       <div className="riesgo__cabeza">
         <div>
           <h2 className="tarjeta__t">Matriz de riesgo (Probabilidad × Impacto P90)</h2>

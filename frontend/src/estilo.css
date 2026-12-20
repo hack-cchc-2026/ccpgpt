@@ -857,41 +857,71 @@ button.ranking__fila:hover, button.ranking__fila.activo { background: color-mix(
 }
 
 /* ── Recorrido guiado en vivo ───────────────────────────────────────
-   El foco es una caja con una sombra enorme que oscurece todo lo demás: al cambiar de paso
-   viaja (transform) y cambia de tamaño hasta el siguiente elemento. */
-.rec { position: fixed; inset: 0; z-index: 60; }
-.rec__tapa { position: absolute; inset: 0; }
+   Barra discreta abajo que nunca tapa el frontend + foco sutil que acompaña el zoom suave. */
+.rec { position: fixed; inset: 0; z-index: 60; pointer-events: none; }
+.app--camara { will-change: transform; }
 .rec__foco { position: absolute; left: 0; top: 0; border-radius: 14px; pointer-events: none;
-  box-shadow: 0 0 0 200vmax rgba(5, 6, 10, .66);
-  transition: transform 520ms var(--m-ease-io), width 520ms var(--m-ease-io), height 520ms var(--m-ease-io);
-  animation: desvanecer 400ms ease both; }
-.rec__foco--activo::after { content: ""; position: absolute; inset: -1px; border-radius: inherit; border: 1.5px solid var(--modo);
-  animation: rec-pulso 1.8s var(--m-ease-enter) 520ms infinite; }
-@keyframes rec-pulso { 0% { opacity: .9; transform: scale(1); } 70%, 100% { opacity: 0; transform: scale(1.04); } }
-.rec__tarjeta { position: absolute; left: 0; top: 0; padding: 18px 18px 14px; border-radius: 16px;
-  background: linear-gradient(180deg, #1a1d25, #12141a); border: 1px solid rgba(255,255,255,.1);
-  box-shadow: 0 24px 60px -12px rgba(0,0,0,.7), inset 0 1px 0 rgba(255,255,255,.06);
-  transition: transform 520ms var(--m-ease-io); animation: abrir 420ms var(--m-ease-enter) both; }
-.rec__contenido { animation: entrar 360ms var(--m-ease-enter) 120ms both; }
-.rec__paso { margin: 0; font-size: 11px; color: var(--modo); letter-spacing: .06em; }
-.rec__tarjeta h2 { margin: 6px 0 0; font-size: 17px; font-weight: 500; letter-spacing: -.01em; }
-.rec__tarjeta p:not(.rec__paso) { margin: 6px 0 0; font-size: 14px; line-height: 1.5; color: #c3c8d2; }
-.rec__puntos { display: flex; gap: 5px; margin-top: 16px; }
-.rec__puntos span { width: 6px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.16); transition: transform 300ms var(--m-ease-enter), background-color 300ms ease; transform-origin: left; }
-.rec__puntos .hecho { background: rgba(255,255,255,.4); }
-.rec__puntos .actual { background: var(--modo); transform: scaleX(2.6); margin-right: 10px; }
-.rec__botones { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 14px; }
-.rec__botones .enlace { margin-right: auto; }
+  border: 2px solid color-mix(in oklab, var(--modo) 92%, #fff);
+  box-shadow: 0 0 0 200vmax rgba(5, 6, 10, .24), 0 0 26px color-mix(in oklab, var(--modo) 42%, transparent), inset 0 0 0 1px rgba(255,255,255,.16);
+  opacity: 0;
+  transition: transform 900ms cubic-bezier(0.22, 1, 0.36, 1), width 900ms cubic-bezier(0.22, 1, 0.36, 1), height 900ms cubic-bezier(0.22, 1, 0.36, 1), opacity 850ms ease; }
+.rec__foco--activo { opacity: 1; }
+.rec__foco--apagado { opacity: 0; }
+.rec__foco--activo::after { content: ""; position: absolute; inset: -3px; border-radius: inherit; border: 1.5px solid var(--modo);
+  animation: rec-pulso 1.8s var(--m-ease-enter) 180ms 2; }
+@keyframes rec-pulso { 0% { opacity: .85; transform: scale(1); } 75%, 100% { opacity: 0; transform: scale(1.022); } }
+
+.rec__barra {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 14px;
+  margin-inline: auto;
+  width: min(840px, calc(100vw - 24px));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 14px 12px 16px;
+  border-radius: 14px;
+  pointer-events: auto;
+  overflow: hidden;
+  background: rgba(14, 16, 22, .9);
+  border: 1px solid rgba(255,255,255,.12);
+  box-shadow: 0 18px 46px -10px rgba(0,0,0,.7), inset 0 1px 0 rgba(255,255,255,.06);
+  backdrop-filter: blur(14px);
+  animation: abrir 340ms var(--m-ease-enter) both;
+}
+.rec__info { min-width: 0; flex: 1; animation: entrar 280ms var(--m-ease-enter) both; }
+.rec__paso { display: inline-block; margin: 0 0 2px; font-size: 10.5px; color: var(--modo); letter-spacing: .06em; text-transform: uppercase; }
+.rec__texto-linea { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.rec__barra h2 { margin: 0; font-size: 14.5px; font-weight: 600; color: #f2f4f8; letter-spacing: -.01em; white-space: nowrap; }
+.rec__nota { margin: 0; font-size: 13px; line-height: 1.35; color: #b8bfcc; }
+.rec__controles { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.rec__mini { border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.04); color: #c3c8d2; font: 500 10.5px/1 var(--font-mono); padding: 6px 8px; border-radius: 999px; cursor: pointer; transition: border-color 150ms ease, color 150ms ease, background-color 150ms ease; }
+.rec__mini.es-activo, .rec__mini:hover { border-color: var(--modo); color: #fff; background: color-mix(in oklab, var(--modo) 18%, transparent); }
+.rec__cerrar { border: 0; background: none; color: #8c93a3; font-size: 14px; line-height: 1; padding: 6px 7px; border-radius: 8px; cursor: pointer; transition: color 150ms ease, background-color 150ms ease; }
+.rec__cerrar:hover { color: #fff; background: rgba(255,255,255,.08); }
+.rec__progreso { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: rgba(255,255,255,.06); }
+.rec__progreso span { display: block; height: 100%; background: var(--modo); transition: width 420ms cubic-bezier(0.22, 1, 0.36, 1); }
+
+@media (max-width: 720px) {
+  .rec__barra { flex-direction: column; align-items: stretch; gap: 10px; padding: 10px 12px 12px; }
+  .rec__controles { justify-content: flex-end; }
+}
 @media (prefers-reduced-motion: reduce) {
-  .rec__foco, .rec__tarjeta { transition: none; }
+  .rec__foco, .rec__progreso span { transition: none; }
   .rec__foco--activo::after { animation: none; }
-  .rec__tarjeta, .rec__contenido { animation: desvanecer 200ms ease both; }
+  .rec__barra, .rec__info { animation: desvanecer 200ms ease both; }
 }
 
-.lateral__recorrido { margin-top: auto; margin-bottom: 12px; align-self: flex-start; border: 0; background: none; padding: 6px 10px; border-radius: 8px;
+.lateral__recorridos { margin-top: auto; margin-bottom: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.lateral__recorrido { border: 0; background: none; padding: 6px 10px; border-radius: 8px;
   color: var(--modo); font: inherit; font-size: 12.5px; cursor: pointer; transition: background-color 150ms ease; }
+.lateral__recorrido--demo { color: #eef1f6; background: color-mix(in oklab, var(--modo) 18%, transparent); border: 1px solid color-mix(in oklab, var(--modo) 42%, transparent); font-weight: 500; }
+.lateral__recorrido--demo:hover { background: color-mix(in oklab, var(--modo) 28%, transparent); }
 .lateral__recorrido:hover { background: rgba(255,255,255,.05); }
-.lateral__recorrido + .lateral__pie { margin-top: 0; }
+.lateral__recorridos + .lateral__pie { margin-top: 0; }
 .inicio__entrar { display: inline-flex; align-items: center; gap: 10px; margin-top: 36px; padding: 14px 26px; border-radius: 99px; border: 0; cursor: pointer;
   background: #eef1f6; color: #0b0d13; font: 500 15px/1 var(--font-text); transition: transform 180ms var(--m-ease-enter), background-color 150ms ease;
   animation: entrar 700ms var(--m-ease-enter) 560ms backwards; }

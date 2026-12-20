@@ -604,7 +604,7 @@ export function Consulta() {
         {codigoActivo && (
           <BasesChat key={codigoActivo} codigo={codigoActivo} ocupado={ocupado || retomando} onRevisar={enviarPrompt} />
         )}
-        <form className="chat-composer" onSubmit={onSubmit}>
+        <form className="chat-composer" onSubmit={onSubmit} data-tour="consulta-input">
           <textarea
             ref={textareaRef}
             className="campo chat-composer__input"

@@ -316,7 +316,7 @@ export function ConectarIA() {
             {orden.map((c) => {
               const estado = c.conectado ? 'conectada' : c.detectado ? 'detectada' : 'ausente'
               return (
-                <div key={c.id} className={`ia-app ia-app--${estado}`}>
+                <div key={c.id} className={`ia-app ia-app--${estado}`} data-tour={c.id === 'claude_code' ? 'ia-claude' : undefined}>
                   <span className="ia-app__sigla" aria-hidden>{c.nombre.charAt(0)}</span>
                   <div className="ia-app__texto">
                     <b>{c.nombre}</b>
