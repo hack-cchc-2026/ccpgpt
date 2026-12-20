@@ -108,7 +108,7 @@ class ClienteGrabador:
             raise ErrorPII(hallazgos)          # no se guarda nada
         self.directorio.mkdir(parents=True, exist_ok=True)
         ruta = self.directorio / f"{clave_request(kwargs)}.json"
-        ruta.write_text(json.dumps(registro, ensure_ascii=False, indent=1, sort_keys=True))
+        ruta.write_text(json.dumps(registro, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
         return resp
 
 
@@ -122,7 +122,7 @@ class ClienteRepetidor:
         ruta = self.directorio / f"{clave}.json"
         if not ruta.exists():
             raise GrabacionFaltante(f"No hay grabación para {clave[:12]}: el contexto cambió")
-        return Message.model_validate(json.loads(ruta.read_text())["response"])
+        return Message.model_validate(json.loads(ruta.read_text(encoding="utf-8"))["response"])
 
 
 # --- Fábrica --------------------------------------------------------------------

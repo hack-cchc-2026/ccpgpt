@@ -107,6 +107,20 @@ def _discrepancias(fic: dict | None, ten: dict | None) -> list[dict]:
     return salida
 
 
+def _ficha_anterior(dir_foto: Path, codigo: str, ten: dict) -> dict | None:
+    """Ficha ya guardada, para no perder garantías, criterios ni requisitos (OCDS no los trae) cuando hoy
+    falla solo la ficha. El estado y las fechas, que cambian, salen de OCDS si las tiene."""
+    try:
+        html = (dir_foto / "crudo" / "ficha.html").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    fic = ficha_mp.leer(html, codigo)
+    if fic:
+        fic["estado"] = ten.get("estado") or fic.get("estado")
+        fic["fechas"] = {**fic["fechas"], **{k: v for k, v in ten["fechas"].items() if v}}
+    return fic
+
+
 def _omitida(nombre: str, url: str, motivo: str, **extra) -> tuple[None, dict]:
     return None, {"fuente": nombre, "url": url, "estado": "omitida", "http": None, "ms": None,
                   "bytes": None, "sha256": None, "archivo_crudo": None, "error": None,
@@ -193,6 +207,10 @@ def extraer(codigo: str, dir_fotos: Path, obtener=get, hoy: date | None = None, 
             mensaje = (f"Mercado Público no entregó los datos de {codigo} (ficha: {f1['estado']}, OCDS: {f2['estado']})"
                        + (f": {detalle}" if detalle else "."))
         raise ErrorExtraccion(mensaje, sin_conexion=sin_conexion)
+    if not fic and f1["estado"] == "error":
+        fic = _ficha_anterior(dir_foto, codigo, ten)
+        if fic:
+            f1["reutilizada"] = "la ficha descargada antes: Mercado Público no entregó la de hoy"
     fic, ten = fic or {"fechas": {}}, ten or {"fechas": {}}
 
     def primero(campo):

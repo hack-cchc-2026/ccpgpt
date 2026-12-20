@@ -424,6 +424,17 @@ def asegurar_corte(aviso=print, obtener=None, ahora=None, bajar=None):
             "revisado": estado["revisado"], "avisos": avisos}
 
 
+def _tomar(f):
+    """Bloquea el archivo o lanza OSError si ya está tomado. fcntl no existe en Windows."""
+    try:
+        import fcntl
+    except ImportError:
+        import msvcrt
+        msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+    else:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
 class _candado:
     """Candado de archivo: dos consultas a la vez no bajan dos veces los ~336 MB."""
 
@@ -431,22 +442,19 @@ class _candado:
         self.ruta, self.espera_max, self.f = Path(ruta), espera_max, None
 
     def __enter__(self):
-        import fcntl
-        self.f = open(self.ruta, "w")
+        self.f = open(self.ruta, "w", encoding="utf-8")
         inicio = time.time()
         while True:
             try:
-                fcntl.flock(self.f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                _tomar(self.f)
                 return self
-            except BlockingIOError:
+            except OSError:                     # lo tiene otra consulta
                 if time.time() - inicio > self.espera_max:
                     raise RuntimeError("otra consulta lleva demasiado tiempo bajando el BIP")
                 time.sleep(2)
 
     def __exit__(self, *_):
-        import fcntl
-        fcntl.flock(self.f, fcntl.LOCK_UN)
-        self.f.close()
+        self.f.close()                          # cerrar el archivo suelta el candado
 
 
 def _leer_rdata(ruta):

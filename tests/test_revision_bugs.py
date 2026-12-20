@@ -1,6 +1,7 @@
 """Regresiones de la revisión general: una prueba por error corregido."""
 import http.client
 import importlib.util
+import json
 import os
 import subprocess
 import sys
@@ -129,3 +130,43 @@ def test_la_documentacion_nombra_todas_las_herramientas():
     from conector.servidor import catalogo
     doc = (RAIZ / "docs" / "conector.md").read_text(encoding="utf-8")
     assert [h.name for h in catalogo() if f"`{h.name}`" not in doc] == []
+
+
+def test_si_la_ficha_falla_al_actualizar_se_conservan_sus_datos(tmp_path):
+    """Volver a descargar con la ficha caída borraba garantías, criterios y requisitos ya guardados."""
+    from extractor import ficha, foto
+    from extractor.red import ErrorRed, Respuesta
+    codigo = "1-2-LP26"
+    html = f"""<span id="lblNumLicitacion">{codigo}</span><span id="lblNombreLicitacion">Vereda norte</span>
+      <span id="grvGarantias_ctl02_lblFicha8TituloTipoGarantia">Garantía de Seriedad de la Oferta</span>
+      <span id="grvGarantias_ctl02_lblFicha8Monto">100000</span>"""
+    cae = False
+
+    def obtener(url):
+        if url == ficha.URL.format(codigo):
+            if cae:
+                raise ErrorRed("sin respuesta")
+            cuerpo = html.encode()
+            return Respuesta(url, url, 200, cuerpo, 1)
+        if "award" in url:
+            return Respuesta(url, url, 404, b"", 1)
+        return Respuesta(url, url, 200, json.dumps({"releases": [{"tender": {"title": "Vereda norte", "status": "active"}}]}).encode(), 1)
+
+    assert foto.extraer(codigo, tmp_path, obtener)["garantias"]
+    cae = True
+    otra = foto.extraer(codigo, tmp_path, obtener)
+    assert otra["garantias"][0]["monto"] == "100000"
+    assert otra["fuentes"][0]["estado"] == "error" and otra["fuentes"][0]["reutilizada"]
+
+
+def test_el_candado_del_bip_no_depende_de_fcntl(tmp_path, monkeypatch):
+    """fcntl no existe en Windows: la primera consulta de historia fallaba ahí."""
+    pytest.importorskip("polars")
+    import types
+    from bip import bip_tool
+    tomados = []
+    monkeypatch.setitem(sys.modules, "fcntl", None)
+    monkeypatch.setitem(sys.modules, "msvcrt", types.SimpleNamespace(LK_NBLCK=2, locking=lambda fd, modo, n: tomados.append(n)))
+    clase = next(c for c in vars(bip_tool).values() if isinstance(c, type) and "Candado de archivo" in (c.__doc__ or ""))
+    with clase(tmp_path / "x.lock"):
+        assert tomados == [1]

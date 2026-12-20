@@ -110,4 +110,4 @@ class CacheOCR:
         if not self.carpeta or not textos:
             return
         self.carpeta.mkdir(parents=True, exist_ok=True)
-        self._ruta(sha, motor).write_text(json.dumps(textos, ensure_ascii=False))
+        self._ruta(sha, motor).write_text(json.dumps(textos, ensure_ascii=False), encoding="utf-8")
