@@ -743,6 +743,8 @@ def _revisar_tipos(nombre: str, args: dict) -> None:
     """
     if not isinstance(args, dict):
         raise ErrorConector("Los argumentos deben ser un objeto.")
+    if nombre == "pedido_enrutar":
+        return                          # revisa la consulta y tolera aclaraciones sueltas a propósito
     h = next((t_ for t_ in catalogo() if t_.name == nombre), None)
     for clave, regla in ((h.input_schema if h else {}).get("properties") or {}).items():
         tipos = regla.get("type") or []

@@ -136,7 +136,7 @@ IA de la empresa ──── conector MCP ───┘         │
 cd frontend && npm run build && npm run lint
 ```
 
-Las pruebas usan datos temporales: no tocan `estado/` ni la configuración de tus apps de IA.
+Las pruebas usan bases temporales: no tocan tu memoria, tus hallazgos ni la configuración de tus apps de IA.
 
 ## Por qué la constructora
 
