@@ -16,7 +16,6 @@ import { Expediente } from './vistas/Expediente.tsx'
 import { CLAVE_INICIO, Inicio } from './vistas/Inicio.tsx'
 import { PerfilVista } from './vistas/Perfil.tsx'
 import { Postulacion } from './vistas/Postulacion.tsx'
-import { PanelControl } from './vistas/PanelControl.tsx'
 import { Charlas } from './vistas/Charlas.tsx'
 import { CLAVE_RECORRIDO, Recorrido } from './vistas/Recorrido.tsx'
 import { Seguimiento } from './vistas/Seguimiento.tsx'
@@ -63,7 +62,6 @@ const GRUPOS: { titulo: string; items: Herramienta[] }[] = [
         activa: (r) => r === '/postulacion',
         tour: 'postulacion-nav',
       },
-      { to: '/panel', icono: 'panel', texto: 'Panel de control', activa: (r) => r === '/panel' },
     ],
   },
   {
@@ -304,7 +302,7 @@ createRoot(document.getElementById('root')!).render(
           <Route path="conectar" element={<ConectarIA />} />
           <Route path="consulta" element={null} />
           <Route path="postulacion" element={<Postulacion />} />
-          <Route path="panel" element={<PanelControl />} />
+          <Route path="panel" element={<Navigate to="/seguimiento" replace />} />
           <Route path="charlas" element={<Charlas />} />
           <Route path="proyecto/:codigo" element={<Expediente />} />
           <Route path="licitacion/:codigo" element={<Expediente />} />

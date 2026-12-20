@@ -91,6 +91,7 @@ function crearVentana() {
     minWidth: 1024,
     minHeight: 680,
     title: 'Blueprint',
+    icon: path.join(RAIZ_APP, 'recursos-app', 'icon.png'), // Windows y Linux en desarrollo
     backgroundColor: '#0b0c0f',
     show: false,
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
@@ -149,7 +150,14 @@ async function arrancar() {
   crearVentana()
 }
 
-app.whenReady().then(arrancar)
+app.whenReady().then(() => {
+  // en desarrollo Electron muestra su propio ícono en el Dock; la app empaquetada ya trae el de Blueprint
+  if (!app.isPackaged && process.platform === 'darwin') {
+    const icono = path.join(RAIZ_APP, 'recursos-app', 'icon.png')
+    if (fs.existsSync(icono)) app.dock?.setIcon(icono)
+  }
+  return arrancar()
+})
 
 app.on('activate', () => {
   if (servidor && !ventana) crearVentana()

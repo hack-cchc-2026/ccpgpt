@@ -1,8 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { api, usePeticion } from '../api.ts'
-import { perfilEmpresa } from '../datos/ilustrativos.ts'
-import { fechaCorta, formatoEntero } from '../formato.ts'
+import { api } from '../api.ts'
+import { fechaCorta } from '../formato.ts'
 import { guardarPerfilMOP, guardarRutEmpresa, limpiarEmpresaMOP, useEmpresaMOP } from '../ui/empresa.ts'
 import { TarjetaMINVU } from './PerfilMINVU.tsx'
 
@@ -12,9 +11,6 @@ export function PerfilVista() {
   const [forzarRecarga, setForzarRecarga] = useState(false)
   const [cargando, setCargando] = useState(false)
   const [error, setError] = useState<string | null>(null)
-
-  const { datos: clientes } = usePeticion(api.clientesIA)
-  const conectados = (clientes ?? []).filter((c) => c.conectado)
 
   async function onVerificarMOP(e: FormEvent) {
     e.preventDefault()
@@ -220,33 +216,6 @@ export function PerfilVista() {
         )}
       </section>
       )}
-
-      {/* BLOQUE SECUNDARIO: CONEXIÓN IA + PERFIL DE REFERENCIA */}
-      <div className="ficha-grid">
-        <section className="tarjeta vidrio">
-          <h2 className="tarjeta__t">IA de tu empresa (MCP)</h2>
-          <p className="texto">
-            {conectados.length > 0
-              ? `Conectada en ${conectados.map((c) => c.nombre).join(', ')}. El agente usa la cuenta de tu empresa bajo su propio contrato, sin claves de API externas.`
-              : 'Conecta Claude Code, Codex (ChatGPT) o Gemini CLI con tu cuenta para analizar bases y cruzar herramientas desde tu propia IA.'}
-          </p>
-          <div className="post-lic__acciones">
-            <Link to="/conectar" className="btn btn--secondary btn--sm">
-              {conectados.length > 0 ? 'Gestionar conexiones IA' : 'Conectar la IA de tu empresa →'}
-            </Link>
-          </div>
-        </section>
-
-        <section className="tarjeta vidrio">
-          <h2 className="tarjeta__t">Perfil de demostración <span className="tenue">ejemplo</span></h2>
-          <p className="nota">Usado solo en el caso ilustrativo (I02) cuando no hay certificado MOP real cargado.</p>
-          <dl className="datos" style={{ marginTop: 10 }}>
-            <div><dt>Razón social</dt><dd>{perfilEmpresa.razon_social}</dd></div>
-            <div><dt>Capital</dt><dd>{formatoEntero(perfilEmpresa.capital_uf)} UF</dd></div>
-            <div><dt>Registros</dt><dd>{perfilEmpresa.registros.join(' · ')}</dd></div>
-          </dl>
-        </section>
-      </div>
     </div>
   )
 }

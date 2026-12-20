@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, usePeticion, type DecisionSeguimiento, type Licitacion, type SemaforoM7, type Severidad } from '../api.ts'
-import { DECISIONES } from './PanelControl.tsx'
+import { DECISIONES } from '../ui/decision.tsx'
 import { casosIlustrativos } from '../datos/ilustrativos.ts'
 import { mercado, ofertasSegunMonto } from '../datos/mercado.ts'
 import { capitalizar, cierreRelativo, diasHasta, nombrePropio, fechaCorta, formatoFecha, montoCorto, regionCorta } from '../formato.ts'

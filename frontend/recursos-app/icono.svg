@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- El logo de public/favicon.svg con el margen de los íconos de macOS (cuerpo de 824 px en un lienzo de 1024) -->
+  <defs>
+    <clipPath id="cuerpo"><rect x="1" y="1" width="128" height="128" rx="30"/></clipPath>
+    <filter id="sombra" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="1.6" stdDeviation="2.4" flood-color="#000" flood-opacity=".35"/>
+    </filter>
+  </defs>
+  <g transform="translate(100 100) scale(6.3385)">
+    <rect x="1" y="1" width="128" height="128" rx="30" fill="#0a0a0b" filter="url(#sombra)"/>
+    <g clip-path="url(#cuerpo)">
+      <path d="M26 8V122M52 8V122M78 8V122M104 8V122M8 26H122M8 52H122M8 78H122M8 104H122" stroke="#9a9ca3" stroke-opacity=".22" stroke-width="2"/>
+      <path d="M30 30V100M24 30H36M24 100H36" stroke="#b9c6de" stroke-width="4"/>
+      <path d="M50 30V100M50 30H74A17.5 17.5 0 0 1 74 65H50M50 65H78A17.5 17.5 0 0 1 78 100H50" fill="none" stroke="#ededee" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <rect x="1" y="1" width="128" height="128" rx="30" fill="none" stroke="#2c2d32" stroke-width="2"/>
+  </g>
+</svg>

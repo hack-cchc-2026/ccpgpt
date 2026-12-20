@@ -4,7 +4,7 @@ import { api, useCorrida, usePeticion, type ConversacionGuardada, type DecisionS
 import { casosIlustrativos } from '../datos/ilustrativos.ts'
 import { useDecisiones } from '../decisiones.ts'
 import { Pestanas } from '../ui/comunes.tsx'
-import { SelectorDecision } from './PanelControl.tsx'
+import { SelectorDecision } from '../ui/decision.tsx'
 import { abrirChat } from '../ui/chats.ts'
 import type { CasoCtx, Ctx } from '../ui/contexto.ts'
 
