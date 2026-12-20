@@ -393,3 +393,17 @@ Límites de los datos:
 | `GET /api/clientes/:codigo/panel` | Datos de los gráficos |
 | `GET /api/clientes/:codigo/documento` · `/planilla` | Descarga en Markdown · CSV |
 | `POST /api/clientes/:codigo/analizar` | Inicia el análisis; `GET` entrega el avance |
+
+## Posibles competidores
+
+Debajo del análisis, el paso 4 propone hasta 8 empresas (`agente/reglas/candidatos_competencia.py`). Una empresa es
+candidata si el organismo está entre los tres donde más ha ofertado, o si lo está la región y además trabaja con ese tipo
+de organismo. Sus precios salen de `competidores_analizar`, que no cambió. No usa red ni IA. En el chat, la herramienta
+`competidores_posibles` hace lo mismo y revisa una empresa puntual.
+
+- **Precisión medida** (`python -m agente.datos.validar_candidatos`): en 1.850 obras MOP de 2023-2024, aprendiendo con
+  2019-2022, 13,2% de las propuestas ofertó y en 64,5% de las licitaciones acertó al menos una. En municipalidades no se
+  pudo medir.
+- **Antigüedad:** los datos llegan a 2024 en el MOP y a 2022 en el resto.
+- **Privacidad:** la base reemplaza por un código a toda persona natural, EIRL o nombre sin forma societaria que traiga un
+  nombre de pila (`seudonimizar_personas`). Conserva sus estadísticas, pero ya no se las puede buscar ni proponer.

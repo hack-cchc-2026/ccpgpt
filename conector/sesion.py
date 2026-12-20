@@ -1610,6 +1610,26 @@ class Sesion:
         cid = self.registro.guardar_calculo(codigo, "postulacion_preparar", {"codigo": codigo, "rut": rut}, salida, "post")
         return {"calculo_id": cid, **salida}
 
+    def competidores_posibles(self, args: dict) -> dict:
+        """Propone competidores para una licitación, o dice dónde suele ofertar una empresa puntual."""
+        from agente.reglas.candidatos_competencia import interes
+        from conector.candidatos import lugar, posibles
+
+        codigo = _texto_opcional(args, "codigo")
+        codigo = codigo.upper() if codigo else None
+        organismo, region = _texto_opcional(args, "organismo"), _texto_opcional(args, "region")
+        empresa = _texto_opcional(args, "empresa")
+        if empresa:
+            organismos, region = lugar(self, codigo, organismo, region)
+            return {"licitacion": {"codigo": codigo, "organismos": organismos, "region": region},
+                    **interes(empresa, organismos, region)}
+        if not (codigo or organismo or region):
+            raise ErrorConector("Indica el «codigo» de la licitación, su «organismo» o su «region»; o una «empresa».")
+        r = posibles(self, codigo, organismo, region, excluir_rut=_texto_opcional(args, "excluir_rut"))
+        if not r["organismos"] and not r["region"]:
+            raise ErrorConector(f"No sé de qué organismo es {codigo}: pasa «organismo» y «region», o usa licitacion_descargar.")
+        return r
+
     def analizar_competidores(self, args: dict) -> dict:
         """Perfil histórico de competidores interesados y piso esperado de precio rival."""
         from agente.reglas.competidores import analizar_competidores, analizar_competidores_caso

@@ -676,7 +676,7 @@ export function Expediente() {
           )}
 
           {paso === 'cliente' && (
-            <PasoCliente codigo={codigoCanonico} organismo={organismo} ficticia={!!casoIlustrativo} onGuardado={setClienteMemoria} />
+            <PasoCliente codigo={codigoCanonico} organismo={organismo} region={region} monto={monto} rut={rut} ficticia={!!casoIlustrativo} onGuardado={setClienteMemoria} />
           )}
 
           {paso === 'precio' && (

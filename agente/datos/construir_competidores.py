@@ -13,6 +13,9 @@ Combina:
 Genera:
 - ``agente/datos/competidores_mop.json``
 
+El repositorio es público: antes de escribir, ``seudonimizar_personas`` reemplaza el RUT y el nombre de toda
+persona natural por un código (Ley 19.628), y ``main`` se niega a escribir si quedara alguno.
+
 Uso:
     .venv/bin/python -m agente.datos.construir_competidores
 """
@@ -103,6 +106,79 @@ def _percentil(ordenados: list[float], p: float) -> float:
     lo = int(math.floor(pos))
     hi = min(len(ordenados) - 1, lo + 1)
     return ordenados[lo] + (pos - lo) * (ordenados[hi] - ordenados[lo])
+
+
+RUT_PERSONA_JURIDICA = 50_000_000
+_RE_CODIGO = re.compile(r"N-\d{4,}")
+_RE_EIRL = re.compile(r"e\W*i\W*r\W*l\W*$|\be\W?i\W?r\W?l\b|individual de resp", re.I)
+_RE_FORMA = re.compile(
+    r"\b(s\.?\s?a\.?|s\.?p\.?a\.?|ltda\.?|limitada|sociedad|compa[ñn][ií]a|cia\.?|consorcio|cooperativa)(?=\W|$)", re.I)
+
+_RE_GIRO = re.compile(
+    r"constru|ingenier|servic|obras|empresa|comerc|montaj|transp|maquin|arquitect|proyect|inmob|inversi|ferret|contrat",
+    re.I)
+
+
+def es_persona_natural(rut: str) -> bool:
+    return int(re.sub(r"\D", "", rut.split("-")[0]) or 0) < RUT_PERSONA_JURIDICA
+
+
+# Nombres frecuentes que pueden no repetirse entre los proveedores personas naturales
+_PILA_COMUNES = frozenset(
+    "alberto alejandro alvaro andres carlos cesar claudia claudio cristian eduardo enrique esteban francisco gabriel "
+    "gonzalo hector hugo jaime javier jorge jose juan luis manuel marcelo maria mario mauricio miguel pablo patricia "
+    "patricio pedro ramon raul ricardo roberto rodrigo sergio victor "
+    "ana andrea angel antonio basilio belarmino branco carla carmen cecilia cristobal daniel david diego doris egon elba "
+    "elizabeth evelyn felipe fernanda fernando gloria gustavo hernan humberto ignacio ivette ivonne jane julia karen "
+    "katherine leonardo lorena luisa marcela marco marilyn matias melissa neli nestor nicolas nilda orlando oscar paola "
+    "paula rafael robinson rocio rosa sandra sebastian tomas vanessa vergara vicente victoria ximena yasmin".split())
+
+
+def _nombres_de_pila(empresas: dict[str, dict]) -> set[str]:
+    """Nombres que traen las personas naturales y que casi no usan las sociedades."""
+    personas, sociedades = collections.Counter(), collections.Counter()
+    for rut, f in empresas.items():
+        palabras = re.findall(r"[a-z]{4,}", _norm_texto(f["nombre"]))
+        if _RE_CODIGO.fullmatch(rut):
+            continue
+        if es_persona_natural(rut):
+            if not _RE_GIRO.search(f["nombre"]):
+                personas.update(palabras[:2])
+        elif _RE_FORMA.search(f["nombre"]) or _RE_GIRO.search(f["nombre"]):
+            sociedades.update(set(palabras))
+    return _PILA_COMUNES | {p for p, n in personas.items() if n > sociedades[p]}
+
+
+def seudonimizar_personas(empresas: dict[str, dict]) -> dict[str, dict]:
+    """Deja sin RUT ni nombre a las personas naturales; conserva sus estadísticas.
+
+    Cuenta como persona: un RUT menor a 50 millones, una EIRL (por ley lleva el nombre de su dueño) y un nombre
+    sin forma societaria que trae un nombre de pila. El código «N-0001» no se calcula desde el RUT, así que no hay
+    clave que permita revertirlo. Queda también como nombre, y el buscador ignora a las empresas sin nombre propio."""
+    pila = _nombres_de_pila(empresas)
+
+    def es_persona(rut: str, f: dict) -> bool:
+        return es_persona_natural(rut) or bool(_RE_EIRL.search(f["nombre"])) or (
+            not _RE_FORMA.search(f["nombre"]) and bool(set(_norm_texto(f["nombre"]).split()) & pila))
+
+    salida, personas = {}, []
+    for rut, f in empresas.items():
+        if _RE_CODIGO.fullmatch(rut) or not es_persona(rut, f):
+            salida[rut] = f
+        else:
+            personas.append({k: v for k, v in f.items() if k not in ("rut", "nombre")})
+    # El orden depende solo de las estadísticas: el del RUT daría una pista.
+    personas.sort(key=lambda f: json.dumps(f, ensure_ascii=False, sort_keys=True))
+    usados = sum(bool(_RE_CODIGO.fullmatch(r)) for r in salida)
+    for i, f in enumerate(personas, usados + 1):
+        codigo = f"N-{i:04d}"
+        salida[codigo] = {"rut": codigo, "nombre": codigo, **f}
+    return dict(sorted(salida.items()))
+
+
+def personas_expuestas(base: dict) -> list[str]:
+    return [r for r, f in base["empresas"].items() if not _RE_CODIGO.fullmatch(r)
+            and (es_persona_natural(r) or _RE_EIRL.search(f["nombre"]))]
 
 
 def _clasificar_perfil(eb_sesgo_pct: float | None, n_con_rivales: int) -> str:
@@ -478,8 +554,7 @@ def construir_base_competidores(
             )
             n_cc_extra += 1
 
-    # Ordenar deterministamente por RUT
-    empresas_ordenadas = dict(sorted(empresas.items()))
+    empresas_ordenadas = seudonimizar_personas(empresas)
     return {
         "version": "1.0",
         "fuentes": {
@@ -513,6 +588,8 @@ def construir_base_competidores(
 
 def main() -> None:
     base = construir_base_competidores()
+    if personas_expuestas(base):
+        raise SystemExit("La base trae personas naturales identificables: no se escribió.")
     SALIDA_COMPETIDORES.write_text(
         json.dumps(base, ensure_ascii=False, separators=(",", ":")),
         encoding="utf-8",

@@ -57,6 +57,7 @@ Principios de trabajo (estilo agente de ingeniería interactivo, NUNCA un consul
    - Si da un código de Mercado Público (ej. \`1048-93-LR26\`), usa \`casos_listar\` o \`licitacion_descargar\` + \`caso_abrir\` para traer los datos reales.
    - Si da un código BIP (ej. \`30099535\`), llama \`proyecto_historial\` directamente con ese código.
    - Si da un RUT chileno de empresa o pregunta si puede postular / automatizar postulación / revisar vigencia MOP / cruce DS 75, usa \`mop_vigencia_verificar\` o \`postulacion_evaluar_ofertante\` ANTES de recomendar proyectos, y \`postulacion_preparar\` para armar el paquete de postulación (ficha + admisibilidad + DS 75). Nunca excluyas licitaciones por brecha MOP: muéstralas todas marcando la brecha normativa.
+   - Si el usuario pregunta quién podría competir en una licitación, si una empresa estaría interesada en ella o qué proyectos le interesarían a un rival, usa \`competidores_posibles\` (para los proyectos: llámala con \`empresa\` y busca con sus organismos y regiones habituales en \`licitaciones_buscar\`, solo publicadas). Habla de interés posible, nunca de certeza, y di de qué año son los datos.
    - Si el usuario nombra competidores/rivales interesados o pega un Acta de Visita a Terreno (o pregunta cómo ofertar contra ciertas empresas), usa \`competidores_analizar\` para revisar su historial público de precios en Mercado Público/MOP, el piso esperado de la mínima rival y la probabilidad de quedar bajo ellos (siempre recordando que es historial público y cada empresa decide con su propio costo).
    - Si el usuario quiere conocer a un organismo comprador (si paga a tiempo, si aplaza, si deja desiertas, si es confiable), usa \`cliente_analizar\`. Si devuelve «ambiguo», pregunta cuál es. En este chat la descarga del historial solo avanza mientras respondes: si faltan métricas, vuelve a llamarla con los mismos argumentos hasta 4 veces en el mismo turno y, si aún falta, di cuánto va y ofrece seguir. Presenta solo los patrones que acepte \`cliente_patrones_registrar\`. El análisis queda guardado en los proyectos de Seguimiento de ese organismo: dilo en una línea con lo que trae \`guardado\`.
    - Si el organismo ya fue analizado, o la pregunta depende de cómo se comporta el mandante de una licitación, lee primero lo guardado con \`cliente_datos\` (por nombre o por codigo_mp: métricas, licitaciones filtradas o el registro crudo de cada una) y di de qué fecha es. Repite \`cliente_analizar\` solo si no hay análisis, si está preliminar o si la persona pide actualizarlo.
@@ -471,6 +472,17 @@ function procesarResultadoTool(
     }
   }
 
+  if (nombre === 'competidores_posibles') {
+    const lista = Array.isArray(obj.competidores) ? obj.competidores : null
+    return {
+      resumen: lista
+        ? `${lista.length} posible${lista.length === 1 ? '' : 's'} competidor${lista.length === 1 ? '' : 'es'}`
+        : obj.encontrada ? `Historial de ${obj.nombre}` : 'Sin historial de esa empresa',
+      datos: { tipo: 'generico', herramienta: nombre, detalle: obj as Record<string, unknown> },
+      errorTexto: null,
+    }
+  }
+
   if (nombre === 'competidores_analizar') {
     const r = (obj.resumen ?? {}) as Record<string, unknown>
     const piso = (obj.piso_rivales ?? null) as Record<string, unknown> | null
@@ -603,7 +615,7 @@ export function crearGestorChat(opciones: OpcionesChat) {
     sesion.claudeSessionId = null
     sesion.recordadas.delete('*')
     // el documento del cliente (paso 4 del expediente) también hay que pasárselo a la nueva
-    for (const r of sesion.recordadas) if (r.startsWith('cliente:')) sesion.recordadas.delete(r)
+    for (const r of sesion.recordadas) if (r.startsWith('cliente:') || r.startsWith('competidores:')) sesion.recordadas.delete(r)
     guardar({ op: 'chat_guardar_sesion', sesion_id: sesion.id, ia_cliente: cliente, cambiar_ia: true })
   }
 

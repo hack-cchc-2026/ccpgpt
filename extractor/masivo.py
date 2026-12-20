@@ -686,6 +686,14 @@ class BaseMasiva:
         except sqlite3.Error:
             return defecto
 
+    def unidad(self, codigo: str) -> dict | None:
+        """Organismo, unidad y región que licita un código (por lo que va antes del primer guion)."""
+        def f(db):
+            r = db.execute("SELECT u.organismo, u.unidad, u.region FROM prefijo p JOIN unidad_compra u USING (cod_unidad) "
+                           "WHERE p.prefijo = ?", (codigo.split("-")[0],)).fetchall()
+            return dict(r[0]) if len(r) == 1 else None
+        return self._leer(f, None)
+
     def cobertura(self) -> list[tuple[str, str]]:
         return self._leer(cobertura, [])
 

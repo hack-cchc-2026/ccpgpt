@@ -26,6 +26,7 @@ export const ETIQUETAS_HERRAMIENTA: Record<string, string> = {
   mop_vigencia_verificar: 'Revisando tu inscripción en el registro del MOP',
   postulacion_evaluar_ofertante: 'Viendo a qué licitaciones puedes postular',
   postulacion_preparar: 'Preparando los documentos para postular',
+  competidores_posibles: 'Viendo qué empresas podrían competir',
   competidores_analizar: 'Revisando cómo ofertan tus competidores',
   cliente_analizar: 'Revisando cómo se comporta el organismo comprador',
   cliente_datos: 'Leyendo lo guardado del organismo comprador',

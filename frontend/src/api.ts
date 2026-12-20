@@ -373,6 +373,18 @@ export interface PanelCliente {
   patrones: string[]
   sintesis: string | null
 }
+/** Empresa que podría competir (conector/candidatos.py). «organismo» o «region» dicen por qué aparece. */
+export interface CompetidorPosible {
+  rut: string
+  nombre: string
+  organismo: string | null
+  region: string | null
+  ultimo_anio: number | null
+  perfil: string
+  n_ofertas: number
+  eb_sesgo_vs_rivales_pct: number | null
+  tasa_gana_adjudicadas_pct: number | null
+}
 export interface AvanceCliente {
   estado: 'corriendo' | 'listo' | 'ambiguo' | 'no_encontrado' | 'error'
   con_metricas?: boolean
@@ -711,6 +723,10 @@ export const api = {
     pedir<AvanceCliente>(`/api/clientes/${encodeURIComponent(codigo)}/analizar`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ organismo, comprador_id }),
     }),
+  competidoresPosibles: (codigo: string, d: { organismo: string; region: string | null; monto: number | null; rut: string }) => {
+    const q = new URLSearchParams({ organismo: d.organismo, region: d.region ?? '', monto: String(d.monto ?? ''), rut: d.rut })
+    return pedir<{ competidores: CompetidorPosible[] }>(`/api/clientes/${encodeURIComponent(codigo)}/competidores?${q}`)
+  },
   urlCliente: (codigo: string, organismo: string, que: 'documento' | 'planilla') =>
     `/api/clientes/${encodeURIComponent(codigo)}/${que}?organismo=${encodeURIComponent(organismo)}`,
   clienteDe: (codigo: string, organismo: string) =>
@@ -840,7 +856,7 @@ export const api = {
     onEvento: (ev: EventoChatSSE) => void,
     signal?: AbortSignal,
     /** Chat del paso «Análisis del cliente»: la IA recibe el documento de ese organismo. */
-    clienteDe?: { codigo: string; organismo: string },
+    clienteDe?: { codigo: string; organismo: string; region?: string | null; rut?: string },
   ): Promise<void> => {
     const resp = await fetch(`/api/chat/sesiones/${encodeURIComponent(sesionId)}/mensajes`, {
       method: 'POST',
