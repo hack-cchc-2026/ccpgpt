@@ -733,8 +733,29 @@ def ejecutar(sesion: Sesion, nombre: str, args: dict) -> tuple[str, bool]:
         return _ejecutar(sesion, nombre, args)
 
 
+_TIPOS = {"string": (str, "texto"), "object": (dict, "un objeto"), "array": (list, "una lista")}
+
+
+def _revisar_tipos(nombre: str, args: dict) -> None:
+    """Rechaza con un mensaje útil lo que no calza con el esquema de la herramienta.
+
+    Solo mira texto, objetos y listas: los números los lee cada herramienta, que acepta «12» como 12.
+    """
+    if not isinstance(args, dict):
+        raise ErrorConector("Los argumentos deben ser un objeto.")
+    h = next((t_ for t_ in catalogo() if t_.name == nombre), None)
+    for clave, regla in ((h.input_schema if h else {}).get("properties") or {}).items():
+        tipos = regla.get("type") or []
+        tipos = [x for x in ([tipos] if isinstance(tipos, str) else tipos) if x != "null"]
+        if args.get(clave) is None or not tipos or any(x not in _TIPOS for x in tipos):
+            continue
+        if not any(isinstance(args[clave], _TIPOS[x][0]) for x in tipos):
+            raise ErrorConector(f"«{clave}» debe ser {' o '.join(_TIPOS[x][1] for x in tipos)}.")
+
+
 def _ejecutar(sesion: Sesion, nombre: str, args: dict) -> tuple[str, bool]:
     try:
+        _revisar_tipos(nombre, args)
         if nombre == "casos_listar":
             return json.dumps(sesion.listar(), ensure_ascii=False), False
         if nombre == "caso_abrir":

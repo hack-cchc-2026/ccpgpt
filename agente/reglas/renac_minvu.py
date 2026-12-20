@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from agente.reglas.postulacion_minvu import CATEGORIAS, REGISTROS
-from agente.reglas.postulacion_mop import normalizar_y_validar_rut
+from agente.reglas.postulacion_mop import abrir_navegador, normalizar_y_validar_rut
 
 RAIZ = Path(__file__).resolve().parents[2]
 CACHE_DB_DEFECTO = RAIZ / "estado" / "renac_minvu.sqlite"
@@ -219,7 +219,7 @@ async def _consultar_portal_async(rut_sin_dv: str) -> tuple[list[dict], dict[int
     from playwright.async_api import async_playwright
 
     async with async_playwright() as p:
-        browser = await p.chromium.launch(headless=True)
+        browser = await abrir_navegador(p)
         try:
             page = await browser.new_page()
             await page.goto(RENAC_RUT_URL, wait_until="networkidle", timeout=30000)
@@ -268,5 +268,7 @@ def verificar_renac(rut: str, forzar_recarga: bool = False, consultar: Any = Non
             "desde_cache": False,
         }
     perfil = armar_perfil(rut_norm, filas, detalles)
-    _cache_put(rut_norm, perfil)
+    # Una ficha de rubros que no cargó llega vacía: ese perfil está incompleto y no se guarda para el resto del día.
+    if not any(f.get("detalle") and detalles.get(i) == [] for i, f in enumerate(filas)):
+        _cache_put(rut_norm, perfil)
     return {**perfil, "desde_cache": False}

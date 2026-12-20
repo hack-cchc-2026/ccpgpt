@@ -12,6 +12,8 @@ dependencies = [
     "pymupdf>=1.26",
     "pyobjc-framework-Vision>=10; sys_platform == 'darwin'",  # OCR local de páginas escaneadas
     "rapidfuzz>=3.0",
+    "playwright>=1.49",                   # lectura de los registros MOP y MINVU (usa el Chrome del equipo si no hay Chromium)
+    "pypdf>=5",                           # certificados del MOP
     "mcp>=2.4",                           # conector: el harness como servidor MCP
 ]
 

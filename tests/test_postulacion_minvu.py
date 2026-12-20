@@ -1,7 +1,7 @@
 """Pruebas sin red del cruce DS 127 (Registro Nacional de Contratistas MINVU)."""
 from datetime import date
 
-from agente.reglas import postulacion_mop
+from conector import postulacion
 from agente.reglas.postulacion_minvu import (
     aplica_ds127,
     evaluar_ds127,
@@ -80,10 +80,10 @@ def test_monto_en_uf():
 
 def test_cruce_masivo_usa_ds127_para_serviu(monkeypatch):
     perfil = {"rut": "11111111-1", "estado": "sin_inscripcion", "inscripciones": []}
-    monkeypatch.setattr(postulacion_mop, "verificar_vigencia_mop", lambda rut, forzar_recarga=False: perfil)
-    monkeypatch.setattr(postulacion_mop, "_obtener_requisitos_ds75_ficha", lambda c, n, obtener_get=None: (
+    monkeypatch.setattr(postulacion, "verificar_vigencia_mop", lambda rut, forzar_recarga=False: perfil)
+    monkeypatch.setattr(postulacion, "_obtener_requisitos_ds75_ficha", lambda c, n, obtener_get=None: (
         {"registro": "Obras Mayores", "especialidades": [], "categoria": None}, "test"))
-    monkeypatch.setattr(postulacion_mop, "_ficha_publica", lambda codigo, obtener_get=None: {
+    monkeypatch.setattr(postulacion, "_ficha_publica", lambda codigo, obtener_get=None: {
         "nombre": "Conservación de viviendas",
         "descripcion": "Oferentes inscritos en el registro A1 del MINVU, 2ª categoría",
         "mandante": "SERVIU Región de Tarapacá",
@@ -96,7 +96,7 @@ def test_cruce_masivo_usa_ds127_para_serviu(monkeypatch):
          "monto_clp": 800_000_000},
         {"codigo": "5048-94-O126", "nombre": "Mejoramiento ruta", "organismo": "Dirección de Vialidad"},
     ]})
-    res = postulacion_mop.evaluar_licitaciones_para_ofertante(
+    res = postulacion.evaluar_licitaciones_para_ofertante(
         "11.111.111-1", minvu=DECL, obtener_uf=lambda: {"valor_uf_clp": 40_000}
     )
     serviu, mop = res["licitaciones"]

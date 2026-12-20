@@ -110,6 +110,10 @@ def _entero(args: dict, clave: str, defecto: int | None, minimo: int | None = No
     return n
 
 
+# Ningún monto ni porcentaje real se acerca a esto; más arriba las cuentas se desbordan.
+_TOPE_NUMERO = 1e15
+
+
 def _numero(args: dict, clave: str, defecto: float | None, minimo: float | None = None,
             positivo: bool = False) -> float | None:
     v = args.get(clave)
@@ -123,6 +127,8 @@ def _numero(args: dict, clave: str, defecto: float | None, minimo: float | None 
         raise ErrorConector(f"«{clave}» debe ser un número, no «{v}».") from None
     if not math.isfinite(f):
         raise ErrorConector(f"«{clave}» debe ser un número finito.")
+    if abs(f) > _TOPE_NUMERO:
+        raise ErrorConector(f"«{clave}» es demasiado grande: revisa la cifra y que esté en pesos.")
     if positivo and f <= 0:
         raise ErrorConector(f"«{clave}» debe ser mayor que cero.")
     if minimo is not None and f < minimo:
@@ -1509,7 +1515,7 @@ class Sesion:
 
     def evaluar_postulacion_ofertante(self, args: dict) -> dict:
         """Cruza el perfil MOP de un RUT con licitaciones activas en Mercado Público (DS 75)."""
-        from agente.reglas.postulacion_mop import evaluar_licitaciones_para_ofertante
+        from conector.postulacion import evaluar_licitaciones_para_ofertante
 
         rut = _texto_opcional(args, "rut") or ""
         if not rut.strip():
