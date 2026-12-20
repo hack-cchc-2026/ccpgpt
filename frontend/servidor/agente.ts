@@ -55,6 +55,22 @@ const CLIENTES_VISIBLES = CLIENTES_CONECTOR.filter((c) => c !== 'todos')
 /** Error del pedido HTTP (cuerpo o parámetro inválido): responde 400, no 500. */
 class ErrorEntrada extends Error {}
 
+const LOCALES = new Set(['localhost', '127.0.0.1', '[::1]'])
+/**
+ * ¿El pedido viene de otra web? El puente solo atiende al propio panel: sin esto, cualquier página abierta en el
+ * navegador podría escribir en el seguimiento o lanzar procesos en este equipo (por Origin, o con un dominio que
+ * apunte a 127.0.0.1, por Host).
+ */
+export function pedidoAjeno(cabeceras: { host?: string; origin?: string } | undefined): boolean {
+  const { host, origin } = cabeceras ?? {}
+  try {
+    if (host && !LOCALES.has(new URL(`http://${host}`).hostname)) return true
+    return !!origin && new URL(origin).host !== host
+  } catch {
+    return true
+  }
+}
+
 const esTexto = (v: unknown): v is string => typeof v === 'string'
 
 /** calculo_ids y citas_adicionales se guardan como JSON en SQLite: la API los entrega como listas. */
@@ -155,8 +171,8 @@ function iniciarLogin(cliente: string): Promise<{ estado: string; url: string | 
   const l: Login = { proceso, estado: 'esperando', url: null, mensaje: '', salida: '' }
   logins.set(cliente, l)
   let consintio = false
-  const leer = (b: Buffer) => {
-    l.salida += b.toString()
+  const leer = (texto: string) => {
+    l.salida += texto
     l.url ??= l.salida.match(/https:\/\/\S+/)?.[0] ?? null
     // Gemini CLI pregunta «Do you want to continue? [Y/n]» antes de abrir la página de Google; apretar
     // «Iniciar sesión» en el panel ya es la respuesta de la persona.
@@ -165,8 +181,9 @@ function iniciarLogin(cliente: string): Promise<{ estado: string; url: string | 
       proceso.stdin?.write('y\n')
     }
   }
-  proceso.stdout?.on('data', leer)
-  proceso.stderr?.on('data', leer)
+  proceso.stdout?.setEncoding('utf8').on('data', leer)
+  proceso.stderr?.setEncoding('utf8').on('data', leer)
+  proceso.stdin?.on('error', () => {}) // el programa pudo cerrarse antes de recibir la respuesta
   proceso.on('error', (e) => { l.estado = 'error'; l.mensaje = e.message })
   // Gemini CLI: el inicio de sesión termina cuando Google entrega la sesión (se escribe oauth_creds.json), aunque la
   // pregunta de prueba que lo dispara falle después; la cuenta se confirma y se prueba en los pasos siguientes.
@@ -195,7 +212,8 @@ function iniciarLogin(cliente: string): Promise<{ estado: string; url: string | 
         ? 'Google ya no permite usar Gemini CLI con cuentas personales. Hace falta una cuenta de Google Cloud o Workspace de la empresa con un proyecto de Google Cloud.'
         : (l.salida.trim().split('\n').pop() ?? 'No se pudo iniciar sesión.')
   })
-  setTimeout(() => { if (l.estado === 'esperando') { proceso.kill(); l.estado = 'error'; l.mensaje = 'Pasaron 10 minutos sin completar el inicio de sesión.' } }, 600_000)
+  const reloj = setTimeout(() => { if (l.estado === 'esperando') { proceso.kill(); l.estado = 'error'; l.mensaje = 'Pasaron 10 minutos sin completar el inicio de sesión.' } }, 600_000)
+  proceso.on('close', () => clearTimeout(reloj))
   // Espera a que aparezca el enlace (o a que termine) para devolverlo al panel.
   return new Promise((resolver) => {
     const inicio = Date.now()
@@ -212,6 +230,18 @@ export function crearPuente(opciones: Opciones) {
   const chat = crearGestorChat({ raiz: opciones.raiz, python: opciones.python, memoria: (e) => correrMemoria(e) })
   const casosDir = path.join(opciones.raiz, 'evals', 'casos')
   const fotosDir = path.join(opciones.raiz, 'fotos')
+  const carpetaConfigRuta = () => process.env.CCPGPT_CARPETA_CONFIG || path.join(opciones.raiz, 'estado', 'carpeta.json')
+  // sin PYTHONUTF8, en Windows las tildes salen en la codificación del sistema
+  const entornoPython = () => ({ ...process.env, PYTHONPATH: opciones.raiz, PYTHONUTF8: '1' })
+  /** Procesos largos que deben terminar al cerrar el panel (la memoria no: es corta y guarda datos). */
+  const vivos = new Set<ChildProcess>()
+  const vigilar = <P extends ChildProcess>(p: P): P => {
+    vivos.add(p)
+    p.once('close', () => vivos.delete(p))
+    p.once('error', () => vivos.delete(p))
+    p.stdin?.on('error', () => {}) // si el proceso muere antes de leer, lo informa su evento «close»
+    return p
+  }
   /**
    * Carpetas con licitaciones descargadas, en el mismo orden que el conector: CCPGPT_FOTOS, la carpeta que
    * eligió la persona (estado/carpeta.json, herramienta carpeta_licitaciones) y fotos/ del repo.
@@ -220,7 +250,7 @@ export function crearPuente(opciones: Opciones) {
     const extra = (process.env.CCPGPT_FOTOS ?? '').split(path.delimiter).filter(Boolean)
     let elegida: string | null = null
     try {
-      elegida = JSON.parse(fs.readFileSync(path.join(opciones.raiz, 'estado', 'carpeta.json'), 'utf-8')).carpeta ?? null
+      elegida = JSON.parse(fs.readFileSync(carpetaConfigRuta(), 'utf-8')).carpeta ?? null
     } catch {
       elegida = null
     }
@@ -316,7 +346,14 @@ export function crearPuente(opciones: Opciones) {
     const agregar = (caso: string, dir: string, origen: OrigenCaso) => {
       if (vistos.has(caso)) return
       vistos.add(caso)
-      const lic = leerJson(path.join(dir, 'licitacion.json'))
+      let lic: unknown
+      try {
+        lic = leerJson(path.join(dir, 'licitacion.json'))
+      } catch (e) {
+        // una ficha dañada no puede dejar sin lista a las demás
+        console.warn(`[casos] no se pudo leer ${path.join(dir, 'licitacion.json')}:`, (e as Error).message)
+        return
+      }
       const conn = leerConector(caso)
       let modo: string | null = conn.modo
       if (origen === 'evals') {
@@ -444,7 +481,7 @@ export function crearPuente(opciones: Opciones) {
     return { id: c.id, caso: c.caso, modulo: c.modulo, cliente: c.cliente, inicio: c.inicio, estado: c.estado }
   }
 
-  function eventos(corrida: Corrida, req: IncomingMessage, res: ServerResponse) {
+  function eventos(corrida: Corrida, res: ServerResponse) {
     res.writeHead(200, {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',
@@ -484,7 +521,7 @@ export function crearPuente(opciones: Opciones) {
     }
     const temporizador = setInterval(ciclo, INTERVALO_MS)
     ciclo()
-    req.on('close', () => clearInterval(temporizador))
+    res.on('close', () => clearInterval(temporizador))
   }
 
   async function leerCuerpo(req: IncomingMessage) {
@@ -512,7 +549,7 @@ export function crearPuente(opciones: Opciones) {
   async function correrConectorCli(args: string[]) {
     const { stdout } = await execFileAsync(opciones.python, ['-m', 'conector', ...args, '--json'], {
       cwd: opciones.raiz,
-      env: { ...process.env, PYTHONPATH: opciones.raiz },
+      env: entornoPython(),
       timeout: 60_000, // «instalar» lanza el servidor MCP para probarlo
     })
     return JSON.parse(stdout)
@@ -554,14 +591,14 @@ export function crearPuente(opciones: Opciones) {
     previo?.proceso.kill()
     // segundo intento: lo bajado desde el intento anterior también cuenta (la espera pudo haber terminado antes)
     const desde = previo ? ['--desde', String(Math.floor(previo.inicio / 1000))] : []
-    const proceso = spawn(opciones.python, ['-m', 'extractor', 'adjuntos', codigo, '--timeout', '1800', ...desde], {
-      cwd: opciones.raiz, env: { ...process.env, PYTHONPATH: opciones.raiz }, stdio: ['ignore', 'pipe', 'pipe'],
-    })
+    const proceso = vigilar(spawn(opciones.python, ['-m', 'extractor', 'adjuntos', codigo, '--timeout', '1800', ...desde], {
+      cwd: opciones.raiz, env: entornoPython(), stdio: ['ignore', 'pipe', 'pipe'],
+    }))
     const tr: Trabajo = { estado: 'corriendo', lineas: [], pasos: [], resumen: null, inicio: Date.now(), proceso }
     anexos.set(codigo, tr)
-    const leer = (b: Buffer) => tr.lineas.push(...b.toString().split('\n').map((l) => l.trimEnd()).filter(Boolean))
-    proceso.stdout?.on('data', leer)
-    proceso.stderr?.on('data', leer)
+    const leer = (texto: string) => tr.lineas.push(...texto.split('\n').map((l) => l.trimEnd()).filter(Boolean))
+    proceso.stdout?.setEncoding('utf8').on('data', leer)
+    proceso.stderr?.setEncoding('utf8').on('data', leer)
     proceso.on('error', (e) => { tr.estado = 'error'; tr.lineas.push(e.message) })
     proceso.on('close', (c) => { if (tr.estado === 'corriendo') tr.estado = c === 0 ? 'listo' : 'error' })
     return tr
@@ -617,13 +654,13 @@ export function crearPuente(opciones: Opciones) {
       : ['claude', ['-p', prompt, '--mcp-config', JSON.stringify({ mcpServers: { ccpgpt: { type: 'stdio', ...servidor } } }),
           '--strict-mcp-config', '--allowedTools', 'mcp__ccpgpt', '--tools', '', '--no-session-persistence',
           '--output-format', 'stream-json', '--verbose']] as const
-    const proceso = spawn(cmd, [...args], { cwd: tmp, env, stdio: ['ignore', 'pipe', 'pipe'] })
+    const proceso = vigilar(spawn(cmd, [...args], { cwd: tmp, env, stdio: ['ignore', 'pipe', 'pipe'] }))
     const tr: Trabajo = { cliente, estado: 'corriendo', lineas: [], pasos: [], resumen: null, inicio: Date.now(), proceso }
     revisiones.set(id, tr)
     let resto = ''
     let ultimoTexto = ''
-    proceso.stdout?.on('data', (b: Buffer) => {
-      resto += b.toString()
+    proceso.stdout?.setEncoding('utf8').on('data', (texto: string) => {
+      resto += texto
       const lineas = resto.split('\n')
       resto = lineas.pop() ?? ''
       for (const l of lineas) {
@@ -653,7 +690,7 @@ export function crearPuente(opciones: Opciones) {
         }
       }
     })
-    proceso.stderr?.on('data', (b: Buffer) => { tr.lineas.push(...b.toString().split('\n').filter(Boolean).slice(-5)) })
+    proceso.stderr?.setEncoding('utf8').on('data', (texto: string) => { tr.lineas.push(...texto.split('\n').filter(Boolean).slice(-5)) })
     proceso.on('error', (e) => { tr.estado = 'error'; tr.lineas.push(e.message) })
     const reloj = setTimeout(() => { proceso.kill(); tr.lineas.push('La revisión pasó de 20 minutos y se detuvo.') }, 20 * 60_000)
     proceso.on('close', (c) => {
@@ -675,16 +712,17 @@ export function crearPuente(opciones: Opciones) {
   /** Memoria del agente (memoria.py → estado/memoria.sqlite): lee y guarda lo que produce el panel. */
   function correrMemoria(entrada: Record<string, unknown>): Promise<any> {
     return new Promise((resolver, rechazar) => {
-      const p = spawn(opciones.python, [path.join(opciones.dirScripts ?? import.meta.dirname, 'memoria.py')], { cwd: opciones.raiz })
+      const p = spawn(opciones.python, [path.join(opciones.dirScripts ?? import.meta.dirname, 'memoria.py')], { cwd: opciones.raiz, env: entornoPython() })
       let out = ''
       let err = ''
       const reloj = setTimeout(() => p.kill(), 20_000)
-      p.stdout.on('data', (d) => (out += d))
-      p.stderr.on('data', (d) => (err += d))
+      p.stdout.setEncoding('utf8').on('data', (d) => (out += d))
+      p.stderr.setEncoding('utf8').on('data', (d) => (err += d))
+      p.stdin.on('error', () => {})
       p.on('error', rechazar)
       p.on('close', (codigo) => {
         clearTimeout(reloj)
-        if (codigo !== 0) return rechazar(new Error(err.trim().split('\n').at(-1) || `memoria terminó con ${codigo}`))
+        if (codigo !== 0) return rechazar(new Error(codigo === null ? 'La memoria del agente no respondió a tiempo. Vuelve a intentarlo.' : err.trim().split('\n').at(-1) || `memoria terminó con ${codigo}`))
         try { resolver(JSON.parse(out)) } catch (e) { rechazar(e) }
       })
       p.stdin.end(JSON.stringify(entrada))
@@ -694,9 +732,9 @@ export function crearPuente(opciones: Opciones) {
   correrMemoria({ op: 'cerrar_huerfanas' }).catch(() => {})
 
   /** Análisis del cliente (cliente_panel.py): panel, documento y planilla desde lo guardado. */
-  const lanzarCliente = () => spawn(opciones.python, [path.join(opciones.dirScripts ?? import.meta.dirname, 'cliente_panel.py')], {
-    cwd: opciones.raiz, env: { ...process.env, PYTHONPATH: opciones.raiz, PYTHONUTF8: '1' },
-  })
+  const lanzarCliente = () => vigilar(spawn(opciones.python, [path.join(opciones.dirScripts ?? import.meta.dirname, 'cliente_panel.py')], {
+    cwd: opciones.raiz, env: entornoPython(),
+  }))
   function correrCliente(entrada: Record<string, unknown>): Promise<any> {
     return new Promise((resolver, rechazar) => {
       const p = lanzarCliente()
@@ -750,19 +788,20 @@ export function crearPuente(opciones: Opciones) {
 
   function correrRiesgo(entrada: unknown, limiteMs = 30_000): Promise<unknown> {
     return new Promise((resolver, rechazar) => {
-      const p = spawn(opciones.python, [path.join(opciones.dirScripts ?? import.meta.dirname, 'puente_motor.py')], {
+      const p = vigilar(spawn(opciones.python, [path.join(opciones.dirScripts ?? import.meta.dirname, 'puente_motor.py')], {
         cwd: opciones.raiz,
-        env: { ...process.env, PYTHONPATH: opciones.raiz },
-      })
+        env: entornoPython(),
+      }))
       let out = ''
       let err = ''
       const reloj = setTimeout(() => p.kill(), limiteMs)
-      p.stdout.on('data', (d) => (out += d))
-      p.stderr.on('data', (d) => (err += d))
+      p.stdout.setEncoding('utf8').on('data', (d) => (out += d))
+      p.stderr.setEncoding('utf8').on('data', (d) => (err += d))
+      p.stdin.on('error', () => {})
       p.on('error', rechazar)
       p.on('close', (codigo) => {
         clearTimeout(reloj)
-        if (codigo !== 0) return rechazar(new Error(err.trim().split('\n').at(-1) || `motor de riesgo terminó con ${codigo}`))
+        if (codigo !== 0) return rechazar(new Error(codigo === null ? 'El cálculo no terminó a tiempo. Vuelve a intentarlo.' : err.trim().split('\n').at(-1) || `motor de riesgo terminó con ${codigo}`))
         try { resolver(JSON.parse(out)) } catch (e) { rechazar(e) }
       })
       p.stdin.end(JSON.stringify(entrada))
@@ -773,6 +812,7 @@ export function crearPuente(opciones: Opciones) {
     const url = new URL(req.url ?? '/', 'http://localhost')
     const partes = url.pathname.split('/').filter(Boolean) // ['api', ...]
     if (partes[0] !== 'api') return next()
+    if (pedidoAjeno(req.headers)) return json(res, 403, { error: 'Este pedido no viene del panel de Blueprint.' })
 
     try {
       // GET /api/config
@@ -868,7 +908,7 @@ export function crearPuente(opciones: Opciones) {
           if (m?.memoria) recuerdos.push(`Memoria del agente sobre ${c} (de sesiones anteriores, guardada en este equipo):\n${JSON.stringify(m.memoria).slice(0, 8000)}`)
         }
         if (traspaso) recuerdos.unshift(traspaso)
-        return chat.ejecutarTurnoSSE(sesion, mensaje.trim(), req, res, recuerdos.join('\n\n'))
+        return chat.ejecutarTurnoSSE(sesion, mensaje.trim(), res, recuerdos.join('\n\n'))
       }
 
       // GET /api/panel: panel de control (cartera, por hacer, actividad y estado del sistema)
@@ -901,7 +941,7 @@ export function crearPuente(opciones: Opciones) {
       if (req.method === 'GET' && partes[1] === 'carpeta' && partes.length === 2) {
         let carpeta: string | null = null
         try {
-          carpeta = JSON.parse(fs.readFileSync(path.join(opciones.raiz, 'estado', 'carpeta.json'), 'utf-8')).carpeta ?? null
+          carpeta = JSON.parse(fs.readFileSync(carpetaConfigRuta(), 'utf-8')).carpeta ?? null
         } catch {
           carpeta = null
         }
@@ -1061,7 +1101,7 @@ export function crearPuente(opciones: Opciones) {
         if (tr) return json(res, 200, vistaTrabajo(tr))
         // El panel se reinició: lo que quedó de la revisión está en la memoria del agente.
         const m = await correrMemoria({ op: 'ver_revision', revision_id: partes[2] })
-        if (m.error) return json(res, 404, m)
+        if (!m.estado) return json(res, 404, m) // «error» también es una columna: el motivo con que terminó
         return json(res, 200, { estado: m.estado, lineas: m.error ? [m.error] : [], pasos: m.pasos, resumen: m.resumen, segundos: m.segundos ?? 0 })
       }
 
@@ -1294,7 +1334,7 @@ export function crearPuente(opciones: Opciones) {
       if (req.method === 'GET' && partes[1] === 'corridas' && partes[3] === 'eventos') {
         const corrida = corridas.get(partes[2])
         if (!corrida) return json(res, 404, { error: 'corrida no encontrada' })
-        return eventos(corrida, req, res)
+        return eventos(corrida, res)
       }
 
       // POST /api/corridas/:id/detener
@@ -1313,7 +1353,8 @@ export function crearPuente(opciones: Opciones) {
   }
 
   function detenerTodo() {
-    for (const a of analisis.values()) a.proceso?.kill()
+    for (const p of vivos) p.kill()
+    for (const l of logins.values()) if (l.estado === 'esperando') l.proceso.kill()
     for (const c of corridas.values()) if (c.estado === 'corriendo') c.proceso.kill('SIGTERM')
     chat.detenerTodo()
   }

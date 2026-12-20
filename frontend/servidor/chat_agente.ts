@@ -2,7 +2,7 @@
  * Harness conversacional multi-turno (estilo Antigravity / Claude Code) sobre el servidor MCP ccpgpt.
  *
  * A diferencia del flujo de una sola iteración, cada sesión mantiene memoria real entre turnos
- * (`--resume <session_id>`) y le da a Claude acceso directo a las 20 herramientas deterministas
+ * (`--resume <session_id>`) y le da a Claude acceso directo a las herramientas deterministas
  * del conector MCP (`proyecto_historial`, `licitaciones_buscar`, `licitacion_descargar`,
  * `caso_abrir`, `presupuesto_actualizar`, `riesgo_hibrido_evaluar`, `diagnostico_armar`, etc.),
  * transmitiendo cada llamada, resultado estructurado y token en vivo por SSE.
@@ -11,7 +11,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { etiquetaHerramienta } from '../src/ui/herramientas.ts'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
-import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { ServerResponse } from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -646,7 +646,6 @@ export function crearGestorChat(opciones: OpcionesChat) {
   function ejecutarTurnoSSE(
     sesion: SesionChat,
     mensaje: string,
-    req: IncomingMessage,
     res: ServerResponse,
     /** Memoria del agente sobre las licitaciones nombradas; va al modelo, no se muestra ni se guarda como mensaje. */
     contexto = '',
@@ -1039,8 +1038,8 @@ export function crearGestorChat(opciones: OpcionesChat) {
       }
     }
 
-    proceso.stdout?.on('data', (chunk: Buffer) => {
-      buffer += chunk.toString('utf-8')
+    proceso.stdout?.setEncoding('utf8').on('data', (texto: string) => {
+      buffer += texto
       let idx: number
       while ((idx = buffer.indexOf('\n')) !== -1) {
         const linea = buffer.slice(0, idx)
@@ -1049,8 +1048,8 @@ export function crearGestorChat(opciones: OpcionesChat) {
       }
     })
 
-    proceso.stderr?.on('data', (chunk: Buffer) => {
-      const partes = chunk.toString('utf-8').split('\n').filter(Boolean)
+    proceso.stderr?.setEncoding('utf8').on('data', (texto: string) => {
+      const partes = texto.split('\n').filter(Boolean)
       stderrLineas.push(...partes)
       if (stderrLineas.length > 30) stderrLineas.splice(0, stderrLineas.length - 30)
     })
@@ -1103,7 +1102,7 @@ export function crearGestorChat(opciones: OpcionesChat) {
       }
     })
 
-    req.on('close', () => {
+    res.on('close', () => {   // el del pedido ya se cerró al leer su cuerpo: solo este avisa que la pestaña se fue
       clearTimeout(timeout)
       cerrado = true
       if (sesion.procesoActivo === proceso && !emitioFin) {

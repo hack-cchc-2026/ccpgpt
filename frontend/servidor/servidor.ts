@@ -48,7 +48,13 @@ export function iniciarServidor(op: OpcionesServidor) {
       res.writeHead(405).end()
       return
     }
-    let ruta = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname)
+    let ruta: string
+    try {
+      ruta = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname)
+    } catch {
+      res.writeHead(400).end()
+      return
+    }
     if (ruta.endsWith('/')) ruta += 'index.html'
     const archivo = path.resolve(raizDist, '.' + ruta)
     // nada fuera de dist/
@@ -60,7 +66,8 @@ export function iniciarServidor(op: OpcionesServidor) {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('No encontrado')
       return
     }
-    const cache = final.includes(`${path.sep}assets${path.sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache'
+    // solo lo que Vite nombra con su hash puede guardarse para siempre; system.css y motion/ cambian con cada versión
+    const cache = /^(?=.*[A-Z0-9_]).{8}$/.test(path.basename(final).match(/-([\w-]{8})\.\w+$/)?.[1] ?? '') ? 'public, max-age=31536000, immutable' : 'no-cache'
     res.writeHead(200, { 'Content-Type': TIPOS[path.extname(final).toLowerCase()] ?? 'application/octet-stream', 'Cache-Control': cache })
     if (req.method === 'HEAD') return res.end()
     fs.createReadStream(final).pipe(res)

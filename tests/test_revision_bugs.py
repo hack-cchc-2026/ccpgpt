@@ -115,3 +115,11 @@ def test_el_monto_adjudicado_no_se_multiplica_dos_veces_por_la_cantidad(tmp_path
                         fila("966131-1-LP24", Codigoitem="2", CantidadAdjudicada="2", MontoLineaAdjudica="300")])
     licitaciones, *_ = masivo.leer_mes(ruta)
     assert licitaciones[0]["monto_adjudicado"] == 5300
+
+
+def test_toda_herramienta_del_conector_tiene_nombre_para_personas():
+    """Sin etiqueta, la charla muestra «Trabajando en tu consulta» en vez de lo que está haciendo."""
+    from conector.servidor import catalogo
+    etiquetas = (RAIZ / "frontend" / "src" / "ui" / "herramientas.ts").read_text(encoding="utf-8")
+    nombres = [h.name for h in catalogo()]
+    assert len(nombres) >= 34 and [n for n in nombres if f"{n}:" not in etiquetas] == []
