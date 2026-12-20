@@ -53,7 +53,7 @@ solo la parte visual, sin ese puente.
 
 | Para qué | Comando | Sin esto |
 | --- | --- | --- |
-| Consultar en vivo los registros MOP y MINVU | `.venv/bin/pip install playwright pypdf` y `.venv/bin/playwright install chromium` | No se leen los registros por RUT |
+| Consultar en vivo los registros MOP y MINVU | `.venv/bin/pip install -e ".[postulacion]"` y `.venv/bin/playwright install chromium` | No se leen los registros por RUT |
 | Base masiva de licitaciones (~3 GB, ~1 hora la primera vez) | `.venv/bin/python -m extractor.masivo actualizar` | El análisis del cliente consulta Mercado Público en vivo y tarda más |
 | Adelantar la base del BIP (~400 MB) | `.venv/bin/python -m bip --actualizar` | Se descarga sola en la primera consulta de historia, que tarda más |
 

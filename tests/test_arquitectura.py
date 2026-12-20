@@ -85,3 +85,15 @@ def test_extras_de_pyproject_cubren_imports_de_bip_y_notebooks():
         return {paquete.get(m, m) for m in mods}
     assert usados("bip") <= nombres["bip"]
     assert usados("modelos/riesgo_desierta/notebooks") <= nombres["notebooks"]
+
+
+def test_extras_de_pyproject_cubren_playwright_y_pypdf_de_los_registros():
+    """Los registros MOP y MINVU por RUT importan playwright y pypdf: deben instalarse con un extra."""
+    import re
+    import tomllib
+    extras = tomllib.loads((RAIZ / "pyproject.toml").read_text(encoding="utf-8"))["project"]["optional-dependencies"]
+    declarados = {re.split(r"[<>=\[ ]", d)[0].lower() for v in extras.values() for d in v}
+    usados = set()
+    for nombre in ("postulacion_mop.py", "renac_minvu.py"):
+        usados |= _importes(RAIZ / "agente" / "reglas" / nombre) & {"playwright", "pypdf"}
+    assert usados == {"playwright", "pypdf"} and usados <= declarados

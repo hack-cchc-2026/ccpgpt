@@ -18,6 +18,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=8"]
 bip = ["requests", "polars>=1.0", "pyarrow", "pandas", "numpy", "pyreadr"]   # tool del BIP (docs/bip.md)
+postulacion = ["playwright", "pypdf"]   # registros MOP y MINVU por RUT (agente/reglas/postulacion_mop.py, renac_minvu.py)
 notebooks = ["nbformat", "numpy", "pandas", "scikit-learn", "scipy", "statsmodels"]   # notebooks de entrenamiento (modelos/)
 
 # Paquetes en layout plano: sin esto, «pip install -e .» falla con dos paquetes de primer nivel.
