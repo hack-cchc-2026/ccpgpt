@@ -401,9 +401,14 @@ candidata si el organismo está entre los tres donde más ha ofertado, o si lo e
 de organismo. Sus precios salen de `competidores_analizar`, que no cambió. No usa red ni IA. En el chat, la herramienta
 `competidores_posibles` hace lo mismo y revisa una empresa puntual.
 
-- **Precisión medida** (`python -m agente.datos.validar_candidatos`): en 1.850 obras MOP de 2023-2024, aprendiendo con
-  2019-2022, 13,2% de las propuestas ofertó y en 64,5% de las licitaciones acertó al menos una. En municipalidades no se
-  pudo medir.
-- **Antigüedad:** los datos llegan a 2024 en el MOP y a 2022 en el resto.
+- **Precisión medida**, aprendiendo con 2019-2024 y probando con 2025-2026. Se recalcula cada vez que se rehace la base:
+
+  | | Licitaciones de prueba | Propuestas que ofertaron | Con al menos un acierto |
+  |---|---|---|---|
+  | Obras O1 del MOP | 1.280 | 17,7% | 72,3% |
+  | Municipalidades | 6.521 | 5,5% | 34,3% |
+
+- **Antigüedad:** los datos van de 2019 a diciembre de 2026 en todos los organismos. Método, actualización y límites:
+  `docs/base-competidores.md`.
 - **Privacidad:** la base reemplaza por un código a toda persona natural, EIRL o nombre sin forma societaria que traiga un
-  nombre de pila (`seudonimizar_personas`). Conserva sus estadísticas, pero ya no se las puede buscar ni proponer.
+  nombre de pila (`seudonimizar_personas`), mirando también la razón social. Conserva sus estadísticas, pero ya no se las puede buscar ni proponer.

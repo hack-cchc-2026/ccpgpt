@@ -1,43 +1,43 @@
 """Construye la base local compacta de perfiles históricos de competidores en obra pública.
 
-Combina:
-1. Base verificada de obras MOP (``mop-sobreprecio/salida/v2/ofertas_obras_mop.csv`` y
-   ``licitaciones_obras_mop.csv``, 2019-2024): fuente primaria para razón contra
-   presupuesto oficial (O1 verificado, 0% de mezcla con montos adjudicados) y sesgo
-   relativo entre competidores dentro de cada licitación.
-2. Base amplia de licitaciones de obras en Mercado Público (``datos/chilecompra/procesado/``
-   si está disponible con pandas): agrega nombres de razón social para los RUT del MOP y
-   perfiles de empresas de obras municipales/SERVIU/GORE con >= 3 ofertas (marcando
-   explícitamente la fuente para no mezclar universos silenciosamente).
+Lee ``estado/masivo/ofertas_obras.sqlite``, que arma ``extractor/ofertas.py`` desde los CSV mensuales de ChileCompra:
+una fila por licitación y proveedor, de todos los organismos y con el mismo criterio para todos. Genera
+``agente/datos/competidores_mop.json``.
 
-Genera:
-- ``agente/datos/competidores_mop.json``
+- **Universo:** licitaciones marcadas como obra (``Obras = 2``). Entran las empresas con 2 ofertas o más.
+- **Presupuesto oficial:** ``MontoEstimado`` solo si ``VisibilidadMonto = 1``. La excepción son las O1, que nunca lo marcan
+  visible: se usa, salvo que sea igual a lo adjudicado.
+- **Razón contra el presupuesto:** manda la de las O1 del MOP. En los demás organismos el presupuesto suele traer IVA y las
+  ofertas no, así que ambas razones no se mezclan en una misma empresa.
 
 El repositorio es público: antes de escribir, ``seudonimizar_personas`` reemplaza el RUT y el nombre de toda
 persona natural por un código (Ley 19.628), y ``main`` se niega a escribir si quedara alguno.
 
-Uso:
-    .venv/bin/python -m agente.datos.construir_competidores
+Uso (``python -m extractor.ofertas`` baja los datos y llama a este paso):
+    python -m agente.datos.construir_competidores
 """
 from __future__ import annotations
 
 import collections
-import csv
 import json
 import math
+import os
 import re
+import sqlite3
 import statistics
 import unicodedata
 from pathlib import Path
 
 DIR_DATOS = Path(__file__).resolve().parent
 RAIZ_REPO = DIR_DATOS.parent.parent
-RAIZ_WORKSPACE = RAIZ_REPO.parent
-DIR_V2 = RAIZ_WORKSPACE / "mop-sobreprecio" / "salida" / "v2"
-DIR_CC = RAIZ_WORKSPACE / "datos" / "chilecompra" / "procesado"
 SALIDA_COMPETIDORES = DIR_DATOS / "competidores_mop.json"
+ARCHIVO_OFERTAS = "ofertas_obras.sqlite"
 
 PRIOR_M = 5.0
+MIN_OFERTAS = 2
+MAX_RECIENTES = 3            # adjudicaciones por empresa que caben sin inflar el archivo
+ANIOS_RECIENTES = 2
+MONEDAS = {"Peso Chileno": "CLP", "Unidad de Fomento": "CLF", "Dolar": "USD", "Moneda revisar": "UTM", "Euro": "EUR"}
 MIN_RATIO_OFICIAL = 0.40
 MAX_RATIO_OFICIAL = 2.50
 MIN_RATIO_MEDIANA = 0.30
@@ -69,34 +69,6 @@ def _norm_texto(texto: str) -> str:
     return re.sub(r"\s+", " ", s).strip().lower()
 
 
-def _num(s) -> float | None:
-    if s is None:
-        return None
-    if isinstance(s, (int, float)):
-        return float(s) if math.isfinite(float(s)) else None
-    limpio = str(s).strip().replace(",", ".")
-    if not limpio:
-        return None
-    try:
-        v = float(limpio)
-        return v if math.isfinite(v) else None
-    except ValueError:
-        return None
-
-
-def _bool(s) -> bool:
-    if isinstance(s, bool):
-        return s
-    return str(s).strip().lower() in {"true", "1", "si", "sí", "t", "yes"}
-
-
-def _anio(fecha: str | None) -> int | None:
-    if not fecha:
-        return None
-    m = re.search(r"(20\d{2})", str(fecha))
-    return int(m.group(1)) if m else None
-
-
 def _percentil(ordenados: list[float], p: float) -> float:
     if not ordenados:
         return 0.0
@@ -110,9 +82,11 @@ def _percentil(ordenados: list[float], p: float) -> float:
 
 RUT_PERSONA_JURIDICA = 50_000_000
 _RE_CODIGO = re.compile(r"N-\d{4,}")
-_RE_EIRL = re.compile(r"e\W*i\W*r\W*l\W*$|\be\W?i\W?r\W?l\b|individual de resp", re.I)
+_RE_EIRL = re.compile(r"e\W*i\W*r\W*l\W*$|\be\W?i\W?r\W?l\b|individual de r|empresa individual", re.I)
 _RE_FORMA = re.compile(
     r"\b(s\.?\s?a\.?|s\.?p\.?a\.?|ltda\.?|limitada|sociedad|compa[ñn][ií]a|cia\.?|consorcio|cooperativa)(?=\W|$)", re.I)
+
+_RE_INSTITUCION = re.compile(r"fundaci[oó]n|corporaci[oó]n|universidad|agencia|s\.?l\.?p?\.?$", re.I)
 
 _RE_GIRO = re.compile(
     r"constru|ingenier|servic|obras|empresa|comerc|montaj|transp|maquin|arquitect|proyect|inmob|inversi|ferret|contrat",
@@ -150,23 +124,32 @@ def _nombres_de_pila(empresas: dict[str, dict]) -> set[str]:
 
 
 def seudonimizar_personas(empresas: dict[str, dict]) -> dict[str, dict]:
-    """Deja sin RUT ni nombre a las personas naturales; conserva sus estadísticas.
+    """Deja sin RUT ni nombre a las personas naturales; conserva sus estadísticas. Quita «razones» de todas las fichas.
 
     Cuenta como persona: un RUT menor a 50 millones, una EIRL (por ley lleva el nombre de su dueño) y un nombre
-    sin forma societaria que trae un nombre de pila. El código «N-0001» no se calcula desde el RUT, así que no hay
-    clave que permita revertirlo. Queda también como nombre, y el buscador ignora a las empresas sin nombre propio."""
+    sin forma societaria que trae un nombre de pila. «razones» son todos sus nombres y razones sociales en el registro: el
+    nombre habitual suele ser de fantasía y la mitad de las EIRL no se reconoce por él. Si ninguno trae forma societaria, se
+    trata como persona. El código «N-0001» no se calcula desde el RUT, así que no hay
+    clave que permita revertirlo. Queda también como nombre, y el buscador ignora a las empresas sin nombre propio.
+    Tampoco llevan sus adjudicaciones: con el código de la licitación se llega al nombre en la ficha pública."""
     pila = _nombres_de_pila(empresas)
 
     def es_persona(rut: str, f: dict) -> bool:
-        return es_persona_natural(rut) or bool(_RE_EIRL.search(f["nombre"])) or (
-            not _RE_FORMA.search(f["nombre"]) and bool(set(_norm_texto(f["nombre"]).split()) & pila))
+        textos = [f["nombre"], *f.get("razones", ())]
+        if es_persona_natural(rut) or any(_RE_EIRL.search(t) for t in textos):
+            return True
+        if any(_RE_FORMA.search(t) for t in textos):
+            return False
+        if f.get("razones"):            # ni la razón social dice qué sociedad es: ante la duda, se trata como persona
+            return not any(_RE_INSTITUCION.search(t) for t in textos)
+        return bool(set(_norm_texto(f["nombre"]).split()) & pila)
 
     salida, personas = {}, []
     for rut, f in empresas.items():
         if _RE_CODIGO.fullmatch(rut) or not es_persona(rut, f):
-            salida[rut] = f
+            salida[rut] = {k: v for k, v in f.items() if k != "razones"}
         else:
-            personas.append({k: v for k, v in f.items() if k not in ("rut", "nombre")})
+            personas.append({k: v for k, v in f.items() if k not in ("rut", "nombre", "razones", "adjudicadas_recientes")})
     # El orden depende solo de las estadísticas: el del RUT daría una pista.
     personas.sort(key=lambda f: json.dumps(f, ensure_ascii=False, sort_keys=True))
     usados = sum(bool(_RE_CODIGO.fullmatch(r)) for r in salida)
@@ -178,7 +161,9 @@ def seudonimizar_personas(empresas: dict[str, dict]) -> dict[str, dict]:
 
 def personas_expuestas(base: dict) -> list[str]:
     return [r for r, f in base["empresas"].items() if not _RE_CODIGO.fullmatch(r)
-            and (es_persona_natural(r) or _RE_EIRL.search(f["nombre"]))]
+            and (es_persona_natural(r) or _RE_EIRL.search(f["nombre"]))] + [
+        r for r, f in base["empresas"].items() if _RE_CODIGO.fullmatch(r)
+        and (f["rut"] != r or f["nombre"] != r or "adjudicadas_recientes" in f)]
 
 
 def _clasificar_perfil(eb_sesgo_pct: float | None, n_con_rivales: int) -> str:
@@ -193,233 +178,128 @@ def _clasificar_perfil(eb_sesgo_pct: float | None, n_con_rivales: int) -> str:
     return "conservador"
 
 
-def _cargar_nombres_y_obras_cc(dir_cc: Path) -> tuple[dict[str, str], list[dict], dict[str, dict]]:
-    """Lee nombres de proveedores y ofertas de obras (Obras=='2') desde los .pkl si existen."""
-    nombres: dict[str, str] = {}
-    ofertas_cc: list[dict] = []
-    lics_cc: dict[str, dict] = {}
+def ruta_ofertas() -> Path:
+    return Path(os.environ.get("CCPGPT_MASIVO") or RAIZ_REPO / "estado" / "masivo") / ARCHIVO_OFERTAS
 
-    ruta_of = dir_cc / "ofertas.pkl"
-    ruta_lic = dir_cc / "licitaciones.pkl"
-    if not (ruta_of.exists() and ruta_lic.exists()):
-        return nombres, ofertas_cc, lics_cc
 
+def cargar(ruta: Path | None = None) -> tuple[dict[str, dict], list[dict]]:
+    """(licitaciones por código, ofertas) de obras. Solo lectura."""
+    ruta = Path(ruta or ruta_ofertas())
+    if not ruta.exists():
+        raise FileNotFoundError(f"No existe {ruta}. Ejecuta: python -m extractor.ofertas")
+    db = sqlite3.connect(f"{ruta.resolve().as_uri()}?mode=ro", uri=True)
+    db.row_factory = sqlite3.Row
     try:
-        import pandas as pd  # opcional, solo en construcción offline
-    except ImportError:
-        return nombres, ofertas_cc, lics_cc
-
-    df_of = pd.read_pickle(ruta_of)
-    df_lic = pd.read_pickle(ruta_lic)
-
-    # Mapa RUT -> razón social más frecuente en todo ChileCompra
-    conteo_nom: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
-    for rut_raw, nom_raw in zip(df_of["RutProveedor"], df_of["NombreProveedor"]):
-        rut = normalizar_rut(rut_raw)
-        nom = str(nom_raw).strip() if nom_raw is not None and str(nom_raw).strip() != "nan" else ""
-        if rut and nom:
-            conteo_nom[rut][nom] += 1
-    for rut, ctr in conteo_nom.items():
-        nombres[rut] = ctr.most_common(1)[0][0]
-
-    # Licitaciones de obras (Obras == '2')
-    df_obras = df_lic[df_lic["Obras"].astype(str) == "2"]
-    for row in df_obras[
-        ["CodigoExterno", "Tipo", "Estado", "MontoEstimado", "FechaPublicacion", "RegionUnidad", "NombreOrganismo"]
-    ].itertuples(index=False):
-        cod = str(row.CodigoExterno).strip()
-        lics_cc[cod] = {
-            "tipo": str(row.Tipo or "").strip(),
-            "estado": str(row.Estado or "").strip(),
-            "monto_estimado": _num(row.MontoEstimado),
-            "anio": _anio(str(row.FechaPublicacion or "")),
-            "region": str(row.RegionUnidad or "").strip(),
-            "organismo": str(row.NombreOrganismo or "").strip(),
-        }
-
-    cods_obras = set(lics_cc)
-    df_of_obras = df_of[df_of["CodigoExterno"].isin(cods_obras)]
-    for row in df_of_obras[
-        ["CodigoExterno", "RutProveedor", "NombreProveedor", "valor_ofertado", "aceptada", "seleccionada"]
-    ].itertuples(index=False):
-        rut = normalizar_rut(row.RutProveedor)
-        val = _num(row.valor_ofertado)
-        if not rut or val is None or val <= 0:
-            continue
-        ofertas_cc.append({
-            "codigo": str(row.CodigoExterno).strip(),
-            "rut": rut,
-            "nombre": str(row.NombreProveedor or "").strip(),
-            "valor": val,
-            "aceptada": _bool(row.aceptada),
-            "seleccionada": _bool(row.seleccionada),
-        })
-
-    return nombres, ofertas_cc, lics_cc
+        lics = {}
+        for r in db.execute("SELECT * FROM licitacion WHERE obras = 1 AND publicacion IS NOT NULL"):
+            mop = "obras publicas" in _norm_texto(r["organismo"] or "")
+            lics[r["codigo"]] = {
+                "tipo": r["tipo"], "estado": r["estado"], "mop": mop, "anio": int(r["publicacion"][:4]),
+                "region": r["region"] or "", "adjudicacion": r["adjudicacion"], "moneda": r["moneda"],
+                # El MOP licita por unidades («Dirección de Vialidad - IX Región»): son ellas las que identifican
+                "organismo": (r["unidad"] if mop else r["organismo"]) or r["organismo"] or "",
+                "visible": bool(r["monto_visible"]), "monto_estimado": r["monto_estimado"], "n_items": r["n_items"]}
+        ofertas = [dict(r) for r in db.execute("SELECT * FROM oferta ORDER BY codigo, rut") if r["codigo"] in lics]
+    finally:
+        db.close()
+    adjudicado = collections.Counter()
+    for o in ofertas:
+        adjudicado[o["codigo"]] += o["monto_adjudicado"] or 0
+    for cod, lic in lics.items():
+        lic["presupuesto"] = _presupuesto(lic, adjudicado[cod])
+    return lics, ofertas
 
 
-def _cargar_mop(dir_v2: Path) -> tuple[dict[str, str], list[dict], dict[str, dict]]:
-    """Lee CSVs verificados de obras MOP usando solo librería estándar."""
-    lics: dict[str, dict] = {}
-    nombres_adj: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
-
-    with (dir_v2 / "licitaciones_obras_mop.csv").open(encoding="utf-8", newline="") as fh:
-        for r in csv.DictReader(fh):
-            cod = (r.get("CodigoExterno") or "").strip()
-            if not cod:
-                continue
-            lics[cod] = {
-                "tipo": (r.get("Tipo") or "").strip(),
-                "estado": (r.get("Estado") or "").strip(),
-                "monto_estimado": _num(r.get("MontoEstimado")),
-                "anio": _anio(r.get("FechaPublicacion")),
-                "region": (r.get("RegionUnidad") or "").strip(),
-                "organismo": (r.get("NombreUnidad") or r.get("NombreOrganismo") or "").strip(),
-            }
-            ruts_a = [x.strip() for x in (r.get("rut_adjudicados") or "").split("|") if x.strip()]
-            noms_a = [x.strip() for x in (r.get("nombre_adjudicados") or "").split("|") if x.strip()]
-            if len(ruts_a) == len(noms_a):
-                for ra, na in zip(ruts_a, noms_a):
-                    rn = normalizar_rut(ra)
-                    if rn and na:
-                        nombres_adj[rn][na] += 1
-
-    nombres = {rut: ctr.most_common(1)[0][0] for rut, ctr in nombres_adj.items()}
-    ofertas: list[dict] = []
-    with (dir_v2 / "ofertas_obras_mop.csv").open(encoding="utf-8", newline="") as fh:
-        for r in csv.DictReader(fh):
-            cod = (r.get("CodigoExterno") or "").strip()
-            rut = normalizar_rut(r.get("RutProveedor"))
-            val = _num(r.get("valor_ofertado"))
-            if not cod or not rut or val is None or val <= 0 or cod not in lics:
-                continue
-            ofertas.append({
-                "codigo": cod,
-                "rut": rut,
-                "nombre": nombres.get(rut, ""),
-                "valor": val,
-                "aceptada": _bool(r.get("aceptada")),
-                "seleccionada": _bool(r.get("seleccionada")),
-            })
-    return nombres, ofertas, lics
+def _presupuesto(lic: dict, adjudicado: float) -> float | None:
+    """MontoEstimado, cuando es de verdad el presupuesto (ver el encabezado)."""
+    est = lic["monto_estimado"]
+    if not est or est <= 0:
+        return None
+    if lic["visible"]:
+        return est
+    return est if lic["tipo"] == "O1" and abs(adjudicado / est - 1) >= 0.001 else None
 
 
-def _agregar_por_empresa(
-    ofertas: list[dict],
-    lics: dict[str, dict],
-    solo_o1_oficial: bool,
-) -> tuple[dict[str, dict], dict]:
-    """Calcula estadísticas limpias por licitación y las agrega por RUT."""
+def ofertas_comparables(ofertas: list[dict]) -> dict[str, list[dict]]:
+    """{código: ofertas que se pueden comparar entre sí}: misma moneda, mismos ítems y sin errores de escala."""
     por_lic: dict[str, list[dict]] = collections.defaultdict(list)
-    for of in ofertas:
-        por_lic[of["codigo"]].append(of)
-
-    acum = collections.defaultdict(lambda: {
-        "n_ofertas": 0,
-        "n_o1": 0,
-        "log_rels": [],
-        "ratios_of_o1": [],
-        "ratios_of_otros": [],
-        "mas_barato": 0,
-        "con_rivales": 0,
-        "aceptadas": 0,
-        "seleccionadas": 0,
-        "en_adjudicadas": 0,
-        "anios": [],
-        "regiones": collections.Counter(),
-        "organismos": collections.Counter(),
-    })
-
-    todos_ratios_o1: list[float] = []
-    todos_log_rels: list[float] = []
-    n_lics_usadas = 0
-
+    for o in ofertas:
+        if o["valor"] and o["valor"] > 0:
+            por_lic[o["codigo"]].append(o)
+    salida = {}
     for cod, lista in por_lic.items():
-        lic = lics.get(cod)
-        if not lic:
-            continue
-        # Deduplicar por RUT dentro de una misma licitación (toma la menor oferta aceptada o menor)
-        por_rut: dict[str, dict] = {}
-        for item in lista:
-            r = item["rut"]
-            prev = por_rut.get(r)
-            if prev is None or (item["aceptada"] and not prev["aceptada"]) or (
-                item["aceptada"] == prev["aceptada"] and item["valor"] < prev["valor"]
-            ):
-                por_rut[r] = item
-        unicas = list(por_rut.values())
+        moneda = collections.Counter(o["moneda"] for o in lista).most_common(1)[0][0]
+        lista = [o for o in lista if o["moneda"] == moneda]
+        # Quien ofertó por una parte de los ítems no es más barato: cotizó menos obra
+        todos = max(o["n_items"] for o in lista)
+        lista = [o for o in lista if o["n_items"] == todos]
+        mediana = statistics.median(o["valor"] for o in lista)
+        salida[cod] = [o for o in lista if MIN_RATIO_MEDIANA <= o["valor"] / mediana <= MAX_RATIO_MEDIANA]
+    return salida
 
-        # Filtro de escala dentro de la licitación (descarta errores UF vs CLP o $1)
-        med_bruta = statistics.median(x["valor"] for x in unicas)
-        limpias = [
-            x for x in unicas
-            if MIN_RATIO_MEDIANA <= x["valor"] / med_bruta <= MAX_RATIO_MEDIANA
-        ]
-        if not limpias:
-            continue
 
-        n_lics_usadas += 1
-        n = len(limpias)
-        es_o1 = lic["tipo"] == "O1"
-        es_adj = "adjudic" in lic["estado"].lower()
-        est = lic["monto_estimado"]
-        min_val = min(x["valor"] for x in limpias)
-        sum_log = sum(math.log(x["valor"]) for x in limpias)
+def _agregar_por_empresa(ofertas: list[dict], lics: dict[str, dict]) -> tuple[dict[str, dict], dict]:
+    """Calcula estadísticas limpias por licitación y las agrega por RUT."""
+    acum = collections.defaultdict(lambda: {
+        "n_ofertas": 0, "n_o1": 0, "n_mop": 0, "log_rels": [], "ratios": collections.defaultdict(list), "mas_barato": 0,
+        "aceptadas": 0, "seleccionadas": 0, "en_adjudicadas": 0, "anios": [], "recientes": [],
+        "regiones": collections.Counter(), "organismos": collections.Counter()})
+    todos_log_rels: list[float] = []
+    for o in ofertas:                       # dónde y cuántas veces ofertó: cuentan todas sus ofertas
+        lic, acc = lics[o["codigo"]], acum[o["rut"]]
+        acc["n_ofertas"] += 1
+        acc["n_mop"] += lic["mop"]
+        acc["n_o1"] += lic["mop"] and lic["tipo"] == "O1"
+        acc["aceptadas"] += bool(o["aceptada"])
+        acc["anios"].append(lic["anio"])
+        if lic["region"]:
+            acc["regiones"][lic["region"]] += 1
+        if lic["organismo"]:
+            acc["organismos"][lic["organismo"]] += 1
+        if lic["estado"] == "Adjudicada":
+            acc["en_adjudicadas"] += 1
+            if o["seleccionada"]:
+                acc["seleccionadas"] += 1
+                if lic["adjudicacion"]:
+                    acc["recientes"].append({
+                        "codigo": o["codigo"], "organismo": lic["organismo"], "fecha": lic["adjudicacion"],
+                        "monto_clp": round(o["monto_adjudicado"]) if o["monto_adjudicado"] and lic["moneda"] == "CLP" else None})
 
+    comparables = ofertas_comparables(ofertas)
+    for cod, limpias in comparables.items():            # a qué precio: solo las comparables
+        lic, n = lics[cod], len(limpias)
+        o1 = lic["tipo"] == "O1"
+        grupo = "mop_o1" if o1 and lic["mop"] else "o1_otros" if o1 else "chilecompra_obras"
+        suma = sum(math.log(x["valor"]) for x in limpias)
+        menor = min((x["valor"] for x in limpias), default=0)
         for x in limpias:
             acc = acum[x["rut"]]
-            acc["n_ofertas"] += 1
-            if es_o1:
-                acc["n_o1"] += 1
-            if x["aceptada"]:
-                acc["aceptadas"] += 1
-            if es_adj:
-                acc["en_adjudicadas"] += 1
-                if x["seleccionada"]:
-                    acc["seleccionadas"] += 1
-            if lic["anio"]:
-                acc["anios"].append(lic["anio"])
-            if lic["region"]:
-                acc["regiones"][lic["region"]] += 1
-            if lic["organismo"]:
-                acc["organismos"][lic["organismo"]] += 1
-
             if n >= 2:
-                acc["con_rivales"] += 1
                 log_v = math.log(x["valor"])
-                log_media_riv = (sum_log - log_v) / (n - 1)
-                log_rel = log_v - log_media_riv
+                log_rel = log_v - (suma - log_v) / (n - 1)
                 acc["log_rels"].append(log_rel)
                 todos_log_rels.append(log_rel)
-                if x["valor"] <= min_val * 1.0001:
-                    acc["mas_barato"] += 1
-
-            if est and est > 0:
-                ratio = x["valor"] / est
+                acc["mas_barato"] += x["valor"] <= menor * 1.0001
+            if lic["presupuesto"] and MONEDAS.get(x["moneda"]) == lic["moneda"]:
+                ratio = x["valor"] / lic["presupuesto"]
                 if MIN_RATIO_OFICIAL <= ratio <= MAX_RATIO_OFICIAL:
-                    if es_o1:
-                        acc["ratios_of_o1"].append(ratio)
-                        todos_ratios_o1.append(ratio)
-                    elif not solo_o1_oficial:
-                        acc["ratios_of_otros"].append(ratio)
+                    acc["ratios"][grupo].append(ratio)
 
-    prior_ratio_o1 = statistics.median(todos_ratios_o1) if todos_ratios_o1 else 1.10
-    prior_log_ratio = math.log(prior_ratio_o1)
-    prior_sigma_ind = statistics.pstdev(todos_log_rels) if len(todos_log_rels) > 10 else 0.16
-    resumen = {
-        "n_licitaciones": n_lics_usadas,
-        "prior_ratio_oficial": round(prior_ratio_o1, 4),
-        "prior_log_ratio": round(prior_log_ratio, 4),
-        "prior_sigma_log_rel": round(prior_sigma_ind, 4),
-    }
-    return acum, resumen
+    ratios_o1 = [r for a in acum.values() for r in a["ratios"]["mop_o1"]]
+    prior = statistics.median(ratios_o1) if ratios_o1 else 1.0
+    return acum, {
+        "n_licitaciones": sum(bool(x) for x in comparables.values()),
+        "n_licitaciones_mop": sum(bool(x) and lics[c]["mop"] for c, x in comparables.items()),
+        "prior_ratio_oficial": round(prior, 4),
+        "prior_log_ratio": round(math.log(prior), 4),
+        "prior_sigma_log_rel": round(statistics.pstdev(todos_log_rels) if len(todos_log_rels) > 10 else 0.16, 4)}
 
 
 def _construir_ficha(
     rut: str,
     nombre: str,
     acc: dict,
-    fuente: str,
+    desde_recientes: str,
     prior_log_ratio: float,
     prior_sigma_log_rel: float,
     prior_sigma_oficial: float = 0.17,
@@ -444,16 +324,8 @@ def _construir_ficha(
         med_rel_pct = p25_rel_pct = p75_rel_pct = None
         sigma_log_rel = prior_sigma_log_rel
 
-    # Preferencia estricta por ratios oficiales MOP O1 (verificados)
-    if acc["ratios_of_o1"]:
-        ratios_of = sorted(acc["ratios_of_o1"])
-        fuente_oficial = "mop_o1"
-    elif acc["ratios_of_otros"]:
-        ratios_of = sorted(acc["ratios_of_otros"])
-        fuente_oficial = fuente
-    else:
-        ratios_of = []
-        fuente_oficial = None
+    fuente_oficial = next((g for g in ("mop_o1", "o1_otros", "chilecompra_obras") if acc["ratios"][g]), None)
+    ratios_of = sorted(acc["ratios"][fuente_oficial]) if fuente_oficial else []
 
     n_of = len(ratios_of)
     if n_of > 0:
@@ -479,10 +351,12 @@ def _construir_ficha(
     n_tot = acc["n_ofertas"]
     n_adj = acc["en_adjudicadas"]
     anios = [min(acc["anios"]), max(acc["anios"])] if acc["anios"] else []
+    recientes = sorted((x for x in acc["recientes"] if x["fecha"] >= desde_recientes),
+                       key=lambda x: (x["fecha"], x["codigo"]), reverse=True)[:MAX_RECIENTES]
     return {
         "rut": rut,
         "nombre": nombre or rut,
-        "fuente": fuente,
+        "fuente": "mop_o1" if acc["n_o1"] >= 2 else "mop" if 2 * acc["n_mop"] > n_tot else "chilecompra_obras",
         "fuente_oficial": fuente_oficial,
         "n_ofertas": n_tot,
         "n_o1": acc["n_o1"],
@@ -505,102 +379,71 @@ def _construir_ficha(
         "tasa_gana_adjudicadas": round(acc["seleccionadas"] / n_adj, 4) if n_adj > 0 else None,
         "regiones_top": [reg for reg, _ in acc["regiones"].most_common(3)],
         "organismos_top": [org for org, _ in acc["organismos"].most_common(3)],
+        "adjudicadas_recientes": recientes,
     }
 
 
-def construir_base_competidores(
-    dir_v2: Path = DIR_V2,
-    dir_cc: Path = DIR_CC,
-    min_ofertas_cc: int = 3,
-) -> dict:
-    nombres_mop, ofertas_mop, lics_mop = _cargar_mop(dir_v2)
-    nombres_cc, ofertas_cc, lics_cc = _cargar_nombres_y_obras_cc(dir_cc)
+def construir_empresas(lics: dict[str, dict], ofertas: list[dict], hasta: int | None = None) -> tuple[dict[str, dict], dict]:
+    """Fichas por RUT, todavía con personas naturales, y el resumen. ``hasta``: solo licitaciones publicadas hasta ese año."""
+    ofertas = [o for o in ofertas if hasta is None or lics[o["codigo"]]["anio"] <= hasta]
+    acum, res = _agregar_por_empresa(ofertas, lics)
+    nombres: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
+    razones: dict[str, set] = collections.defaultdict(set)
+    for o in ofertas:
+        if o["nombre"]:
+            nombres[o["rut"]][o["nombre"]] += 1
+            razones[o["rut"]].add(o["nombre"])
+        if o["razon"]:
+            razones[o["rut"]].add(o["razon"])
+    ultima = max((x["fecha"] for a in acum.values() for x in a["recientes"]), default="0000-01-01")
+    desde = f"{int(ultima[:4]) - ANIOS_RECIENTES}{ultima[4:]}"
+    return {rut: {**_construir_ficha(rut, nombres[rut].most_common(1)[0][0] if nombres[rut] else rut, acc, desde,
+                                     res["prior_log_ratio"], res["prior_sigma_log_rel"]), "razones": sorted(razones[rut])}
+            for rut, acc in acum.items() if acc["n_ofertas"] >= MIN_OFERTAS}, res
 
-    # Prioridad al nombre de Mercado Público (cubre también no adjudicatarios del MOP)
-    nombres = {**nombres_mop, **nombres_cc}
 
-    acum_mop, res_mop = _agregar_por_empresa(ofertas_mop, lics_mop, solo_o1_oficial=False)
-    prior_log_ratio = res_mop["prior_log_ratio"]
-    prior_sigma_rel = res_mop["prior_sigma_log_rel"]
+def construir_base_competidores(ruta: Path | None = None) -> dict:
+    from agente.datos.validar_candidatos import medir_todo
 
-    empresas: dict[str, dict] = {}
-    for rut, acc in acum_mop.items():
-        if acc["n_ofertas"] < 2:
-            continue
-        fuente = "mop_o1" if acc["n_o1"] >= 2 else "mop"
-        empresas[rut] = _construir_ficha(
-            rut=rut,
-            nombre=nombres.get(rut, rut),
-            acc=acc,
-            fuente=fuente,
-            prior_log_ratio=prior_log_ratio,
-            prior_sigma_log_rel=prior_sigma_rel,
-        )
-
-    n_mop = len(empresas)
-    n_cc_extra = 0
-    if ofertas_cc:
-        acum_cc, _ = _agregar_por_empresa(ofertas_cc, lics_cc, solo_o1_oficial=False)
-        for rut, acc in acum_cc.items():
-            if rut in empresas or acc["n_ofertas"] < min_ofertas_cc:
-                continue
-            empresas[rut] = _construir_ficha(
-                rut=rut,
-                nombre=nombres.get(rut, rut),
-                acc=acc,
-                fuente="chilecompra_obras",
-                prior_log_ratio=prior_log_ratio,
-                prior_sigma_log_rel=prior_sigma_rel,
-            )
-            n_cc_extra += 1
-
-    empresas_ordenadas = seudonimizar_personas(empresas)
+    lics, ofertas = cargar(ruta)
+    empresas, res = construir_empresas(lics, ofertas)
+    eirl = {rut for rut, f in empresas.items() if any(_RE_EIRL.search(t) for t in f["razones"])}
+    empresas = seudonimizar_personas(empresas)
+    if eirl & set(empresas):                 # por el nombre no se notaría: personas_expuestas no ve la razón social
+        raise SystemExit("La base trae EIRL identificables: no se escribió.")
+    de_mop = sum(f["fuente"].startswith("mop") for f in empresas.values())
+    fechas = [lics[o["codigo"]]["anio"] for o in ofertas]
+    medido = medir_todo(lics, ofertas)
     return {
-        "version": "1.0",
-        "fuentes": {
-            "mop_v2": "mop-sobreprecio/salida/v2 (obras MOP 2019-2024; O1 con presupuesto oficial verificado)",
-            "chilecompra_obras": "datos/chilecompra/procesado (obras públicas Obras=='2' 2020-2022, >=3 ofertas)",
-        },
+        "version": "2.0",
+        "fuentes": {"chilecompra": "CSV mensuales de ChileCompra (obras de todos los organismos; una oferta por licitación y proveedor)"},
         "metadatos": {
-            "n_empresas_total": len(empresas_ordenadas),
-            "n_empresas_mop": n_mop,
-            "n_empresas_chilecompra_extra": n_cc_extra,
-            "n_licitaciones_mop": res_mop["n_licitaciones"],
-            "prior_ratio_oficial_o1": res_mop["prior_ratio_oficial"],
-            "prior_log_ratio_o1": prior_log_ratio,
-            "prior_sigma_log_rel": prior_sigma_rel,
+            "anios": [min(fechas), max(fechas)],
+            "n_empresas_total": len(empresas),
+            "n_empresas_mop": de_mop,
+            "n_empresas_chilecompra_extra": len(empresas) - de_mop,
+            "n_licitaciones": res["n_licitaciones"],
+            "n_licitaciones_mop": res["n_licitaciones_mop"],
+            "prior_ratio_oficial_o1": res["prior_ratio_oficial"],
+            "prior_log_ratio_o1": res["prior_log_ratio"],
+            "prior_sigma_log_rel": res["prior_sigma_log_rel"],
             "prior_m_eb": PRIOR_M,
-            "sigma_choque_obra": 0.14,
-            "validacion_out_of_time_mop_o1": {
-                "entrenamiento": "2019-2022",
-                "prueba": "2023-2024",
-                "cobertura_ofertas_futuras_pct": 78.2,
-                "correlacion_sesgo_futuro_r": 0.63,
-                "acierto_duelo_cara_a_cara_pct": 65.2,
-                "acierto_duelo_brecha_8pct": 74.4,
-                "auc_solo_precio": 0.673,
-                "auc_con_minimo_historico_rivales": 0.714,
-            },
+            **medido,
         },
-        "empresas": empresas_ordenadas,
+        "empresas": empresas,
     }
 
 
-def main() -> None:
-    base = construir_base_competidores()
+def main(ruta: Path | None = None) -> None:
+    base = construir_base_competidores(ruta)
     if personas_expuestas(base):
         raise SystemExit("La base trae personas naturales identificables: no se escribió.")
-    SALIDA_COMPETIDORES.write_text(
-        json.dumps(base, ensure_ascii=False, separators=(",", ":")),
-        encoding="utf-8",
-    )
-    mb = SALIDA_COMPETIDORES.stat().st_size / (1024 * 1024)
+    parcial = SALIDA_COMPETIDORES.with_suffix(".part")
+    parcial.write_text(json.dumps(base, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    parcial.replace(SALIDA_COMPETIDORES)
     meta = base["metadatos"]
-    print(
-        f"Base escrita en {SALIDA_COMPETIDORES} ({mb:.2f} MB): "
-        f"{meta['n_empresas_total']} empresas "
-        f"({meta['n_empresas_mop']} MOP + {meta['n_empresas_chilecompra_extra']} ChileCompra obras)."
-    )
+    print(f"Base escrita en {SALIDA_COMPETIDORES} ({SALIDA_COMPETIDORES.stat().st_size / 2**20:.2f} MB): "
+          f"{meta['n_empresas_total']} empresas, {meta['anios'][0]}-{meta['anios'][1]}.")
 
 
 if __name__ == "__main__":

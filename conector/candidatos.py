@@ -6,9 +6,16 @@ import json
 from agente.reglas import candidatos_competencia as cc
 from agente.reglas.competidores import analizar_competidores
 
-NOTA = ("Propuesta según dónde ha ofertado antes cada empresa. No es un pronóstico: en {prueba}, {acierto_pct}% de las empresas "
-        "propuestas se presentó de verdad y en {con_alguna_pct}% de las licitaciones acertó al menos una. "
-        "Los datos llegan a 2022 en municipalidades y servicios, y a 2024 en el MOP.").format(**cc.VALIDACION)
+
+def nota() -> str:
+    """La precisión y los años salen de la base: se ponen al día solos cuando se rehace."""
+    v = cc.validacion()
+    n = lambda x: f"{x:n}".replace(".", ",")  # noqa: E731
+    mop, muni = v["mop_o1"], v["municipalidades"]
+    return ("Propuesta según dónde ha ofertado antes cada empresa. No es un pronóstico: al probarla con obras de "
+            f"{v['prueba'].replace('-', ' y ')}, se presentó de verdad el {n(mop['acierto_pct'])}% de las empresas propuestas en el MOP y el "
+            f"{n(muni['acierto_pct'])}% en municipalidades; acertó al menos una en el {n(mop['con_alguna_pct'])}% y el "
+            f"{n(muni['con_alguna_pct'])}% de las licitaciones. Los datos van de {v['anios'][0]} a {v['anios'][1]} en todos los organismos.")
 
 
 def lugar(sesion, codigo: str | None, organismo: str | None = None, region: str | None = None) -> tuple[list[str], str | None]:
@@ -40,5 +47,5 @@ def posibles(sesion, codigo: str | None = None, organismo: str | None = None, re
                                   presupuesto_oficial_clp=presupuesto_clp, excluir_rut=excluir_rut)
         perfil = {x["rut"]: x for x in r["competidores"]}
     campos = ("fuente", "anios", "perfil", "n_ofertas", "n_con_rivales", "eb_sesgo_vs_rivales_pct", "tasa_gana_adjudicadas_pct", "rango_esperado_clp")
-    return {"codigo": codigo, "organismos": organismos, "region": region, "nota": NOTA,
+    return {"codigo": codigo, "organismos": organismos, "region": region, "nota": nota(),
             "competidores": [{**c, **{k: perfil[c["rut"]][k] for k in campos}} for c in candidatas if c["rut"] in perfil]}

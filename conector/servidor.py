@@ -655,7 +655,8 @@ PROPIAS = [
          "«senal»: fuerte = ese organismo es de sus habituales, media = solo la región, sin_senal = ninguno). Para buscarle "
          "licitaciones abiertas a un rival, llámala con «empresa» y usa sus organismos y regiones habituales en "
          "licitaciones_buscar. Es una señal, no un pronóstico: di la «nota» y de qué año son los datos. Para precios usa "
-         "competidores_analizar. Sin red."),
+         "competidores_analizar. «adjudicadas_recientes» son licitaciones que ganó: dilas como «adjudicadas», nunca como "
+         "«en ejecución», porque el registro no dice si la obra partió o terminó. Sin red."),
      "inputSchema": {**_OBJ, "properties": {
          "codigo": {"type": ["string", "null"], "description": "Código de Mercado Público de la licitación."},
          "organismo": {"type": ["string", "null"], "description": "Organismo o unidad que licita, si no hay código."},

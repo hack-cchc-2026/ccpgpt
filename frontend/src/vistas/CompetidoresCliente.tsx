@@ -14,12 +14,12 @@ function precio(c: CompetidorPosible): string {
   return `${n0.format(Math.abs(v))} % más ${v < 0 ? 'barato' : 'caro'}`
 }
 
-const FUENTE = 'Mercado Público: ofertas a obras del MOP (2019 a 2024) y a obras de otros organismos (2020 a 2022).'
+const FUENTE = 'Mercado Público: ofertas a obras de todos los organismos, de 2019 a 2026.'
 
 const COLUMNAS: { titulo: string; ayuda: ReactNode }[] = [
   {
     titulo: 'Licitaciones en que ofertó',
-    ayuda: 'Licitaciones de obras a las que la empresa envió una oferta en todo el registro, no solo en el último año ni solo a este cliente. Abajo, los años que cubre. Si ha ofertado al MOP, se cuentan solo obras del MOP. No son proyectos en ejecución.',
+    ayuda: 'Licitaciones de obras a las que la empresa envió una oferta en todo el registro, no solo en el último año ni solo a este cliente. Abajo, los años que cubre. No son proyectos en ejecución.',
   },
   {
     titulo: 'Licitaciones ganadas',
@@ -31,7 +31,7 @@ const COLUMNAS: { titulo: string; ayuda: ReactNode }[] = [
   },
   {
     titulo: 'Año de su última oferta',
-    ayuda: 'Año de la licitación más reciente del registro en que ofertó. Puede haber ofertado después: los datos terminan en 2024 para el MOP y en 2022 para los demás organismos.',
+    ayuda: 'Año de la licitación más reciente del registro en que ofertó. Puede haber ofertado después: los datos llegan a diciembre de 2026 y las licitaciones más nuevas pueden no estar todavía.',
   },
 ]
 
@@ -113,8 +113,8 @@ export function CompetidoresCliente({ codigo, organismo, region, monto, rut, onC
               </table>
             </div>
             <p className="nota">
-              Es una señal, no un pronóstico: al probarlo con obras del MOP de 2023 y 2024, cerca de 1 de cada 8 empresas propuestas
-              se presentó. No aparecen personas naturales. No tenemos qué proyectos está ejecutando hoy cada empresa.
+              Es una señal, no un pronóstico: al probarlo con obras de 2025 y 2026, se presentó cerca de 1 de cada 6 empresas propuestas en el MOP y 1 de
+              cada 18 en municipalidades. No aparecen personas naturales. No tenemos qué proyectos está ejecutando hoy cada empresa.
             </p>
           </>
         )}

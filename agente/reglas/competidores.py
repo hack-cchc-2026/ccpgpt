@@ -2,7 +2,7 @@
 
 Usa exclusivamente librería estándar de Python y la base local auditable
 ``agente/datos/competidores_mop.json`` (construida desde registros públicos de
-Mercado Público y obras MOP 2019-2024). Sin acceso a red.
+Mercado Público, obras de todos los organismos desde 2019). Sin acceso a red.
 
 Permite a una constructora:
 1. Buscar el perfil histórico de precio de uno o más competidores (por RUT o nombre).
@@ -74,7 +74,7 @@ def cargar_base_competidores(ruta: str | None = None) -> dict:
     if not p.exists():
         raise FileNotFoundError(
             f"No existe la base de competidores en {p}. "
-            "Ejecuta: .venv/bin/python -m agente.datos.construir_competidores"
+            "Ejecuta: .venv/bin/python -m extractor.ofertas"
         )
     return json.loads(p.read_text(encoding="utf-8"))
 

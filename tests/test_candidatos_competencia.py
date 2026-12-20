@@ -6,9 +6,9 @@ import pytest
 
 from agente.datos.construir_competidores import (
     SALIDA_COMPETIDORES, es_persona_natural, personas_expuestas, seudonimizar_personas)
-from agente.datos.validar_candidatos import medir
-from agente.reglas.candidatos_competencia import VALIDACION, interes, proponer
+from agente.reglas.candidatos_competencia import interes, proponer, validacion
 from agente.reglas.competidores import analizar_competidores, buscar_competidor
+from conector.candidatos import nota
 from conector.sesion import ErrorConector, Sesion
 
 BASE = json.loads(SALIDA_COMPETIDORES.read_text(encoding="utf-8"))
@@ -70,6 +70,24 @@ def test_herramienta_por_codigo_y_por_empresa():
         s.competidores_posibles({})
 
 
-def test_la_precision_que_se_informa_es_la_medida():
-    m = medir()
-    assert m == {k: VALIDACION[k] for k in m}
+def test_la_nota_dice_la_precision_medida_y_los_anios_de_la_base():
+    """Las ofertas tienen RUT y no se publican, así que aquí no se puede repetir la medición: se revisa lo que guardó."""
+    v = validacion()
+    meta = BASE["metadatos"]
+    assert v["mop_o1"] == meta["validacion_candidatos"]["mop_o1"] and v["municipalidades"]["licitaciones"] > 1000
+    assert (v["entrenamiento"], v["prueba"]) == ("2019-2024", "2025-2026") and v["anios"] == [2019, 2026]
+    texto = nota()
+    for grupo in ("mop_o1", "municipalidades"):
+        for k in ("acierto_pct", "con_alguna_pct"):
+            assert f"{v[grupo][k]:n}".replace(".", ",") + "%" in texto
+    assert "2019 a 2026" in texto and meta["sigma_choque_obra"] and meta["validacion_out_of_time_mop_o1"]["prueba"] == "2025-2026"
+
+
+def test_adjudicadas_recientes_solo_de_empresas_identificadas():
+    con = [f for f in BASE["empresas"].values() if f.get("adjudicadas_recientes")]
+    assert len(con) > 1000 and not any(f["rut"].startswith("N-") for f in con)
+    for f in con:
+        assert len(f["adjudicadas_recientes"]) <= 3
+        assert all(set(x) == {"codigo", "organismo", "fecha", "monto_clp"} for x in f["adjudicadas_recientes"])
+    assert not any("razones" in f for f in BASE["empresas"].values())
+    assert interes(con[0]["rut"], [], None)["adjudicadas_recientes"] == con[0]["adjudicadas_recientes"]
