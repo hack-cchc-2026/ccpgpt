@@ -1,6 +1,7 @@
 // El seguimiento no pierde notas ni etapas si el servidor falla, tarda o responde con una lista antigua.
 // Correr: node --experimental-strip-types frontend/scripts/prueba_cola.ts
 import { crearCola } from '../src/ui/colaGuardado.ts'
+import { completarProyectos } from '../src/ui/proyectoCompleto.ts'
 
 type P = { codigo: string; notas: string }
 const fallas: string[] = []
@@ -48,6 +49,11 @@ cola.guardar('C', null)
 await tic()
 igual('lista antigua', cola.mezclar([{ codigo: 'A', notas: 'importante' }, { codigo: 'C', notas: 'x' }], antes), [{ codigo: 'A', notas: 'nueva' }])
 igual('lista nueva', cola.mezclar([{ codigo: 'A', notas: 'desde el copiloto' }], cola.marca()), [{ codigo: 'A', notas: 'desde el copiloto' }])
+
+// un registro incompleto (versión anterior, otra herramienta) no deja la app en blanco
+igual('proyecto incompleto', completarProyectos([{ codigo: 'A', etapa: 'rara', notas: 'ñ' }, null, { nombre: 'sin código' }]),
+  [{ codigo: 'A', etapa: 'estudio', notas: 'ñ', nombre: 'A', organismo: '—', monto: null, fechas: {}, checklist: {}, cobertura: {} }])
+igual('lista ausente', completarProyectos(undefined), [])
 
 if (fallas.length) { console.error('Fallas de la cola:', fallas); process.exit(1) }
 console.log('ok: cola de guardado')

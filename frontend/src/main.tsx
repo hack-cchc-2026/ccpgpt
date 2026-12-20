@@ -9,6 +9,7 @@ import { Icono, type NombreIcono } from './ui/iconos.tsx'
 import { capitalizar } from './formato.ts'
 import { deshacerQuitar, olvidarQuitado, useProyectosSeguidos, useSeguimientoSinGuardar, useUltimoQuitado } from './ui/seguimiento.ts'
 import { Signo } from './ui/signo.tsx'
+import { Contencion } from './ui/contencion.tsx'
 import { BandejaGlass } from './vistas/Bandeja.tsx'
 import { ConectarIA } from './vistas/ConectarIA.tsx'
 import { Consulta } from './vistas/Consulta.tsx'
@@ -280,12 +281,12 @@ function Shell() {
           <div className={`contenido${enChat ? ' contenido--workbench' : ''}`} role="main">
             {!enChat && (
               <div className="pagina" key={pagina}>
-                <Outlet context={{ perfil } satisfies Ctx} />
+                <Contencion><Outlet context={{ perfil } satisfies Ctx} /></Contencion>
               </div>
             )}
             {chatMontado && (
               <div className="pagina-chat" hidden={!enChat}>
-                <Consulta />
+                <Contencion><Consulta /></Contencion>
               </div>
             )}
           </div>

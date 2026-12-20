@@ -1,4 +1,5 @@
 import { crearCola } from './colaGuardado.ts'
+import { completarProyectos } from './proyectoCompleto.ts'
 import { useSyncExternalStore } from 'react'
 import type { CasoReal, ClasificacionDS75, Severidad } from '../api.ts'
 import { casosIlustrativos } from '../datos/ilustrativos.ts'
@@ -275,7 +276,7 @@ function leerCopia(): ProyectoSeguido[] | null {
     const crudo = localStorage.getItem(CLAVE_SEGUIMIENTO)
     if (crudo) {
       const parsed = JSON.parse(crudo)
-      if (Array.isArray(parsed)) return parsed as ProyectoSeguido[]
+      if (Array.isArray(parsed)) return completarProyectos<ProyectoSeguido>(parsed)
     }
   } catch {
     /* copia dañada */
@@ -354,7 +355,7 @@ export async function recargarSeguimiento(): Promise<void> {
   try {
     const r = await fetch('/api/seguimiento')
     if (!r.ok) throw new Error(String(r.status))
-    lista = ((await r.json()) as { proyectos?: ProyectoSeguido[] }).proyectos ?? []
+    lista = completarProyectos<ProyectoSeguido>(((await r.json()) as { proyectos?: unknown }).proyectos)
   } catch {
     // sin servidor (el pitch o una vista previa estática): queda la copia local, o la semilla
     if (!servidorDisponible && !leerCopia()) {
