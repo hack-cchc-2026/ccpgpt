@@ -425,7 +425,7 @@ def extraer_comparables_mercado(
     try:
         busq = buscar(**filtros, obtener=obtener_post, obtener_get=obtener)
         candidatas = busq.get("resultados") or []
-    except ErrorBusqueda as e:
+    except (ErrorBusqueda, ErrorRed) as e:
         if not comprador:
             return {
                 "estado": "error",
@@ -443,7 +443,7 @@ def extraer_comparables_mercado(
             candidatas = busq.get("resultados") or []
             ampliado = True
             filtros = filtros_amp           # lo que se reporta es lo que de verdad se usó
-        except ErrorBusqueda as e:
+        except (ErrorBusqueda, ErrorRed) as e:
             return {
                 "estado": "error",
                 "error": str(e),

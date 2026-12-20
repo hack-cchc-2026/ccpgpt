@@ -23,7 +23,7 @@ from datetime import datetime
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[2]
-CONECTOR = RAIZ / "estado" / "conector.sqlite"
+CONECTOR = Path(os.environ.get("CCPGPT_DB") or RAIZ / "estado" / "conector.sqlite")
 
 ESQUEMA = """
 CREATE TABLE IF NOT EXISTS consulta (

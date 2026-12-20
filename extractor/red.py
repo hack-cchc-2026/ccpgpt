@@ -157,8 +157,12 @@ def _pedir(url: str, metodo: str, datos: bytes | None) -> Respuesta:
             with _abridor.open(req, timeout=TIMEOUT_S) as r:
                 cuerpo, estado, final = r.read(MAX_BYTES + 1), r.status, r.geturl()
         except urllib.error.HTTPError as e:
-            cuerpo, estado, final = e.read(MAX_BYTES + 1), e.code, url
-        except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+            try:
+                cuerpo = e.read(MAX_BYTES + 1)
+            except (OSError, http.client.HTTPException):
+                cuerpo = b""                         # basta con el código de error
+            estado, final = e.code, url
+        except (OSError, http.client.HTTPException) as e:     # incluye respuestas cortadas a la mitad
             ultimo_error = str(getattr(e, "reason", e))
             _marcar(dominio)
             if intento < REINTENTOS:
