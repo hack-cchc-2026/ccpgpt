@@ -39,6 +39,6 @@ def posibles(sesion, codigo: str | None = None, organismo: str | None = None, re
         r = analizar_competidores(competidores=[c["rut"] for c in candidatas], region=region,
                                   presupuesto_oficial_clp=presupuesto_clp, excluir_rut=excluir_rut)
         perfil = {x["rut"]: x for x in r["competidores"]}
-    campos = ("perfil", "n_ofertas", "n_con_rivales", "eb_sesgo_vs_rivales_pct", "tasa_gana_adjudicadas_pct", "rango_esperado_clp")
+    campos = ("fuente", "anios", "perfil", "n_ofertas", "n_con_rivales", "eb_sesgo_vs_rivales_pct", "tasa_gana_adjudicadas_pct", "rango_esperado_clp")
     return {"codigo": codigo, "organismos": organismos, "region": region, "nota": NOTA,
             "competidores": [{**c, **{k: perfil[c["rut"]][k] for k in campos}} for c in candidatas if c["rut"] in perfil]}

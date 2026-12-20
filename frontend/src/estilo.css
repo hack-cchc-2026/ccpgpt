@@ -2758,7 +2758,17 @@ button.ranking__fila:hover, button.ranking__fila.activo { background: color-mix(
 .cli-rivales .tarjeta__t { margin: 0; }
 .cli-rivales .tarjeta__t + .nota { margin: 4px 0 16px; }
 .cli-rivales__n { display: block; font-weight: 500; }
-.cli-rivales td small { color: var(--muted); font-size: 12px; }
+.cli-rivales td small { display: block; color: var(--muted); font-size: 12px; }
+.cli-rivales__col { display: inline-flex; align-items: center; gap: 5px; white-space: normal; max-width: 130px; text-align: right; line-height: 1.3; }
+.ayuda { flex: none; display: grid; place-items: center; width: 24px; height: 24px; margin: -4px -5px -4px 0; padding: 0; border: 0; border-radius: 50%;
+  background: none; color: var(--muted); cursor: help; }
+.ayuda:hover, .ayuda:focus-visible { color: var(--ink); }
+.ayuda:focus-visible { outline: 2px solid var(--modo); outline-offset: -2px; }
+.ayuda__globo { position: fixed; z-index: 90; width: min(300px, calc(100vw - 24px)); padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px;
+  background: #1c1c1f; color: var(--ink); font-size: 13px; line-height: 1.5; box-shadow: 0 12px 32px rgb(0 0 0 / .45); transform: translateX(-50%); pointer-events: none; }
+.ayuda__globo--arriba { transform: translate(-50%, -100%); }
+.ayuda__globo p { margin: 0; }
+.ayuda__globo .ayuda__fuente { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
 .cli-rivales td { vertical-align: middle; }
 .cli-chat .chat-cab .tarjeta__t { margin: 0; }
 .cli-chat .chat-cab .nota { margin: 4px 0 0; }
