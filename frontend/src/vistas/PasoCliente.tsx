@@ -119,7 +119,7 @@ function AnalisisCliente({ codigo, organismo, onGuardado, onLeido }: Pick<Props,
 
   if (cargando) {
     return (
-      <section className="tarjeta vidrio" aria-busy="true">
+      <section className="tarjeta vidrio" data-tour="cli-cifras" aria-busy="true">
         <h2 className="tarjeta__t">Análisis del cliente</h2>
         <div className="riesgo__esqueleto" />
       </section>
@@ -148,7 +148,7 @@ function AnalisisCliente({ codigo, organismo, onGuardado, onLeido }: Pick<Props,
   const docUrl = api.urlCliente(codigo, organismo, 'documento')
   return (
     <>
-      <section className="tarjeta vidrio">
+      <section className="tarjeta vidrio" data-tour="cli-cifras">
         <div className="riesgo__cabeza cli-cab">
           <div>
             <h2 className="tarjeta__t">{nombrePropio(cliente.nombre)}</h2>
