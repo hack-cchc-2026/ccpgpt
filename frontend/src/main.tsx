@@ -17,7 +17,7 @@ import { CLAVE_INICIO, Inicio } from './vistas/Inicio.tsx'
 import { PerfilVista } from './vistas/Perfil.tsx'
 import { Postulacion } from './vistas/Postulacion.tsx'
 import { Charlas } from './vistas/Charlas.tsx'
-import { CLAVE_RECORRIDO, Recorrido } from './vistas/Recorrido.tsx'
+import { CLAVE_RECORRIDO, Recorrido, type ModoRecorrido } from './vistas/Recorrido.tsx'
 import { Seguimiento } from './vistas/Seguimiento.tsx'
 import { abrirChat, useChatActual, useChatsRecientes } from './ui/chats.ts'
 
@@ -67,7 +67,7 @@ const GRUPOS: { titulo: string; items: Herramienta[] }[] = [
   {
     titulo: 'Tu empresa',
     items: [
-      { to: '/perfil', icono: 'perfil', texto: 'Mi empresa', activa: (r) => r === '/perfil', tour: 'empresa', insignia: 'mop' },
+      { to: '/perfil', icono: 'perfil', texto: 'Mi empresa', activa: (r) => r === '/perfil', tour: 'empresa-nav', insignia: 'mop' },
       { to: '/conectar', icono: 'ia', texto: 'Conecta tu IA', activa: (r) => r === '/conectar', tour: 'conectar-ia' },
     ],
   },
@@ -145,19 +145,45 @@ function Shell() {
   const [chatMontado, setChatMontado] = useState(enChat)
   if (enChat && !chatMontado) setChatMontado(true)
 
-  const [recorrido, setRecorrido] = useState(() => sessionStorage.getItem(CLAVE_RECORRIDO) === 'pendiente' || !localStorage.getItem(CLAVE_RECORRIDO))
+  const [modoRecorrido, setModoRecorrido] = useState<ModoRecorrido>(() =>
+    new URLSearchParams(window.location.search).get('demo') === '1' ? 'demo' : 'guiado',
+  )
+  const [recorrido, setRecorrido] = useState(
+    () =>
+      new URLSearchParams(window.location.search).get('demo') === '1' ||
+      sessionStorage.getItem(CLAVE_RECORRIDO) === 'pendiente' ||
+      !localStorage.getItem(CLAVE_RECORRIDO),
+  )
+  const abrirRecorrido = (modo: ModoRecorrido) => {
+    setModoRecorrido(modo)
+    setRecorrido(true)
+  }
   const cerrarRecorrido = () => {
     sessionStorage.removeItem(CLAVE_RECORRIDO)
     localStorage.setItem(CLAVE_RECORRIDO, 'visto')
     setRecorrido(false)
   }
 
+  // Atajo rápido de presentador: Alt+D abre el Modo Demo desde cualquier vista
+  useEffect(() => {
+    const alTecla = (e: KeyboardEvent) => {
+      if (e.altKey && e.key.toLowerCase() === 'd') {
+        e.preventDefault()
+        abrirRecorrido('demo')
+      }
+    }
+    window.addEventListener('keydown', alTecla)
+    return () => window.removeEventListener('keydown', alTecla)
+  }, [])
+
   // cada sección (y cada expediente) abre desde arriba; los módulos dentro de un expediente mantienen el scroll
   const pagina = pathname.split('/').slice(0, 3).join('/')
   useEffect(() => { window.scrollTo(0, 0) }, [pagina])
 
-  // la primera visita de la sesión parte en la pantalla de inicio
-  if (pathname === '/' && !sessionStorage.getItem(CLAVE_INICIO)) return <Navigate to="/inicio" replace />
+  // la primera visita de la sesión parte en la pantalla de inicio (salvo ?demo=1 para presentar directo)
+  const esDemoUrl = new URLSearchParams(window.location.search).get('demo') === '1'
+  if (esDemoUrl && !sessionStorage.getItem(CLAVE_INICIO)) sessionStorage.setItem(CLAVE_INICIO, '1')
+  if (pathname === '/' && !esDemoUrl && !sessionStorage.getItem(CLAVE_INICIO)) return <Navigate to="/inicio" replace />
 
   const item = (to: string, icono: NombreIcono, texto: string, actual: boolean, tour?: string, insignia?: Herramienta['insignia']) => (
     <Link to={to} className="lateral__item" aria-current={actual ? 'page' : undefined} data-tour={tour} title={compacta ? texto : undefined}>
@@ -206,7 +232,14 @@ function Shell() {
               </div>
             ))}
           </nav>
-          <button className="lateral__recorrido lateral__texto" onClick={() => setRecorrido(true)}>Ver el recorrido guiado</button>
+          <div className="lateral__recorridos lateral__texto">
+            <button type="button" className="lateral__recorrido lateral__recorrido--demo" onClick={() => abrirRecorrido('demo')} title="Recorrido pitch con zoom suave para presentar en vivo (Alt+D)">
+              ▶ Recorrido pitch
+            </button>
+            <button type="button" className="lateral__recorrido" onClick={() => abrirRecorrido('guiado')}>
+              Ver el recorrido guiado
+            </button>
+          </div>
           <p className="lateral__pie lateral__texto">
             El agente propone. <strong>Tú decides</strong> si postulas.
           </p>
@@ -252,7 +285,7 @@ function Shell() {
           </div>
         </div>
       </div>
-      {recorrido && <Recorrido onCerrar={cerrarRecorrido} />}
+      {recorrido && <Recorrido modo={modoRecorrido} onCerrar={cerrarRecorrido} />}
       <AvisoQuitado />
     </>
   )

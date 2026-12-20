@@ -560,7 +560,7 @@ export function Expediente() {
       </section>
 
       {/* ROADMAP / FLUJO CONECTADO DE 6 PASOS */}
-      <nav className="roadmap vidrio" aria-label="Flujo de decisión del expediente">
+      <nav className="roadmap vidrio" data-tour="exp-roadmap" aria-label="Flujo de decisión del expediente">
         <div className="roadmap__cab">
           <div className="roadmap__tit">
             <span className="mono roadmap__eyebrow">FLUJO DE EVALUACIÓN</span>
@@ -611,7 +611,8 @@ export function Expediente() {
       <div className="pagina" key={`${codigoCanonico}-${paso}`}>
         <CasoContext.Provider value={casoCtx}>
           {paso === 'resumen' && (
-            <PasoResumen
+            <div data-tour="exp-resumen">
+              <PasoResumen
               codigo={codigoCanonico}
               fichaMP={fichaMP}
               fechas={fechas}
@@ -628,11 +629,12 @@ export function Expediente() {
                 guardarNotasProyecto(codigoCanonico, txt)
               }}
               onIrAPaso={elegirPaso}
-            />
+              />
+            </div>
           )}
 
           {paso === 'historia' && (
-            <div className="columna">
+            <div className="columna" data-tour="exp-historia">
               <section className="tarjeta vidrio">
                 <form
                   className="post-form-codigo"
@@ -693,7 +695,8 @@ export function Expediente() {
           )}
 
           {paso === 'postulacion' && (
-            <PasoPostulacion
+            <div data-tour="exp-postulacion">
+              <PasoPostulacion
               codigo={codigoCanonico}
               rut={rut}
               paquete={paquete}
@@ -712,7 +715,8 @@ export function Expediente() {
                 agregarItemChecklist(codigoCanonico, item)
               }}
               onAbrirCopiloto={abrirEnCopiloto}
-            />
+              />
+            </div>
           )}
         </CasoContext.Provider>
       </div>
