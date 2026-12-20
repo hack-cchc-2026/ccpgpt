@@ -732,6 +732,14 @@ def ejecutar(sesion: Sesion, nombre: str, args: dict) -> tuple[str, bool]:
         return _ejecutar(sesion, nombre, args)
 
 
+def _texto(args: dict, clave: str) -> str | None:
+    """Un campo de texto opcional: un número o una lista ahí es un error de la llamada, no interno."""
+    v = args.get(clave)
+    if v is not None and not isinstance(v, str):
+        raise ErrorConector(f"«{clave}» debe ser texto.")
+    return v
+
+
 def _ejecutar(sesion: Sesion, nombre: str, args: dict) -> tuple[str, bool]:
     try:
         if nombre == "casos_listar":
@@ -742,14 +750,14 @@ def _ejecutar(sesion: Sesion, nombre: str, args: dict) -> tuple[str, bool]:
         if nombre == "licitaciones_buscar":
             return json.dumps(sesion.buscar(args), ensure_ascii=False), False
         if nombre == "oportunidad_guardar":
-            return json.dumps(sesion.oportunidad(args.get("codigo"), args.get("decision"), args.get("motivo")),
+            return json.dumps(sesion.oportunidad(_texto(args, "codigo"), _texto(args, "decision"), _texto(args, "motivo")),
                               ensure_ascii=False), False
         if nombre == "foro_respuestas":
-            return json.dumps(sesion.foro(args.get("codigo"), args.get("buscar")), ensure_ascii=False), False
+            return json.dumps(sesion.foro(_texto(args, "codigo"), _texto(args, "buscar")), ensure_ascii=False), False
         if nombre == "carpeta_licitaciones":
             return json.dumps(sesion.carpeta(args), ensure_ascii=False), False
         if nombre == "licitacion_descargar":
-            return json.dumps(sesion.descargar(args.get("codigo", "")), ensure_ascii=False), False
+            return json.dumps(sesion.descargar(_texto(args, "codigo") or ""), ensure_ascii=False), False
         if nombre == "cliente_analizar":
             return json.dumps(sesion.cliente_analizar(args), ensure_ascii=False), False
         if nombre == "cliente_datos":

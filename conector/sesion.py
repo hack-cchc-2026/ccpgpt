@@ -1509,7 +1509,7 @@ class Sesion:
 
     def evaluar_postulacion_ofertante(self, args: dict) -> dict:
         """Cruza el perfil MOP de un RUT con licitaciones activas en Mercado Público (DS 75)."""
-        from agente.reglas.postulacion_mop import evaluar_licitaciones_para_ofertante
+        from extractor.postulacion import evaluar_licitaciones_para_ofertante
 
         rut = _texto_opcional(args, "rut") or ""
         if not rut.strip():

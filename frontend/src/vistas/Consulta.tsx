@@ -44,7 +44,7 @@ function desdeMemoria(c: ConversacionGuardada): MensajeChat[] {
       })
 }
 
-const CODIGO_MP = /\b\d{1,7}-\d{1,4}-[A-Z]{1,2}\d{2}\b/gi
+const CODIGO_MP = /\b\d{1,7}-\d{1,4}-[A-Z][A-Z0-9]?\d{2}\b/gi
 
 const EJEMPLOS = [
   {

@@ -431,22 +431,42 @@ class _candado:
         self.ruta, self.espera_max, self.f = Path(ruta), espera_max, None
 
     def __enter__(self):
-        import fcntl
         self.f = open(self.ruta, "w")
         inicio = time.time()
         while True:
             try:
-                fcntl.flock(self.f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                _bloquear_archivo(self.f)
                 return self
-            except BlockingIOError:
+            except OSError:               # BlockingIOError en POSIX, PermissionError en Windows
                 if time.time() - inicio > self.espera_max:
+                    self.f.close()
                     raise RuntimeError("otra consulta lleva demasiado tiempo bajando el BIP")
                 time.sleep(2)
 
     def __exit__(self, *_):
-        import fcntl
-        fcntl.flock(self.f, fcntl.LOCK_UN)
+        _soltar_archivo(self.f)
         self.f.close()
+
+
+def _bloquear_archivo(f):
+    """Candado exclusivo sin espera: fcntl en macOS/Linux, msvcrt en Windows (no tiene fcntl)."""
+    if os.name == "nt":
+        import msvcrt
+        f.seek(0)
+        msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def _soltar_archivo(f):
+    if os.name == "nt":
+        import msvcrt
+        f.seek(0)
+        msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(f, fcntl.LOCK_UN)
 
 
 def _leer_rdata(ruta):

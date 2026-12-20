@@ -179,3 +179,11 @@ def test_renombrar_y_archivar_charlas():
     assert [c["sesion_id"] for c in memoria.chat_listar(archivadas=True)] == ["a"]
     assert memoria.chat_recientes()  # archivada sigue en la memoria del agente
     assert memoria.chat_archivar("a", False) and memoria.chat_listar()[0]["archivada_en"] is None
+
+
+def test_codigos_con_letra_y_digito_se_reconocen_y_se_siguen():
+    # Los códigos tipo O1/R1 (ej. 5407-111-O126) son válidos en Mercado Público; antes se rechazaban
+    # y oportunidad_guardar respondía «no es un código de licitación».
+    assert memoria.codigos_en("revisa 5407-111-o126 y 1048-93-LR26") == ["1048-93-LR26", "5407-111-O126"]
+    memoria.seguir("5407-111-O126", "en_estudio")
+    assert any(p.get("codigo") == "5407-111-O126" for p in memoria.proyectos_seguidos())

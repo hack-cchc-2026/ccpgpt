@@ -162,3 +162,14 @@ def test_descarga_falla_sin_corte_es_error_de_conexion(datos):
         raise b.requests.ConnectionError("sin respuesta")
     with pytest.raises(b.requests.ConnectionError):
         b.asegurar_corte(aviso=lambda *_: None, obtener=_catalogo("202611"), ahora=AHORA, bajar=falla)
+
+
+def test_candado_funciona_en_cualquier_sistema_y_excluye_a_otra_consulta(tmp_path):
+    # En Windows no existe fcntl: el candado usaba solo fcntl y proyecto_historial caía con error interno.
+    ruta = tmp_path / "descarga.lock"
+    with b._candado(ruta):
+        with pytest.raises(RuntimeError, match="demasiado tiempo"):
+            with b._candado(ruta, espera_max=0):
+                pass
+    with b._candado(ruta):            # se soltó: se puede volver a tomar
+        pass

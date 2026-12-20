@@ -317,6 +317,10 @@ def probar_servidor(python_bin: Path | None = None, raiz: Path | None = None, li
     entrada = "".join(json.dumps(m) + "\n" for m in mensajes)
     env = {"PYTHONPATH": str(raiz_dir), "PYTHONUTF8": "1", "HOME": str(Path.home()),
            "PATH": os.environ.get("PATH", "/usr/bin:/bin")}
+    # En Windows, sin SYSTEMROOT Python no carga winsock (WinError 10106) y el servidor no arranca nunca;
+    # las apps de IA sí le pasan estas variables al servidor.
+    env.update({k: os.environ[k] for k in ("SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "USERPROFILE", "APPDATA",
+                                           "LOCALAPPDATA", "TEMP", "TMP") if k in os.environ})
     with tempfile.TemporaryDirectory() as tmp:
         try:
             proc = subprocess.Popen([str(py), "-m", "conector"], cwd=tmp, env=env, text=True,

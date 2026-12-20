@@ -732,7 +732,7 @@ def cliente_consultar(cliente: str | None = None, codigo_mp: str | None = None, 
 
 
 # ------------------------------------------------------------------ conversaciones del chat
-CODIGO_MP = re.compile(r"\b\d{1,7}-\d{1,4}-[A-Za-z]{1,2}\d{2}\b")
+CODIGO_MP = re.compile(r"\b\d{1,7}-\d{1,4}-[A-Za-z][A-Za-z0-9]?\d{2}\b")  # también O126, R126, C226
 
 
 def codigos_en(texto: str) -> list[str]:
