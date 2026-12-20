@@ -380,8 +380,14 @@ export interface CompetidorPosible {
   organismo: string | null
   region: string | null
   ultimo_anio: number | null
+  /** «mop», «mop_o1» (solo obras del MOP, 2019-2024) o «chilecompra_obras» (obras de cualquier organismo, 2020-2022). */
+  fuente: string
+  /** Primer y último año con ofertas. */
+  anios: number[]
   perfil: string
+  /** Licitaciones de obras en que ofertó, en todo el registro. */
   n_ofertas: number
+  n_con_rivales: number
   eb_sesgo_vs_rivales_pct: number | null
   tasa_gana_adjudicadas_pct: number | null
 }

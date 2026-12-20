@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { api, type CompetidorPosible } from '../api.ts'
+import { Ayuda } from '../ui/ayuda.tsx'
 
 /** Con menos ofertas, un porcentaje engaña. */
 const POCAS = 5
@@ -8,10 +9,31 @@ const n0 = new Intl.NumberFormat('es-CL', { maximumFractionDigits: 0 })
 /** Cómo ofertó frente a los demás en las mismas licitaciones. */
 function precio(c: CompetidorPosible): string {
   const v = c.eb_sesgo_vs_rivales_pct
-  if (v == null || c.n_ofertas < POCAS) return 'Pocos datos'
+  if (v == null || c.n_con_rivales < POCAS) return 'Pocos datos'
   if (Math.abs(v) < 1) return 'Similar al resto'
   return `${n0.format(Math.abs(v))} % más ${v < 0 ? 'barato' : 'caro'}`
 }
+
+const FUENTE = 'Mercado Público: ofertas a obras del MOP (2019 a 2024) y a obras de otros organismos (2020 a 2022).'
+
+const COLUMNAS: { titulo: string; ayuda: ReactNode }[] = [
+  {
+    titulo: 'Licitaciones en que ofertó',
+    ayuda: 'Licitaciones de obras a las que la empresa envió una oferta en todo el registro, no solo en el último año ni solo a este cliente. Abajo, los años que cubre. Si ha ofertado al MOP, se cuentan solo obras del MOP. No son proyectos en ejecución.',
+  },
+  {
+    titulo: 'Licitaciones ganadas',
+    ayuda: 'De las licitaciones en que ofertó y que se adjudicaron, el porcentaje en que fue elegida. No cuenta las desiertas ni las revocadas.',
+  },
+  {
+    titulo: 'Precio frente a sus rivales',
+    ayuda: 'Compara su oferta con el promedio de las demás ofertas en la misma licitación. «6 % más barato» es su tendencia en todas ellas, no su precio para esta obra. Con pocas ofertas, el cálculo se acerca a cero para no exagerar.',
+  },
+  {
+    titulo: 'Año de su última oferta',
+    ayuda: 'Año de la licitación más reciente del registro en que ofertó. Puede haber ofertado después: los datos terminan en 2024 para el MOP y en 2022 para los demás organismos.',
+  },
+]
 
 /** Empresas que podrían competir en esta licitación, según dónde han ofertado antes (agente/reglas/candidatos_competencia.py). */
 export function CompetidoresCliente({ codigo, organismo, region, monto, rut, onCargados, onPreguntar }: {
@@ -58,10 +80,14 @@ export function CompetidoresCliente({ codigo, organismo, region, monto, rut, onC
               <table>
                 <thead><tr>
                   <th scope="col">Empresa</th>
-                  <th scope="col" className="al-der">Ofertas</th>
-                  <th scope="col" className="al-der">Gana</th>
-                  <th scope="col" className="al-der">Su precio</th>
-                  <th scope="col" className="al-der">Última oferta</th>
+                  {COLUMNAS.map((x) => (
+                    <th key={x.titulo} scope="col" className="al-der">
+                      <span className="cli-rivales__col">
+                        {x.titulo}
+                        <Ayuda de={x.titulo}><p>{x.ayuda}</p><p className="ayuda__fuente">{FUENTE}</p></Ayuda>
+                      </span>
+                    </th>
+                  ))}
                   <th scope="col" aria-label="Preguntar" />
                 </tr></thead>
                 <tbody>
@@ -71,7 +97,10 @@ export function CompetidoresCliente({ codigo, organismo, region, monto, rut, onC
                         <span className="cli-rivales__n">{c.nombre}</span>
                         <small>{c.organismo ? 'Ha ofertado a este organismo' : 'Oferta a organismos parecidos de la región'}</small>
                       </td>
-                      <td className="al-der">{n0.format(c.n_ofertas)}</td>
+                      <td className="al-der">
+                        {n0.format(c.n_ofertas)}
+                        {c.anios.length > 0 && <small>{c.anios[0] === c.anios[1] ? c.anios[0] : `${c.anios[0]} a ${c.anios[1]}`}</small>}
+                      </td>
                       <td className="al-der">{c.tasa_gana_adjudicadas_pct == null || c.n_ofertas < POCAS ? 'Pocos datos' : `${n0.format(c.tasa_gana_adjudicadas_pct)} %`}</td>
                       <td className="al-der">{precio(c)}</td>
                       <td className="al-der">{c.ultimo_anio ?? '—'}</td>
@@ -85,8 +114,7 @@ export function CompetidoresCliente({ codigo, organismo, region, monto, rut, onC
             </div>
             <p className="nota">
               Es una señal, no un pronóstico: al probarlo con obras del MOP de 2023 y 2024, cerca de 1 de cada 8 empresas propuestas
-              se presentó. «Gana» y «Su precio» comparan a la empresa con sus rivales en las mismas licitaciones. Los datos llegan a
-              2024 en el MOP y a 2022 en los demás organismos. No aparecen personas naturales.
+              se presentó. No aparecen personas naturales. No tenemos qué proyectos está ejecutando hoy cada empresa.
             </p>
           </>
         )}
