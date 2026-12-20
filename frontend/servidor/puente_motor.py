@@ -19,19 +19,12 @@ from datetime import date
 
 import memoria
 from agente.reglas.informe_riesgo import construir_informe_html
-from agente.reglas.presupuesto import actualizar_presupuesto_global
+from agente.reglas.presupuesto import actualizar_presupuesto_global, cargar_ipmic, detectar_division
 from agente.reglas.riesgo_hibrido import (
     _normalizar_institucion_m7,
     evaluar_desierta_m7,
     evaluar_riesgo_hibrido,
 )
-
-EDIFICACION = re.compile(
-    r"ESCUELA|LICEO|COLEGIO|JARD[IÍ]N|SALA CUNA|CESFAM|CECOSF|HOSPITAL|CONSULTORIO|EDIFICIO|"
-    r"VIVIENDA|GIMNASIO|SEDE|CUARTEL|COMISAR[IÍ]A|BIBLIOTECA|CENTRO COMUNITARIO|MUSEO",
-    re.I,
-)
-
 
 def _semaforo(items: list[dict]) -> list[dict]:
     salida = []
@@ -51,6 +44,16 @@ def _mes_menos(mes: str, n: int) -> str:
     return f"{total // 12:04d}-{total % 12 + 1:02d}"
 
 
+def _descripcion(codigo: str) -> str:
+    """Descripción de la ficha si la licitación ya se descargó; ayuda a reconocer el tipo de obra."""
+    from extractor.carpeta import principal
+    try:
+        ficha = json.loads((principal() / codigo / "licitacion.json").read_text(encoding="utf-8"))
+        return str(ficha.get("descripcion") or "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
 def _evaluar(e: dict) -> dict:
     monto = e.get("monto")
     if not monto or monto <= 0:
@@ -58,9 +61,12 @@ def _evaluar(e: dict) -> dict:
     if (e.get("moneda") or "CLP").upper() != "CLP":
         raise ValueError("El monto no está en pesos; conviértelo antes de simular.")
 
-    division = e.get("division") or ("41" if EDIFICACION.search(e.get("nombre") or "") else "42")
+    # misma división y mismo mes base que el conector (actualizar_presupuesto_caso): panel y chat dan la misma cifra
+    division = e.get("division") or detectar_division(e.get("nombre") or "", e.get("organismo") or "",
+                                                      _descripcion(e["codigo"]))[0]
     rezago = int(e["rezago_meses"]) if e.get("rezago_meses") is not None else 12
     publicacion = (e.get("publicacion") or "")[:7] or date.today().strftime("%Y-%m")  # sin fecha: se publica hoy
+    publicacion = min(publicacion, cargar_ipmic()["metadata"]["ultimo_mes"])
     presente = None
     if re.fullmatch(r"\d{4}-\d{2}", publicacion):
         try:

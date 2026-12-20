@@ -170,3 +170,35 @@ def test_el_candado_del_bip_no_depende_de_fcntl(tmp_path, monkeypatch):
     clase = next(c for c in vars(bip_tool).values() if isinstance(c, type) and "Candado de archivo" in (c.__doc__ or ""))
     with clase(tmp_path / "x.lock"):
         assert tomados == [1]
+
+
+@pytest.mark.parametrize("nombre, descripcion", [
+    ("Pavimentación sector El Triángulo", "obras de pavimentación urbana"),
+    ("Alumbrado público sector norte", "recambio de luminarias"),
+    ("Reposición escuela básica", "construcción de la escuela"),
+])
+def test_el_panel_y_el_chat_dan_el_mismo_presupuesto_y_riesgo(tmp_path, monkeypatch, nombre, descripcion):
+    """El panel contaba el rezago desde la publicación y el chat desde el último mes del INE: cifras distintas."""
+    import datetime as dt
+    codigo = "7777-7-LP26"
+    ficha = {"codigo": codigo, "nombre": nombre, "descripcion": descripcion, "mandante": "I Municipalidad de Prueba",
+             "tipo_mandante": "municipio", "tipo_licitacion": "LP", "monto_estimado_clp": 904_844_472, "moneda": "CLP",
+             "moneda_codigo": "CLP", "monto_publicado": True, "documentos": [],
+             "fechas": {"publicacion": dt.date.today().isoformat()}}
+    (tmp_path / codigo).mkdir()
+    (tmp_path / codigo / "licitacion.json").write_text(json.dumps(ficha), encoding="utf-8")
+    monkeypatch.setenv("CCPGPT_FOTOS", str(tmp_path))
+    monkeypatch.setenv("CCPGPT_MEMORIA", str(tmp_path / "memoria.sqlite"))
+    monkeypatch.syspath_prepend(str(RAIZ / "frontend" / "servidor"))
+    s = Sesion(":memory:", ocr=(None, None))
+    texto, error = ejecutar(s, "caso_abrir", {"codigo": codigo, "modo": "ofertante"})
+    assert not error, texto
+    chat = json.loads(ejecutar(s, "riesgo_hibrido_evaluar", {})[0])
+    pedido = {"accion": "evaluar", "codigo": codigo, "monto": ficha["monto_estimado_clp"], "nombre": nombre,
+              "organismo": ficha["mandante"], "publicacion": ficha["fechas"]["publicacion"]}
+    r = subprocess.run([sys.executable, str(RAIZ / "frontend" / "servidor" / "puente_motor.py")], input=json.dumps(pedido),
+                       capture_output=True, text=True, encoding="utf-8",
+                       env={**os.environ, "PYTHONPATH": str(RAIZ), "PYTHONUTF8": "1"})
+    panel = json.loads(r.stdout)
+    for grupo in ("parametros_simulacion", "monte_carlo_oferta", "probabilidad_ganar", "recomendaciones_precio", "semaforo_integrado"):
+        assert panel[grupo] == chat[grupo], grupo
