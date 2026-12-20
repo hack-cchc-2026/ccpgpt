@@ -25,7 +25,8 @@ python -m conector
 - Los documentos se procesan en el computador. La IA solo ve el texto que piden las herramientas, ya sin datos personales.
 - **F4 vale con cualquier IA:** una cita que no está en la página, o con una cifra cambiada, se rechaza.
 - Los hallazgos quedan *pendientes* en `estado/conector.sqlite`. Una persona los aprueba.
-- **Red, solo de lectura y solo a Mercado Público.** `licitaciones_buscar` y `licitacion_descargar` pasan por `extractor/red.py`: HTTPS, dominios fijos, una llamada por segundo. El modelo elige filtros o un código; nunca una URL. El único POST es al buscador público (`URL_BUSCADOR`), con los filtros en JSON. Esto **cambia la regla anterior del equipo** («las herramientas del agente sin red»): el ciclo con API key (`agente/`) sigue sin red y un test lo vigila.
+- **Red, solo de lectura.** A Mercado Público, `licitaciones_buscar` y `licitacion_descargar` pasan por `extractor/red.py`: HTTPS, dominios fijos, una llamada por segundo. El modelo elige filtros o un código; nunca una URL. El único POST es al buscador público (`URL_BUSCADOR`), con los filtros en JSON. Esto **cambia la regla anterior del equipo** («las herramientas del agente sin red»): el ciclo con API key (`agente/`) sigue sin red y un test lo vigila.
+- Otras herramientas consultan fuentes públicas con su propio módulo: BIP (`proyecto_historial`), SEIA (`seia_expediente`) y los registros MOP y MINVU (`mop_vigencia_verificar`, `renac_verificar`), solo con el RUT de la empresa.
 - Los adjuntos (bases, EETT, planos) **no** se bajan por el conector: Mercado Público pide un CAPTCHA y lo resuelve una persona (`python -m extractor adjuntos CODIGO` con la extensión de Chrome).
 - Las vueltas, el costo y la caché los maneja la IA de la persona y su plan, no nosotros. El ciclo con API key (`agente/ciclo.py`) sigue para los evals.
 
@@ -71,11 +72,22 @@ Cada resultado dice en `coincidencias` en qué campo calzó cada término; si ni
 - Por licitación trae código, nombre, organismo, monto, fechas, y compras y reclamos por pago del organismo en 12 meses. No guarda datos de personas.
 
 
+## Herramientas (34)
+
+| Tema | Herramientas |
+|---|---|
+| Buscar y abrir | `pedido_enrutar`, `licitaciones_buscar`, `licitacion_descargar`, `carpeta_licitaciones`, `casos_listar`, `caso_abrir`, `licitacion_ver`, `oportunidad_guardar` |
+| Historia | `proyecto_historial`, `seia_expediente` |
+| Cliente y competidores | `cliente_analizar`, `cliente_datos`, `cliente_patrones_ver`, `cliente_patrones_registrar`, `competidores_posibles`, `competidores_analizar` |
+| Precio y riesgo | `presupuesto_actualizar`, `mercado_consultar`, `riesgo_hibrido_evaluar`, `riesgo_informe_generar`, `diagnostico_armar` |
+| Admisibilidad y postulación | `oferta_revisar_admisibilidad`, `mop_vigencia_verificar`, `renac_verificar`, `postulacion_evaluar_ofertante`, `postulacion_preparar` |
+| Revisión de bases | `docs_buscar`, `docs_leer_pagina`, `itemizado_ver`, `dato_validar`, `hallazgo_registrar`, `candidato_descartar`, `hallazgos_ver`, `foro_respuestas` |
+
 ## Conectarlo
 
 ### Automático (en 1 clic o 1 comando)
 
-- **Desde el panel web:** abre **Mi empresa** (o el enlace en la pantalla de inicio) → **Tu cuenta de IA (MCP local, sin API key)** → pulsa **Conectar** en tu app de IA.
+- **Desde el panel web:** abre **Conecta tu IA**, elige la cuenta y pulsa **Conectar** en tu app de IA.
 - **Desde terminal:**
 
 ```bash

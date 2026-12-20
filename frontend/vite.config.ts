@@ -14,7 +14,7 @@ export default defineConfig(({ mode }) => {
       react(),
       puenteAgente({
         raiz,
-        python: env.AGENTE_PYTHON ?? path.join(raiz, '.venv', 'bin', 'python'),
+        python: env.AGENTE_PYTHON ?? path.join(raiz, '.venv', ...(process.platform === 'win32' ? ['Scripts', 'python.exe'] : ['bin', 'python'])),
         simulado: env.AGENTE_SIMULADO === '1',
       }),
     ],

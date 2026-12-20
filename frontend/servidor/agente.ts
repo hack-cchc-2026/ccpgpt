@@ -5,8 +5,8 @@
  * empaquetada lo sirve servidor.ts, un servidor Node propio. Lanza el agente como un
  * comando, lee la base SQLite que el agente va escribiendo y se la transmite al navegador
  * por SSE. También expone las fotos descargadas por el conector MCP (`fotos/`) junto con
- * sus hallazgos y candidatos en `estado/conector.sqlite`. La clave de Anthropic nunca pasa
- * por aquí: la lee el harness desde su .env.
+ * sus hallazgos y candidatos en `estado/conector.sqlite`. La IA es la de la empresa, con su
+ * propia sesión: por aquí no pasa ninguna clave de API.
  */
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'

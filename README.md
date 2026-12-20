@@ -23,7 +23,7 @@ persona los aprueba.
 
 ## Empezar
 
-Requisitos: Python 3.12 o superior, Node 22.13 o superior y, para el chat, Claude Code, Codex o Gemini
+Requisitos: Python 3.12 o superior, Node 24 o superior y, para el chat, Claude Code, Codex o Gemini
 CLI con la sesión iniciada.
 
 ```bash
@@ -53,7 +53,7 @@ solo la parte visual, sin ese puente.
 
 | Para qué | Comando | Sin esto |
 | --- | --- | --- |
-| Consultar en vivo los registros MOP y MINVU | `.venv/bin/pip install playwright pypdf` y `.venv/bin/playwright install chromium` | No se leen los registros por RUT |
+| Consultar en vivo los registros MOP y MINVU | Tener Chrome o Edge, o `.venv/bin/playwright install chromium` | No se leen los registros por RUT |
 | Base masiva de licitaciones (~3 GB, ~1 hora la primera vez) | `.venv/bin/python -m extractor.masivo actualizar` | El análisis del cliente consulta Mercado Público en vivo y tarda más |
 | Adelantar la base del BIP (~400 MB) | `.venv/bin/python -m bip --actualizar` | Se descarga sola en la primera consulta de historia, que tarda más |
 
@@ -136,10 +136,7 @@ IA de la empresa ──── conector MCP ───┘         │
 cd frontend && npm run build && npm run lint
 ```
 
-Hoy fallan 2 pruebas conocidas, ambas porque `agente/reglas/postulacion_mop.py` importa el extractor y la
-arquitectura pide que `agente/` no dependa de él:
-`test_agente_no_sube_de_capa_ni_usa_red[agente/reglas/postulacion_mop.py]` y
-`test_la_red_vive_solo_en_extractor_red`.
+Las pruebas usan datos temporales: no tocan `estado/` ni la configuración de tus apps de IA.
 
 ## Por qué la constructora
 

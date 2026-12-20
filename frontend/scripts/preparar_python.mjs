@@ -76,16 +76,19 @@ for (const f of archivos) {
   fs.copyFileSync(origen, path.join(CODIGO, f))
 }
 
-// 4. sin cachés de bytecode (se regeneran)
-for (const raiz of [CODIGO, path.join(SALIDA, 'python')]) {
-  for (const ruta of fs.readdirSync(raiz, { recursive: true })) {
-    if (path.basename(String(ruta)) === '__pycache__') fs.rmSync(path.join(raiz, String(ruta)), { recursive: true, force: true })
-  }
+// 4. Python viaja ya compilado: si compilara al usarse, escribiría dentro de la app instalada, lo que en macOS rompe
+// su firma y en una carpeta sin permiso de escritura la haría partir lento siempre
+paso('Compilar Python')
+try {
+  correr(PY, ['-m', 'compileall', '-q', '-f', '-j', '0', '--invalidation-mode', 'unchecked-hash', path.join(SALIDA, 'python', WIN ? 'Lib' : 'lib')])
+} catch {
+  // compileall termina en error si algún archivo de ejemplo de un paquete no compila: el resto queda listo
+  console.warn('Algunos archivos de Python no se pudieron compilar.')
 }
 
 // 5. comprobación: el conector arranca con este Python y este código
 paso('Comprobación')
-const salida = correr(PY, ['-c', 'import conector.servidor, agente, extractor; print("ok")'], {
+const salida = correr(PY, ['-c', 'import conector.servidor, agente, extractor, playwright, pypdf, requests, polars; print("ok")'], {
   cwd: CODIGO,
   env: { ...process.env, PYTHONPATH: CODIGO, PYTHONDONTWRITEBYTECODE: '1' },
 }).trim()

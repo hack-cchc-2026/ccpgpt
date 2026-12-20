@@ -123,3 +123,9 @@ def test_toda_herramienta_del_conector_tiene_nombre_para_personas():
     etiquetas = (RAIZ / "frontend" / "src" / "ui" / "herramientas.ts").read_text(encoding="utf-8")
     nombres = [h.name for h in catalogo()]
     assert len(nombres) >= 34 and [n for n in nombres if f"{n}:" not in etiquetas] == []
+
+
+def test_la_documentacion_nombra_todas_las_herramientas():
+    from conector.servidor import catalogo
+    doc = (RAIZ / "docs" / "conector.md").read_text(encoding="utf-8")
+    assert [h.name for h in catalogo() if f"`{h.name}`" not in doc] == []

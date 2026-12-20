@@ -115,7 +115,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.met
   }
   const { url, detener } = await iniciarServidor({
     raiz,
-    python: process.env.AGENTE_PYTHON ?? path.join(raiz, '.venv', 'bin', 'python'),
+    python: process.env.AGENTE_PYTHON ?? path.join(raiz, '.venv', ...(process.platform === 'win32' ? ['Scripts', 'python.exe'] : ['bin', 'python'])),
     simulado: process.env.AGENTE_SIMULADO === '1',
     dist,
     puerto: Number(process.env.BLUEPRINT_PUERTO ?? 5180),
