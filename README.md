@@ -46,8 +46,15 @@ terminal, en la raíz del repositorio:
 .venv/bin/python -m conector desinstalar todos  # lo revierte
 ```
 
-El panel funciona con su servidor de desarrollo, que incluye el puente con Python. `npm run build` genera
-solo la parte visual, sin ese puente.
+El panel necesita el puente con Python, que viene en tres formas:
+
+| Forma | Comando (en `frontend/`) | Dirección |
+| --- | --- | --- |
+| Desarrollo | `npm run dev` | http://localhost:5173 |
+| Panel compilado con su servidor propio | `npm run build && npm run servir` | http://127.0.0.1:5180 |
+| App de escritorio (Electron) | `npm run app`; instalador con `npm run app:instalador` | Ventana propia, puerto 5180 |
+
+`npm run build` por sí solo genera la parte visual, sin el puente.
 
 ### Opcionales
 
@@ -65,6 +72,8 @@ garantías, anexos exigidos y fechas, no lo necesita.
 
 | Sección | Para qué |
 | --- | --- |
+| **Inicio** | Qué hace la plataforma y entrada al recorrido guiado (`?demo=1` entra directo, para presentar) |
+| **Pregúntale al agente** y **Charlas** | Chat con la IA conectada y el historial de conversaciones |
 | **Seguimiento** | Los proyectos que la empresa sigue: en radar, en estudio, foro abierto, preparando oferta y cerrados |
 | **Explorar obras** | Licitaciones de obras abiertas |
 | **Cruce masivo MOP** | Cruza el registro de la empresa con las licitaciones y marca cada brecha, sin ocultar ninguna |
@@ -108,7 +117,8 @@ IA de la empresa ──── conector MCP ───┘         │
 
 | Carpeta | Qué contiene |
 | --- | --- |
-| [`frontend/`](frontend/) | Panel (`src/`), puente con Python (`servidor/`) y pitch animado (`npm run pitch`) |
+| [`frontend/`](frontend/) | Panel (`src/`), puente con Python (`servidor/`), app de escritorio (`electron/`) y pitch animado (`npm run pitch`) |
+| [`pitch-plomada.html`](pitch-plomada.html) | Presentación final del pitch (5 min, con notas para quien presenta): se abre directo en el navegador |
 | [`conector/`](conector/) | Servidor MCP, sesión local e instalador en las apps de IA |
 | [`agente/`](agente/) | Motor: reglas de precio, riesgo, admisibilidad y cliente (`reglas/`), lectura de documentos y OCR (`ingesta/`), verificación de citas (`verificacion/`) |
 | [`extractor/`](extractor/) | Descarga de Mercado Público, historial de organismos, base masiva y datos de mercado |
@@ -139,7 +149,9 @@ cd frontend && npm run build && npm run lint
 Hoy fallan 2 pruebas conocidas, ambas porque `agente/reglas/postulacion_mop.py` importa el extractor y la
 arquitectura pide que `agente/` no dependa de él:
 `test_agente_no_sube_de_capa_ni_usa_red[agente/reglas/postulacion_mop.py]` y
-`test_la_red_vive_solo_en_extractor_red`.
+`test_la_red_vive_solo_en_extractor_red`. En Windows fallan además unas 56, porque el bloqueo de red de las
+pruebas impide crear el event loop de asyncio y porque el candado del BIP usa `fcntl`. El PR
+[#14](https://github.com/hack-cchc-2026/ccpgpt/pull/14) corrige ambas cosas y deja la suite completa en verde.
 
 ## Por qué la constructora
 
@@ -209,7 +221,9 @@ cuenta (libre competencia).
 ## Documentación
 
 - **Producto:** [flujo actual](docs/flujo-propuesto.md) · [análisis del cliente](docs/analisis-cliente.md) ·
-  [pitch](docs/pitch.md) · [marca](docs/branding.md)
+  [marca](docs/branding.md)
+- **Pitch:** [presentación final](pitch-plomada.html) · [preguntas del jurado](docs/preguntas-jurado.md) ·
+  [guion y banco de cifras](docs/pitch.md) (borrador anterior, con el nombre provisional «Plomada»)
 - **Técnica:** [conector MCP](docs/conector.md) · [extractor](docs/extractor.md) ·
   [base masiva](docs/datos-masivos.md) · [BIP](docs/bip.md) · [SEIA](docs/sea.md) · [OCR](docs/ocr.md) ·
   [puente del panel](docs/contrato-puente.md) · [modelos de desierta](modelos/riesgo_desierta/README.md)
