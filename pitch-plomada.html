@@ -1365,7 +1365,7 @@
                       <span>${h.d}</span>
                     </li>`).join('')}
                 </ol>
-                <p class="linea__cierre">Si le pasó a una constructora de <b>65 años</b>, no es falta de capacidad: es evaluar contra el reloj, sin datos ni estrés de escenario.</p>
+                <p class="linea__cierre">Si le pasó a una constructora de <b>65 años</b>, le puede pasar a cualquiera que oferte a <b>precio fijo sin medir el riesgo</b>.</p>
               </div>`,
             actualizarPaso: (el, paso) => {
               el.querySelectorAll('.linea__hito').forEach((li, i) => li.classList.toggle('linea__hito--visto', i < paso));
@@ -1375,12 +1375,12 @@
           },
           {
             id: 'volatilidad', bloque: 'Volatilidad e incertidumbre', pasos: 0,
-            nota: '«Y esto no fue un accidente aislado de la pandemia: desde 2020 la volatilidad mensual de precios de materiales más que se duplicó —2,1 veces en el índice general y 2,6 veces en obras civiles— y en 2024–2026 sigue 55% más alta que antes, con saltos de hasta +5,6% en un solo mes. Además, el 75% de la incertidumbre (±21%) es propia de cada obra.»',
+            nota: '«Y esto no fue un accidente aislado de la pandemia: desde 2020 la volatilidad mensual de precios de materiales más que se duplicó —2,1 veces en el índice general y 2,6 veces en obras civiles— y en 2024–2026 sigue 55% más alta que antes, con saltos de hasta +5,6% en un solo mes.»',
             cuenta: { hasta: 2.1, decimales: 1 },
             html: () => `
               <div class="cifra">
                 <p class="cifra__n"><span data-cuenta>2,1</span><span class="cifra__u">×</span></p>
-                <p class="cifra__t">más volátiles <b>que antes de 2020</b> son hoy los <b>precios de materiales</b> (<b>2,6×</b> en obras civiles), con saltos de <b>+5,6% en un mes</b> y un <b>75% de incertidumbre (±21%)</b> propia de cada obra.</p>
+                <p class="cifra__t">más volátiles <b>que antes de 2020</b> son hoy los <b>precios de materiales</b> (<b>2,6×</b> en obras civiles), y con saltos de <b>+5,6% en un solo mes</b>.</p>
                 <p class="cifra__f">INE IPMIC 2017–2026 (2020–2026 vs 2017–2019 · aún +55% más volátil en 2024–2026)</p>
               </div>`,
           },
@@ -1516,7 +1516,7 @@
                       <span class="sol-card__tag">Go / No-Go</span>
                     </div>
                     <b>¿Vale la pena estudiarla?</b>
-                    <p>Presupuesto traído a hoy (IPMIC), historial BIP/relicitaciones, vigencia MOP (DS 75) y riesgo de desierta.</p>
+                    <p>Presupuesto traído a hoy (IPMIC), historial BIP/relicitaciones, vigencia MOP (DS 75) y señal de desierta.</p>
                   </li>
                   <li class="sol-card">
                     <div class="sol-card__head">
@@ -1772,7 +1772,7 @@
                       <rect x="44" y="68" width="346" height="86" rx="12" class="fx-box fx-box--hi" />
                       <text x="64" y="94" class="fx-m">MOTOR 1 · PRECIO &amp; RIESGO (DETERMINISTA)</text>
                       <text x="64" y="118" class="fx-t">IPMIC + Monte Carlo + Logit O1</text>
-                      <text x="64" y="138" class="fx-s">riesgo_hibrido_evaluar · P(desierta) · P10 margen</text>
+                      <text x="64" y="138" class="fx-s">riesgo_hibrido_evaluar · señal desierta · P10 margen</text>
                     </g>
                     <g class="fx-g fx-g--2">
                       <rect x="44" y="170" width="346" height="86" rx="12" class="fx-box" />
