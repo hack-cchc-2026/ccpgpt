@@ -39,6 +39,14 @@
   "build": {
     "appId": "cl.blueprint.escritorio",
     "productName": "Blueprint",
+    "protocols": [
+      {
+        "name": "Blueprint",
+        "schemes": [
+          "blueprint"
+        ]
+      }
+    ],
     "directories": {
       "output": "release",
       "buildResources": "recursos-app"

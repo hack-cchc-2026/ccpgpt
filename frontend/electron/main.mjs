@@ -14,13 +14,62 @@ const RAIZ_APP = app.getAppPath() // carpeta frontend/ (o la copia dentro de la 
 
 let servidor = null
 let ventana = null
+let rutaPendiente = null
+
+function rutaDesdeProtocolo(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string' || !rawUrl.startsWith('blueprint://')) return null
+  try {
+    const u = new URL(rawUrl)
+    const destino = `${u.hostname}${u.pathname}`.replace(/^\/+|\/+$/g, '')
+    if (!destino || destino === 'inicio') return '/'
+    if (destino === 'demo') return `/?demo=1&t=${Date.now()}`
+    return `/${destino}${u.search || ''}`
+  } catch {
+    return null
+  }
+}
+
+function abrirRutaEnVentana(ruta) {
+  if (!ruta) return
+  if (ventana && servidor) {
+    if (ventana.isMinimized()) ventana.restore()
+    ventana.loadURL(`${ORIGEN}${ruta}`)
+    ventana.show()
+    ventana.focus()
+    return
+  }
+  rutaPendiente = ruta
+  if (servidor && !ventana) crearVentana()
+}
+
+// Registrar el esquema blueprint:// para abrir la app desde el pitch u otros enlaces locales.
+if (app.isPackaged) {
+  app.setAsDefaultProtocolClient('blueprint')
+}
+
+// En Windows/Linux el deep link llega en argv; en macOS llega por el evento open-url.
+const urlInicial = process.argv.find((a) => typeof a === 'string' && a.startsWith('blueprint://'))
+if (urlInicial) rutaPendiente = rutaDesdeProtocolo(urlInicial)
+
+app.on('open-url', (evento, url) => {
+  evento.preventDefault()
+  const ruta = rutaDesdeProtocolo(url)
+  if (ruta) abrirRutaEnVentana(ruta)
+})
 
 // Una sola instancia: abrir la app de nuevo trae la ventana existente al frente.
 // app.exit corta de inmediato: con app.quit esta segunda instancia alcanzaba a arrancar y mostraba «puerto ocupado».
 if (!app.requestSingleInstanceLock()) app.exit(0)
-app.on('second-instance', () => {
+app.on('second-instance', (_evento, argv) => {
+  const url = Array.isArray(argv) ? argv.find((a) => typeof a === 'string' && a.startsWith('blueprint://')) : null
+  const ruta = rutaDesdeProtocolo(url)
+  if (ruta) {
+    abrirRutaEnVentana(ruta)
+    return
+  }
   if (!ventana) return
   if (ventana.isMinimized()) ventana.restore()
+  ventana.show()
   ventana.focus()
 })
 
@@ -112,9 +161,14 @@ function crearVentana() {
     show: false,
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
   })
-  ventana.once('ready-to-show', () => ventana.show())
+  ventana.once('ready-to-show', () => {
+    ventana.show()
+    ventana.focus()
+  })
   ventana.on('closed', () => { ventana = null })
-  ventana.loadURL(`${ORIGEN}/`)
+  const destino = rutaPendiente || '/'
+  rutaPendiente = null
+  ventana.loadURL(`${ORIGEN}${destino}`)
 }
 
 async function arrancar() {
