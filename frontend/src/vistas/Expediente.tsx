@@ -54,7 +54,7 @@ const PASOS: { id: PasoId; num: string; titulo: string; sub: string }[] = [
   { id: 'resumen', num: '1', titulo: 'Resumen y MOP', sub: '¿Puedo postular?' },
   { id: 'historia', num: '2', titulo: 'Historia BIP/SEIA', sub: '¿Tiene bandera roja?' },
   { id: 'bases', num: '3', titulo: 'Bases y hallazgos', sub: '¿Qué trampas hay?' },
-  { id: 'cliente', num: '4', titulo: 'Análisis del cliente', sub: '¿Cómo se comporta?' },
+  { id: 'cliente', num: '4', titulo: 'Análisis de cliente y competidores', sub: '¿Cómo se comporta?' },
   { id: 'precio', num: '5', titulo: 'Precio y riesgo', sub: '¿A cuánto oferto?' },
   { id: 'postulacion', num: '6', titulo: 'Postulación y foro', sub: '¿Qué entrego?' },
 ]

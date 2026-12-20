@@ -19,7 +19,7 @@ const PASOS: Paso[] = [
   { ruta: '/', objetivo: '[data-tour="explorar-nav"]', titulo: 'Explora nuevas obras', texto: 'En Explorar obras ves las licitaciones abiertas hoy en Mercado Público y puedes agregar cualquiera a tu seguimiento en un clic.' },
   { ruta: '/explorar', objetivo: '[data-tour="cierres"]', titulo: 'Cuándo cierran', texto: 'Cada punto es una obra abierta y su tamaño es el monto. Arriba, las que cierran esta semana.' },
   { ruta: '/perfil', objetivo: '[data-tour="empresa"]', titulo: 'Tu empresa y vigencia MOP', texto: 'Ingresa tu RUT una sola vez para consultar el certificado vigente del MOP. Toda la plataforma lo usa para verificar elegibilidad DS 75.' },
-  { ruta: CASO_EJEMPLO, objetivo: '[data-tour="hallazgos"]', titulo: 'Expediente unificado en 6 pasos', texto: 'Abrimos una obra de ejemplo. En un solo lugar tienes Resumen/MOP, Historia BIP, Bases con citas verificadas, Análisis del cliente, Simulador de precio y Paquete de oferta.' },
+  { ruta: CASO_EJEMPLO, objetivo: '[data-tour="hallazgos"]', titulo: 'Expediente unificado en 6 pasos', texto: 'Abrimos una obra de ejemplo. En un solo lugar tienes Resumen/MOP, Historia BIP, Bases con citas verificadas, Análisis de cliente y competidores, Simulador de precio y Paquete de oferta.' },
   { ruta: CASO_EJEMPLO, objetivo: '[data-tour="decidir"]', titulo: 'Tú decides', texto: 'Cada hallazgo trae su cita exacta. Envíalo como pregunta al foro, edítalo o descártalo.' },
   { ruta: '/', titulo: 'Eso es todo', texto: 'Ya conoces el flujo completo. Puedes repetir este recorrido desde el menú lateral cuando quieras.' },
 ]
