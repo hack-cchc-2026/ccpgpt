@@ -861,7 +861,7 @@ export function crearPuente(opciones: Opciones) {
             recuerdos.push(`Organismos compradores ya analizados en este equipo (sus datos se leen con cliente_datos, sin repetir el análisis):\n${JSON.stringify(guardados.clientes.slice(0, 30))}`)
           }
         }
-        for (const c of [...new Set(mensaje.toUpperCase().match(/\b\d{1,7}-\d{1,4}-[A-Z]{1,2}\d{2}\b/g) ?? [])].slice(0, 3)) {
+        for (const c of [...new Set(mensaje.toUpperCase().match(/\b\d{1,7}-\d{1,4}-[A-Z][A-Z0-9]?\d{2}\b/g) ?? [])].slice(0, 3)) {
           if (sesion.recordadas.has(c)) continue
           sesion.recordadas.add(c)
           const m = await correrMemoria({ op: 'para_la_ia', codigo_mp: c, excepto_chat: sesion.id }).catch(() => null)
