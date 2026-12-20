@@ -301,3 +301,12 @@ def test_verificar_claude_explica_por_que_no(tmp_path, monkeypatch):
     desinstalar("claude_code", home=casa)
     assert "no encuentra" in verificar_en_app("claude_code")["detalle"]
 
+
+def test_probar_servidor_arranca_el_servidor_real():
+    # En Windows el entorno mínimo sin SYSTEMROOT hacía caer al servidor (WinError 10106) y
+    # «Conecta tu IA» nunca conectaba.
+    pytest.importorskip("mcp")
+    from conector.instalar import probar_servidor
+    r = probar_servidor()
+    assert r["ok"], r
+    assert r["herramientas"] > 0
