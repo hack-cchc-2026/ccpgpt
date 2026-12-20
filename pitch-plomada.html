@@ -307,7 +307,7 @@
 
       /* La causa: páginas que se apilan */
       .d--causa { grid-template-columns: 1fr 1.25fr; gap: 6vw; padding: 0 8vw; }
-      .paginas { position: relative; width: min(30vw, 420px); aspect-ratio: 0.72; justify-self: end; }
+      .paginas { position: relative; width: min(30vw, 42vh, 420px); aspect-ratio: 0.72; justify-self: end; margin-right: 32px; }
       .paginas span {
         position: absolute;
         inset: 0;
@@ -323,8 +323,8 @@
       @keyframes apila {
         from { opacity: 0; transform: translate(calc(var(--i) * 6px), calc(var(--i) * -7px - 60px)) rotate(0deg); }
       }
-      .causa__texto .titulo-l { margin-bottom: 4vh; }
-      .causa__linea { font-size: clamp(18px, 1.7vw, 26px); line-height: 1.4; color: #c3c8d2; margin: 0 0 2.4vh; max-width: 30ch; }
+      .causa__texto .titulo-l { font-size: min(clamp(40px, 5.2vw, 84px), 8.4vh); margin-bottom: 3.4vh; }
+      .causa__linea { font-size: min(clamp(16px, 1.7vw, 26px), 2.7vh); line-height: 1.4; color: #c3c8d2; margin: 0 0 2.2vh; max-width: 38ch; }
       .causa__linea b { display: block; font-family: "Antonio", sans-serif; font-weight: 300; font-size: 1.5em; color: var(--pi); margin: 0 0 0.1em; }
 
       /* La solución: Product Reveal cinematográfico de Blueprint */
@@ -1462,7 +1462,7 @@
                       <text x="904" y="90" class="fx-s" fill="#edf0f6">Costos · Experiencia · Registro MOP</text>
                     </g>
                     <g class="fx-g fx-g--3">
-                      <rect x="372" y="254" width="416" height="48" rx="999" fill="#1b1812" stroke="#e6c97a" stroke-width="1.3" />
+                      <rect x="340" y="254" width="480" height="48" rx="24" fill="#1b1812" stroke="#e6c97a" stroke-width="1.3" />
                       <text x="580" y="283" text-anchor="middle" class="fx-m" fill="#e6c97a">DATOS PÚBLICOS · MERCADO PÚBLICO · BIP · SEIA · INE IPMIC</text>
                     </g>
 
