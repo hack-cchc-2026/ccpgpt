@@ -48,7 +48,7 @@ el 95% de las del CSV y suficientes sin ofertas. Lo que no cubre se lee en vivo.
 | `fechas.adjudicacion_programada` | `FechaEstimadaAdjudicacion` |
 | `fechas.resolucion_real` | `FechaAdjudicacion` |
 | `monto_estimado_clp` | `MontoEstimado` con `VisibilidadMonto = 1` |
-| `monto_adjudicado_clp` | award de OCDS; si falta, `MontoLineaAdjudica` × `CantidadAdjudicada` |
+| `monto_adjudicado_clp` | award de OCDS; si falta, la suma de `MontoLineaAdjudica` (que ya viene multiplicado por la cantidad) |
 | `n_oferentes` | `NumeroOferentes` |
 | `criterios` (solo nombres) | `CriteriosEvaluacion` |
 | ponderaciones, garantías, prórroga, reclamos | no vienen |

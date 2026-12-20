@@ -162,9 +162,9 @@ def leer_mes(ruta_zip: Path) -> tuple[list[dict], list[tuple], str | None, set[t
                 d["ofertas"].add(x("CodigoProveedor"))
                 if x("Oferta seleccionada") == "Seleccionada":
                     # Una oferta por ítem y proveedor; el CSV repite filas, por eso la clave.
+                    # MontoLineaAdjudica ya viene multiplicado por CantidadAdjudicada.
                     monto = _num(x("MontoLineaAdjudica")) or 0
-                    cant = _num(x("CantidadAdjudicada")) or 0
-                    d["elegidas"][(x("Codigoitem"), x("CodigoProveedor"), x("Nombre de la Oferta"))] = (monto, cant)
+                    d["elegidas"][(x("Codigoitem"), x("CodigoProveedor"), x("Nombre de la Oferta"))] = monto
     salida = []
     for codigo, d in lics.items():
         if not d["obra"]:
@@ -174,7 +174,7 @@ def leer_mes(ruta_zip: Path) -> tuple[list[dict], list[tuple], str | None, set[t
         estado = _estado_csv(x("Estado"))
         final = es_final(estado)
         n = _num(x("NumeroOferentes"))
-        total = sum(m * c for m, c in d["elegidas"].values())
+        total = sum(d["elegidas"].values())
         salida.append({
             "codigo": codigo, "nombre": _limpio(x("Nombre")), "cod_organismo": x("CodigoOrganismo"),
             "organismo": _limpio(x("NombreOrganismo")), "cod_unidad": x("CodigoUnidad"),
