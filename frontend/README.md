@@ -18,21 +18,25 @@ Requisitos: Node 22.13 o superior (usa `node:sqlite`) y el entorno del harness e
 
 ## Vistas
 
-| Modo | Vista | Qué muestra |
-|---|---|---|
-| Mandante | Mis licitaciones | Las licitaciones propias antes de publicarse |
-| Mandante | Caso › Hallazgos, Presupuesto, Informe | Revisión con el agente, comparación con el mercado y el informe con lo aprobado |
-| Ofertante | Oportunidades | Obras abiertas **reales** de Mercado Público, filtrables por región y cierre |
-| Ofertante | Ficha de licitación | Calendario, precio frente a obras adjudicadas y datos del mandante |
-| Ofertante | Caso › Hallazgos, Presupuesto, Oferta y foro | Admisibilidad, preguntas para el foro y documentos de la oferta |
-| Ambos | Unidad mandante / Mi empresa | Qué revisa el agente y el perfil con que compara |
+Blueprint trabaja para la constructora que oferta (sector privado). El modo mandante se quitó.
 
-## Modos de ejecución del agente (selector en Hallazgos)
+| Ruta | Vista | Qué muestra |
+|---|---|---|
+| `#/inicio` | Inicio | Qué hace la plataforma y la entrada al recorrido guiado |
+| `#/consulta`, `#/charlas` | Pregúntale al agente, Charlas | Chat con la IA conectada y el historial de charlas |
+| `#/seguimiento` | Seguimiento | Licitaciones en estudio por etapa (tablero, cronograma, lista) |
+| `#/explorar` | Explorar obras | Obras abiertas de Mercado Público, filtrables |
+| `#/postulacion` | Cruce masivo MOP | Vigencia MOP del RUT cruzada contra licitaciones activas |
+| `#/perfil` | Mi empresa | Registro MOP (DS 75) y MINVU (DS 127) de la constructora |
+| `#/conectar` | Conecta tu IA | Conectar Claude, Codex o Gemini por MCP, con la cuenta de la empresa |
+| `#/proyecto/<código>` | Expediente | Los 6 pasos de una licitación, de la ficha al paquete de oferta |
+
+## Modos de ejecución del agente
 
 | Modo | Qué hace | Requiere |
 |---|---|---|
-| En vivo | Llama a Claude en ese momento | `../.env` con la clave de Anthropic |
-| Grabado | Repite una corrida grabada; plan B de la demo | Grabaciones en `../evals/grabaciones/` (una corrida con `--cliente grabar`) |
+| En vivo | Usa la IA conectada en «Conecta tu IA» (CLI con la sesión de la cuenta de la empresa; sin claves de API) | Claude Code, Codex o Gemini CLI con sesión iniciada |
+| Grabado | Repite una corrida grabada; plan B de la demo | Grabaciones en `../evals/grabaciones/` |
 | Simulado | Agente falso que escribe las mismas tablas; para desarrollar la interfaz | `AGENTE_SIMULADO=1` en `.env.local` |
 
 ## Datos reales de Mercado Público
