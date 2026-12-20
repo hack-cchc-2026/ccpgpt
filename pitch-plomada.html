@@ -1239,7 +1239,7 @@
         const HITOS = [
           { t: '65 años', d: 'Claro Vicuña Valenzuela · referente en obra pública', malo: false },
           { t: '2020', d: 'Firman obras a suma alzada · 18 contratos MOP activos', malo: false },
-          { t: '12–30 días', d: 'Plazo acotado para evaluar 200+ págs. y presupuestos cortos', malo: true },
+          { t: '~31 días', d: 'Mediana MOP para evaluar 200+ págs. y presupuestos cortos', malo: true },
           { t: '2021–2022', d: 'Hormigón +73,5% · materiales civiles +48,6%', malo: true },
           { t: 'Sin escudo', d: 'El reajuste llega tarde · el contrato absorbe el golpe', malo: true },
           { t: 'Nov 2022', d: 'Liquidación voluntaria · $58.000 MM en deuda', malo: true },
@@ -1320,7 +1320,7 @@
           },
           {
             id: 'linea', bloque: 'Caso real', pasos: HITOS.length,
-            nota: 'Un hito por clic: 65 años construyendo obra pública… 2020 firman contratos a suma alzada, 18 obras MOP activas… evaluando 200 páginas y presupuestos ajustados en plazos de 12 a 30 días… 2021-2022 el hormigón sube 73,5% y los materiales civiles 48,6%… el reajuste llega tarde y el contrato absorbe el golpe… noviembre 2022 entran en liquidación voluntaria con $58.000 millones en deuda… 2.500 trabajadores pierden su empleo y 30 obras quedan paralizadas. Cierre: «Nadie puede predecir que los materiales suban 48% de la noche a la mañana. Si a una constructora de 65 años le pasó, no es falta de talento: es evaluar bajo presión extrema, sin datos ni estrés de escenario.»',
+            nota: 'Un hito por clic: 65 años construyendo obra pública… 2020 firman contratos a suma alzada, 18 obras MOP activas… evaluando 200 páginas y presupuestos ajustados en plazos acotados (~31 días de mediana en el MOP)… 2021-2022 el hormigón sube 73,5% y los materiales civiles 48,6%… el reajuste llega tarde y el contrato absorbe el golpe… noviembre 2022 entran en liquidación voluntaria con $58.000 millones en deuda… 2.500 trabajadores pierden su empleo y 30 obras quedan paralizadas. Cierre: «Nadie puede predecir que los materiales suban 48% de la noche a la mañana. Si a una constructora de 65 años le pasó, no es falta de talento: es evaluar bajo presión extrema, sin datos ni estrés de escenario.»',
             html: () => `
               <div class="d d--linea">
                 <p class="antetitulo">Caso real · Liquidación voluntaria (9º Juzgado Civil de Santiago · Rol C-11712-2022)</p>
@@ -1341,41 +1341,63 @@
             },
           },
           {
-            id: 'pregunta', bloque: 'Transición', pasos: 0,
-            nota: 'Pausa dramática (2 segundos) mirando al jurado: «¿Y esto… cada cuánto pasa?» — clic inmediato al 64%.',
+            id: 'volatilidad', bloque: 'Volatilidad e incertidumbre', pasos: 0,
+            nota: '«Y esto no fue un accidente aislado de la pandemia: desde 2020 la volatilidad mensual de precios de materiales más que se duplicó —2,1 veces en el índice general y 2,6 veces en obras civiles— y en 2024–2026 sigue 55% más alta que antes, con saltos de hasta +5,6% en un solo mes. Además, el 75% de la incertidumbre (±21%) es propia de cada obra.»',
+            cuenta: { hasta: 2.1, decimales: 1 },
+            html: () => `
+              <div class="cifra">
+                <p class="cifra__n"><span data-cuenta>2,1</span><span class="cifra__u">×</span></p>
+                <p class="cifra__t">más volátiles <b>que antes de 2020</b> son hoy los <b>precios de materiales</b> (<b>2,6×</b> en obras civiles), con saltos de <b>+5,6% en un mes</b> y un <b>75% de incertidumbre (±21%)</b> propia de cada obra.</p>
+                <p class="cifra__f">INE IPMIC 2017–2026 (2020–2026 vs 2017–2019 · aún +55% más volátil en 2024–2026)</p>
+              </div>`,
+          },
+          {
+            id: 'pregunta', bloque: 'Pregunta 1/2', pasos: 0,
+            nota: 'Pausa dramática (2 segundos) mirando al jurado: «Con esa volatilidad… ¿esto cada cuánto pasa?» — clic inmediato al 64%.',
             html: () => `
               <div class="d d--pregunta">
                 <div class="d__centro">
-                  <p class="antetitulo">62.521 licitaciones · 2015–2025</p>
+                  <p class="antetitulo">Pregunta 01 · 62.521 licitaciones (2015–2025)</p>
                   <h2 class="titulo-l" style="font-size: clamp(54px, 7.6vw, 128px); margin-top: 0.25em;">¿Y esto cada cuánto pasa?</h2>
                 </div>
               </div>`,
           },
           {
             id: 'brecha', bloque: '¿Sucede mucho?', pasos: 0,
-            nota: '«Primera pregunta: ¿sucede mucho? Analizamos 62.521 licitaciones de obra pública entre 2015 y 2025. En obras grandes del MOP, más de 6 de cada 10 salen con presupuesto bajo el mercado —y 1 de cada 4 más de 20% corta—. Cuando pasa eso, las desiertas se multiplican por 4,5 (27,8% vs 6,1%), adjudicar tarda hasta 14 meses y el 39% relicita con el mismo monto. Peor aún: en 10 años, estos desfases en MOP y SERVIU han ido en aumento.»',
+            nota: '«Primera pregunta: ¿sucede mucho? Analizamos 62.521 licitaciones de obra pública entre 2015 y 2025. En obras grandes del MOP, más de 6 de cada 10 salen con presupuesto corto —una brecha que ha crecido en 10 años en MOP y SERVIU—. Cuando pasa eso, las desiertas se multiplican por 4,5 (27,8% vs 6,1%), adjudicar tarda hasta 14 meses y el 39% relicita con el mismo monto.»',
             cuenta: { hasta: 64, decimales: 0 },
             html: () => `
               <div class="cifra">
                 <p class="cifra__n"><span data-cuenta>64</span><span class="cifra__u">%</span></p>
-                <p class="cifra__t">de las obras grandes del MOP salen con <b>presupuesto bajo el mercado</b> (1 de cada 4 >20% corta) — multiplicando <b>4,5×</b> las desiertas (<b>27,8%</b>) y atrasando hasta <b>14 meses</b>.</p>
-                <p class="cifra__f">62.521 licitaciones (2015–2025) · Los desfases en MOP y SERVIU han crecido en 10 años</p>
+                <p class="cifra__t">de las obras grandes del MOP salen con <b>presupuesto corto</b> —una brecha que <b>ha crecido en 10 años</b>—, multiplicando <b>4,5×</b> las desiertas y atrasando hasta <b>14 meses</b>.</p>
+                <p class="cifra__f">62.521 licitaciones (2015–2025) · Tendencia creciente en MOP O1 y SERVIU (p &lt; 0,001)</p>
               </div>`,
           },
           {
             id: 'rechazadas', bloque: '¿Sucede mucho?', pasos: 0,
-            nota: '«Y para constructoras chicas y medianas bajo presión de plazos: en el 51% de las desiertas municipales se rechazaron todas las ofertas —2.364 obras donde la plata sí alcanzaba— por errores formales escondidos en 200 páginas que hay que revisar en apenas 12 a 30 días.»',
+            nota: '«Y para constructoras chicas y medianas bajo presión de plazos: en el 51% de las desiertas municipales se rechazaron todas las ofertas —2.364 obras donde la plata sí alcanzaba— por errores formales escondidos en 200 páginas que hay que revisar en apenas 16 a 30 días (mediana 21 días).»',
             cuenta: { hasta: 51, decimales: 0 },
             html: () => `
               <div class="cifra">
                 <p class="cifra__n"><span data-cuenta>51</span><span class="cifra__u">%</span></p>
                 <p class="cifra__t">de las desiertas municipales <b>rechazaron todas las ofertas</b> por errores formales en 200 páginas — aunque en 6 de cada 10 la plata sí alcanzaba (<b>2.364 obras</b>).</p>
-                <p class="cifra__f">Plazos de 12 a 30 días para estudiar · Validado contra FNE NC-482-20</p>
+                <p class="cifra__f">Mediana real de 21 días para estudiar (rango 16–30 días, ChileCompra 2024) · Validado contra FNE NC-482-20</p>
               </div>`,
           },
           {
-            id: 'billon', bloque: 'Impacto en plata', pasos: 0,
-            nota: '«Segunda pregunta: ¿cuánta plata está en juego? Lean ese número completo: un billón sesenta y un mil seiscientos cuatro millones de pesos en 882 contratos MOP que quedaron expuestos a alzas de costos sin cobertura de reajuste — donde las constructoras absorbieron cerca de 68 mil millones de su propio margen. Y en 10 años, 6.663 obras del país acumularon 1,20 billones por sobre sus presupuestos.»',
+            id: 'pregunta_capital', bloque: 'Pregunta 2/2', pasos: 0,
+            nota: 'Pausa breve mirando al jurado: «Y segunda pregunta: ¿cuánto capital está realmente en riesgo?» — clic inmediato a la cifra completa.',
+            html: () => `
+              <div class="d d--pregunta">
+                <div class="d__centro">
+                  <p class="antetitulo">Pregunta 02 · Exposición financiera</p>
+                  <h2 class="titulo-l" style="font-size: clamp(52px, 7.2vw, 122px); margin-top: 0.25em;">¿Cuánto capital está en riesgo?</h2>
+                </div>
+              </div>`,
+          },
+          {
+            id: 'billon', bloque: 'Impacto financiero', pasos: 0,
+            nota: '«Lean ese número completo: un billón sesenta y un mil seiscientos cuatro millones de pesos en 882 contratos MOP que quedaron expuestos a alzas de costos sin cobertura de reajuste — donde las constructoras absorbieron cerca de 68 mil millones de su propio margen. Y en 10 años, 6.663 obras del país acumularon 1,20 billones por sobre sus presupuestos.»',
             cuenta: { hasta: 1061604516293, decimales: 0 },
             html: () => `
               <div class="cifra cifra--billon">
@@ -1386,19 +1408,8 @@
               </div>`,
           },
           {
-            id: 'materiales', bloque: 'Volatilidad extrema', pasos: 0,
-            nota: '«Y tercera pregunta: ¿por qué hoy el riesgo es aún mayor? Porque el mercado ha estado brutalmente volátil —los materiales civiles subieron 48,6% y el hormigón 73,5%—, mientras los presupuestos mal ajustados del Estado han ido en aumento en MOP y SERVIU. Con un 75% de error propio por obra (±21%), firmar sin estresar escenarios te deja a merced del mercado.»',
-            cuenta: { hasta: 48.6, decimales: 1 },
-            html: () => `
-              <div class="cifra">
-                <p class="cifra__n"><span class="cifra__u" style="margin-left:0;margin-right:0.04em">+</span><span data-cuenta>48,6</span><span class="cifra__u">%</span></p>
-                <p class="cifra__t">subieron los materiales civiles (<b>+73,5%</b> el hormigón), mientras los presupuestos desfasados <b>han ido en aumento</b> y el <b>75% del error (±21%)</b> es propio de cada obra.</p>
-                <p class="cifra__f">INE IPMIC obras civiles · Tendencia creciente 2015–2025 en MOP O1 y SERVIU (p &lt; 0,001)</p>
-              </div>`,
-          },
-          {
             id: 'causa', bloque: 'No trabajes a ciegas', pasos: 0,
-            nota: 'Pausa mirando al jurado: «Con plazos de 12 a 30 días, 200 páginas de bases, presupuestos cada vez más desfasados y un mercado así de volátil… hoy una mala decisión puede costarte la quiebra. No trabajes a ciegas. Por eso construimos Blueprint.»',
+            nota: 'Pausa mirando al jurado: «Con apenas 21 días de mediana para revisar 200 páginas de bases, presupuestos cada vez más desfasados y un mercado el doble de volátil… hoy una mala decisión puede costarte la quiebra. No trabajes a ciegas. Por eso construimos Blueprint.»',
             html: () => `
               <div class="d d--causa">
                 <div class="paginas" aria-hidden="true">
@@ -1408,7 +1419,7 @@
                   <p class="antetitulo" style="margin-bottom: 1.4vh; color: var(--pmalo);">No trabajes a ciegas</p>
                   <h2 class="titulo-l">Una mala decisión puede costarte la quiebra</h2>
                   <p class="causa__linea"><b>Presupuestos cada vez más desfasados</b> 64% en MOP bajo el mercado y en aumento en 10 años.</p>
-                  <p class="causa__linea"><b>200 páginas en 12 a 30 días</b> Presión extrema que lleva a errores formales (51% en municipios) o riesgos ocultos.</p>
+                  <p class="causa__linea"><b>200 páginas en 21 días (mediana)</b> Rango típico 16–30 días: presión extrema que lleva a errores formales (51% en municipios) o riesgos ocultos.</p>
                   <p class="causa__linea"><b>Volatilidad sin red de seguridad</b> Sin estrés de escenario ni control de reajuste, cada oferta es una apuesta sobre tu empresa.</p>
                 </div>
               </div>`,
@@ -1495,19 +1506,19 @@
                       <span class="sol-card__tag">Admisibilidad</span>
                     </div>
                     <b>¿Queda limpia al subir?</b>
-                    <p>Bases vs EETT vs itemizado, garantías, anexos y borrador al foro con cita exacta F4.</p>
+                    <p>Bases vs EETT vs itemizado, garantías, anexos y borrador al foro con cita verificada por código.</p>
                   </li>
                 </ol>
               </div>`,
           },
           {
             id: 'video', bloque: 'Demo en vivo', pasos: 0,
-            nota: 'Cambiar a la aplicación en vivo (clic en «Probar demo» → localhost:5173/?demo=1) y recorrer los pasos en tiempo real sobre una licitación real.',
+            nota: 'Cambiar a la aplicación de escritorio en vivo (clic en «Probar demo» → abre Blueprint.app directo en el recorrido de 6 partes) y avanzar con →.',
             html: () => `
               <div class="d d--video">
                 <div class="d__centro">
                   <p class="antetitulo">Demo en vivo · Blueprint</p>
-                  <a class="demo-btn" href="http://localhost:5173/?demo=1" target="_blank" rel="noopener">
+                  <a class="demo-btn" href="blueprint://demo">
                     <span class="demo-btn__play" aria-hidden="true">▶</span>
                     <span>Probar demo</span>
                   </a>
@@ -1515,65 +1526,19 @@
               </div>`,
           },
           {
-            id: 'equipo', bloque: 'Quiénes somos', pasos: 0,
-            nota: '«Quiénes somos: 4 estudiantes de Concepción uniendo la UdeC, la UBB y la UDD. Viajamos 500 kilómetros, llegamos tan temprano que estaba todo cerrado así que fuimos a La Moneda — y en 2 días y muy pocas horas de sueño logramos hacer un producto que ya puede estar en su computador en un par de clics.»',
-            html: () => `
-              <div class="d d--equipo">
-                <figure class="equipo__marco">
-                  <div class="equipo__foto-wrap">
-                    <img class="equipo__foto" src="${FOTO_EQUIPO_SRC}" alt="Los 4 integrantes de ccpgpt frente al Palacio de La Moneda en Santiago" />
-                  </div>
-                  <figcaption class="equipo__pie">
-                    <span>Palacio de La Moneda · Santiago</span>
-                    <span>Recién llegados · todo cerrado</span>
-                  </figcaption>
-                </figure>
-                <div class="equipo__texto">
-                  <p class="antetitulo">Quiénes somos · equipo ccpgpt</p>
-                  <h2 class="titulo-l">4 estudiantes uniendo UdeC + UBB + UDD</h2>
-                  <p class="equipo__relato">Viajamos <b>500 km</b> desde Concepción. Llegamos tan temprano que estaba todo cerrado — así que fuimos a <b>La Moneda</b>.</p>
-                  <p class="equipo__relato equipo__relato--destaque">En <b>2 días y muy pocas horas de sueño</b> logramos hacer un producto que puede estar en su computador <b>en un par de clics</b>.</p>
-                  <ul class="equipo__hitos">
-                    <li><b>500 km</b><span>Concepción → Santiago</span></li>
-                    <li><b>2 días</b><span>muy pocas horas de sueño</span></li>
-                    <li><b>2 clics</b><span>en su computador hoy</span></li>
-                  </ul>
-                </div>
-              </div>`,
-          },
-          {
-            id: 'entel', bloque: 'Torre Entel', pasos: 0,
-            nota: '«Y para que vean con cuántas horas de sueño llegamos desde Concepción: nos costó 8 tomas poder tomarnos una foto en la Torre Entel.»',
-            html: () => `
-              <div class="d d--entel">
-                <div class="entel__cab">
-                  <p class="antetitulo">Misma mañana · Torre Entel · Santiago</p>
-                  <h2 class="titulo-l">Nos costó 8 tomas poder tomarnos una foto en la Torre Entel</h2>
-                </div>
-                <ol class="entel__grid">
-                  ${FOTOS_ENTEL.map((src, i) => `
-                    <li class="entel__toma ${i === FOTOS_ENTEL.length - 1 ? 'entel__toma--ok' : ''}" style="--i:${i}">
-                      <img src="${src}" alt="Toma ${i + 1} frente a la Torre Entel" />
-                      <span class="entel__n">${i === FOTOS_ENTEL.length - 1 ? '08 · ✓' : String(i + 1).padStart(2, '0')}</span>
-                    </li>`).join('')}
-                </ol>
-              </div>`,
-          },
-          {
             id: 'harness_intro', bloque: 'Arquitectura', pasos: 0,
-            nota: 'Pausa antes de explicar la arquitectura (Anexo 1): «Blueprint no es un chatbot que responde preguntas. Es más que un agente: construimos un harness entero — 34 herramientas MCP, motores deterministas, verificador F4 y memoria local. Veamos cómo funciona por dentro respondiendo las 5 preguntas clave.»',
+            nota: 'Pausa antes de explicar la arquitectura: «Blueprint no es un chatbot que responde preguntas. Es más que un agente: construimos un harness entero — 34 herramientas MCP, motores deterministas y verificador automático por código. Veamos cómo funciona por dentro en 5 pasos.»',
             html: () => `
               <div class="d d--pregunta">
                 <div class="d__centro">
-                  <p class="antetitulo">Arquitectura · Track Agentes · Anexo 1</p>
+                  <p class="antetitulo">Arquitectura · Blueprint</p>
                   <h2 class="titulo-l" style="font-size: clamp(54px, 7.2vw, 120px); margin-top: 0.22em;">
                     Más que un agente,<br /><span class="tenue-pitch">un harness entero.</span>
                   </h2>
                   <ul class="harness-pills">
                     <li>34 herramientas MCP</li>
                     <li>Motores deterministas</li>
-                    <li>Verificador F4 por código</li>
-                    <li>Memoria SQLite local</li>
+                    <li>Verificador por código</li>
                   </ul>
                 </div>
               </div>`,
@@ -1585,7 +1550,7 @@
               <div class="d d--flujo">
                 <div class="flujo__cab">
                   <div>
-                    <p class="antetitulo">Anexo 1 · Pregunta 01 de 05</p>
+                    <p class="antetitulo">Cómo funciona · 01 de 05</p>
                     <h2 class="titulo-l">¿Quién es su dueño?</h2>
                   </div>
                   ${pasosAnexo(1)}
@@ -1660,18 +1625,18 @@
           },
           {
             id: 'anexo_2', bloque: 'Harness · 2/5 Cuándo actúa', pasos: 0,
-            nota: '«Pregunta 2: ¿Cuándo actúa? En dos hitos exactos del ciclo de licitación. Hito 1, al abrirse la licitación: el extractor consulta Mercado Público, BIP, SEIA, INE IPMIC y los registros MOP y MINVU para decidir Go/No-Go y preparar el foro. Hito 2, antes del cierre: el humano baja los adjuntos con nuestra extensión Chrome tras el CAPTCHA, el módulo F0 corre OCR, borra datos personales (Ley 19.628) e indexa en SQLite FTS5 para auditar admisibilidad.»',
+            nota: '«Pregunta 2: ¿Cuándo actúa y cómo decide qué correr? El router clasifica cada pedido en dos condiciones reales. Condición 1, evaluar el proyecto completo: dispara todos los conectores —Mercado Público, BIP, SEIA, INE IPMIC, registros MOP/MINVU y la ingesta de bases con OCR y borrado de PII— para entregar el diagnóstico integral de Go/No-Go, riesgo y admisibilidad. Condición 2, dato específico: abre un atajo rápido sin correr todo el pipeline cuando la oficina solo necesita un dato puntual —fechas, monto, garantías o un documento— en segundos.»',
             html: () => `
               <div class="d d--flujo">
                 <div class="flujo__cab">
                   <div>
-                    <p class="antetitulo">Anexo 1 · Pregunta 02 de 05</p>
+                    <p class="antetitulo">Cómo funciona · 02 de 05</p>
                     <h2 class="titulo-l">¿Cuándo actúa?</h2>
                   </div>
                   ${pasosAnexo(2)}
                 </div>
                 <div class="flujo__lienzo">
-                  <svg class="flujo__svg" viewBox="0 0 1200 410" role="img" aria-label="Dos hitos críticos del harness: al abrirse y antes del cierre">
+                  <svg class="flujo__svg" viewBox="0 0 1200 410" role="img" aria-label="Dos condiciones del router: evaluar proyecto completo o extraer dato específico">
                     ${SVG_DEFS}
                     <path id="p2-a" class="fx-wire fx-wire--hi" d="M 218 185 C 275 185, 275 112, 330 112" pathLength="1" marker-end="url(#arr)" />
                     <path id="p2-b" class="fx-wire fx-wire--ok" d="M 218 225 C 275 225, 275 302, 330 302" pathLength="1" marker-end="url(#arr-ok)" />
@@ -1689,74 +1654,74 @@
                     <!-- Router izquierda -->
                     <g class="fx-g fx-g--1">
                       <rect x="28" y="138" width="190" height="134" rx="14" class="fx-box fx-box--hi" />
-                      <text x="48" y="172" class="fx-m">DISPARADOR</text>
+                      <text x="48" y="172" class="fx-m">CLASIFICADOR</text>
                       <text x="48" y="202" class="fx-t--lg">Router</text>
-                      <text x="48" y="228" class="fx-s">2 hitos del calendario</text>
-                      <text x="48" y="246" class="fx-s">de licitación</text>
+                      <text x="48" y="228" class="fx-s">2 condiciones reales</text>
+                      <text x="48" y="246" class="fx-s">según tu pedido</text>
                     </g>
 
-                    <!-- HITO 1 -->
+                    <!-- CONDICIÓN 1: Evaluar proyecto completo -->
                     <g class="fx-g fx-g--2">
                       <rect x="330" y="48" width="260" height="128" rx="14" class="fx-box fx-box--hi" />
-                      <text x="350" y="78" class="fx-m">HITO 1 · AL ABRIRSE</text>
-                      <text x="350" y="104" class="fx-t">extractor/red.py</text>
-                      <text x="350" y="126" class="fx-s">Sin CAPTCHA: ficha oficial,</text>
-                      <text x="350" y="144" class="fx-s">fechas, garantías y dominios</text>
-                      <text x="350" y="162" class="fx-s">fijos autorizados.</text>
+                      <text x="350" y="78" class="fx-m">CONDICIÓN 1 · EVALUACIÓN</text>
+                      <text x="350" y="104" class="fx-t">Evaluar el proyecto</text>
+                      <text x="350" y="126" class="fx-s">Toda la vida de la obra:</text>
+                      <text x="350" y="144" class="fx-s">MP + BIP + SEIA + INE IPMIC</text>
+                      <text x="350" y="162" class="fx-s">+ MOP (DS 75) · RENAC (DS 127)</text>
                     </g>
                     <g class="fx-g fx-g--3">
                       <rect x="660" y="48" width="250" height="128" rx="14" class="fx-box" />
-                      <text x="680" y="78" class="fx-m">FUENTES EN PARALELO</text>
-                      <text x="680" y="104" class="fx-t">5 conectores reales</text>
-                      <text x="680" y="128" class="fx-s">• Mercado Público + INE IPMIC</text>
-                      <text x="680" y="146" class="fx-s">• Historia BIP + SEIA</text>
-                      <text x="680" y="164" class="fx-s">• MOP (DS 75) · RENAC (DS 127)</text>
+                      <text x="680" y="78" class="fx-m">DOCUMENTOS &amp; ANÁLISIS</text>
+                      <text x="680" y="104" class="fx-t">Ingesta + Motores</text>
+                      <text x="680" y="128" class="fx-s">• Extensión Chrome (CAPTCHA)</text>
+                      <text x="680" y="146" class="fx-s">• OCR + borrado PII (Ley 19.628)</text>
+                      <text x="680" y="164" class="fx-s">• Riesgo, cliente y admisibilidad</text>
                     </g>
                     <g class="fx-g fx-g--4">
                       <rect x="965" y="58" width="208" height="108" rx="14" class="fx-box fx-box--hi" />
-                      <text x="985" y="88" class="fx-m">ENTREGA HITO 1</text>
-                      <text x="985" y="114" class="fx-t">Go / No-Go</text>
-                      <text x="985" y="136" class="fx-s">+ riesgo de desierta</text>
-                      <text x="985" y="154" class="fx-s">+ borrador foro</text>
+                      <text x="985" y="88" class="fx-m">SALIDA COMPLETA</text>
+                      <text x="985" y="114" class="fx-t">Decisión oferta</text>
+                      <text x="985" y="136" class="fx-s">Go/No-Go · margen</text>
+                      <text x="985" y="154" class="fx-s">bases · foro · caja</text>
                     </g>
 
-                    <!-- HITO 2 -->
+                    <!-- CONDICIÓN 2: Extraer dato específico (Fast-path) -->
                     <g class="fx-g fx-g--2">
                       <rect x="330" y="238" width="260" height="128" rx="14" class="fx-box fx-box--ok" />
-                      <text x="350" y="268" class="fx-m fx-m--ok">HITO 2 · ANTES DEL CIERRE</text>
-                      <text x="350" y="294" class="fx-t">Extensión Chrome</text>
-                      <text x="350" y="316" class="fx-s">Humano resuelve CAPTCHA</text>
-                      <text x="350" y="334" class="fx-s">y baja Bases, EETT, anexos</text>
-                      <text x="350" y="352" class="fx-s">e itemizado a foto local.</text>
+                      <text x="350" y="268" class="fx-m fx-m--ok">CONDICIÓN 2 · ATAJO RÁPIDO</text>
+                      <text x="350" y="294" class="fx-t">Dato específico</text>
+                      <text x="350" y="316" class="fx-s">Sin correr el pipeline entero:</text>
+                      <text x="350" y="334" class="fx-s">fechas, monto, estado,</text>
+                      <text x="350" y="352" class="fx-s">garantías o una cláusula.</text>
                     </g>
                     <g class="fx-g fx-g--3">
                       <rect x="660" y="238" width="250" height="128" rx="14" class="fx-box" />
-                      <text x="680" y="268" class="fx-m fx-m--ok">PIPELINE F0 · INGESTA</text>
-                      <text x="680" y="294" class="fx-t">agente/ingesta/</text>
-                      <text x="680" y="318" class="fx-s">• PDF / OCR + planillas</text>
-                      <text x="680" y="336" class="fx-s">• Borrado local PII (Ley 19.628)</text>
-                      <text x="680" y="354" class="fx-s">• Índice SQLite FTS5 + SHA-256</text>
+                      <text x="680" y="268" class="fx-m fx-m--ok">CONSULTA DIRECTA</text>
+                      <text x="680" y="294" class="fx-t">extractor/red.py</text>
+                      <text x="680" y="318" class="fx-s">• Ficha oficial o sección exacta</text>
+                      <text x="680" y="336" class="fx-s">• Búsqueda puntual en PDF</text>
+                      <text x="680" y="354" class="fx-s">• Mínima latencia y costo</text>
                     </g>
                     <g class="fx-g fx-g--4">
                       <rect x="965" y="248" width="208" height="108" rx="14" class="fx-box fx-box--ok" />
-                      <text x="985" y="278" class="fx-m fx-m--ok">ENTREGA HITO 2</text>
-                      <text x="985" y="304" class="fx-t">Admisibilidad</text>
-                      <text x="985" y="326" class="fx-s">Bases vs EETT vs oferta</text>
-                      <text x="985" y="344" class="fx-s">y checklist de garantías</text>
+                      <text x="985" y="278" class="fx-m fx-m--ok">SALIDA RÁPIDA</text>
+                      <text x="985" y="304" class="fx-t">Dato en segundos</text>
+                      <text x="985" y="326" class="fx-s">Respuesta puntual</text>
+                      <text x="985" y="344" class="fx-s">con fuente verificada</text>
                     </g>
                   </svg>
                 </div>
-                <p class="flujo__pie"><b>Dos momentos que protegen la caja:</b> al abrirse (para no quemar horas en obras inviables) y antes del cierre (para no quedar fuera por un error formal en 200 páginas).</p>
+                <p class="flujo__pie"><b>Dos rutas según lo que pides:</b> <b>evaluar el proyecto completo</b> (al abrirse o antes de ofertar) o <b>extraer un dato puntual</b> en segundos sin ejecutar todo el pipeline.</p>
               </div>`,
           },
           {
             id: 'anexo_3', bloque: 'Harness · 3/5 Autonomía', pasos: 0,
-            nota: '«Pregunta 3: ¿Hasta dónde llega sola? Los tres motores especializados corren en paralelo: Precio y Riesgo con cálculos deterministas —IPMIC, Monte Carlo y logit—, Bases y Admisibilidad con reglas F2, e Historia y Rivales. Prepara el diagnóstico, los cálculos y los borradores… y se detiene en una línea roja infranqueable: nunca envía preguntas al foro, nunca fija un precio único y nunca sube la oferta sola.»',
+            nota: '«Pregunta 3: ¿Hasta dónde llega sola? Los tres motores especializados corren en paralelo: Precio y Riesgo con cálculos deterministas —IPMIC, Monte Carlo y logit—, Bases y Admisibilidad, e Historia y Rivales. Prepara el diagnóstico, los cálculos y los borradores… y se detiene en una línea roja infranqueable: nunca envía preguntas al foro, nunca fija un precio único y nunca sube la oferta sola.»',
             html: () => `
               <div class="d d--flujo">
                 <div class="flujo__cab">
                   <div>
-                    <p class="antetitulo">Anexo 1 · Pregunta 03 de 05</p>
+                    <p class="antetitulo">Cómo funciona · 03 de 05</p>
                     <h2 class="titulo-l">¿Hasta dónde llega sola?</h2>
                   </div>
                   ${pasosAnexo(3)}
@@ -1785,7 +1750,7 @@
                     </g>
                     <g class="fx-g fx-g--2">
                       <rect x="44" y="170" width="346" height="86" rx="12" class="fx-box" />
-                      <text x="64" y="196" class="fx-m">MOTOR 2 · BASES &amp; ADMISIBILIDAD (F2)</text>
+                      <text x="64" y="196" class="fx-m">MOTOR 2 · BASES &amp; ADMISIBILIDAD</text>
                       <text x="64" y="220" class="fx-t">Consistencia + Garantías + Foro</text>
                       <text x="64" y="240" class="fx-s">oferta_revisar_admisibilidad · IT-01 vs ET-01</text>
                     </g>
@@ -1831,26 +1796,26 @@
           },
           {
             id: 'anexo_4', bloque: 'Harness · 4/5 Corrección', pasos: 0,
-            nota: '«Pregunta 4: ¿Cómo se corrige? Con un bucle cerrado de doble control. Primero, el código F4 verifica cada hallazgo contra la página textual y exige calculo_id determinista para toda cifra: si la IA alucina una cita o cambia un número, F4 lo rechaza automáticamente y la obliga a corregir. Segundo, todo queda pendiente hasta que el ingeniero aprueba, edita o descarta — y eso se guarda en memoria SQLite local para la siguiente obra.»',
+            nota: '«Pregunta 4: ¿Cómo se corrige? Con un bucle cerrado de doble control. Primero, nuestro verificador por código comprueba cada hallazgo contra la página textual y exige un cálculo determinista para toda cifra: si la IA alucina una cita o cambia un número, el código lo rechaza automáticamente y la obliga a corregir. Segundo, todo queda pendiente hasta que el ingeniero aprueba, edita o descarta — y ese criterio queda guardado para la siguiente obra.»',
             html: () => `
               <div class="d d--flujo">
                 <div class="flujo__cab">
                   <div>
-                    <p class="antetitulo">Anexo 1 · Pregunta 04 de 05</p>
+                    <p class="antetitulo">Cómo funciona · 04 de 05</p>
                     <h2 class="titulo-l">¿Cómo se corrige?</h2>
                   </div>
                   ${pasosAnexo(4)}
                 </div>
                 <div class="flujo__lienzo">
-                  <svg class="flujo__svg" viewBox="0 0 1200 410" role="img" aria-label="Bucle de verificación F4 y aprobación humana con memoria SQLite">
+                  <svg class="flujo__svg" viewBox="0 0 1200 410" role="img" aria-label="Bucle de verificación por código y aprobación humana con aprendizaje continuo">
                     ${SVG_DEFS}
                     <!-- Flujo principal -->
                     <path id="p4-a" class="fx-wire fx-wire--hi" d="M 240 232 L 315 232" pathLength="1" marker-end="url(#arr)" />
                     <path id="p4-ok" class="fx-wire fx-wire--ok" d="M 595 232 L 668 232" pathLength="1" marker-end="url(#arr-ok)" />
                     <path id="p4-mem" class="fx-wire fx-wire--ok" d="M 910 232 L 972 232" pathLength="1" marker-end="url(#arr-ok)" />
-                    <!-- Bucle de rechazo F4 (arriba, vuelve atrás!) -->
+                    <!-- Bucle de rechazo por código (arriba, vuelve atrás!) -->
                     <path id="p4-rej" class="fx-wire fx-wire--bad" d="M 455 156 C 455 56, 134 56, 134 166" pathLength="1" marker-end="url(#arr-bad)" />
-                    <!-- Bucle de memoria de vuelta al humano -->
+                    <!-- Bucle de aprendizaje de vuelta al humano -->
                     <path id="p4-fb" class="fx-wire fx-wire--hi" d="M 1072 308 C 1072 374, 788 374, 788 308" pathLength="1" marker-end="url(#arr)" />
 
                     ${pulso('p4-a', '#7cb3ff', '1.8s', '0s')}
@@ -1872,11 +1837,11 @@
                       <text x="50" y="268" class="fx-s">calculo_id determinista</text>
                     </g>
 
-                    <!-- Gate 1: F4 -->
+                    <!-- Gate 1: Verificador por código -->
                     <g class="fx-g fx-g--2">
                       <rect x="315" y="156" width="280" height="152" rx="16" class="fx-box fx-box--hi" />
-                      <text x="338" y="186" class="fx-m">CONTROL 1 · CÓDIGO F4</text>
-                      <text x="338" y="218" class="fx-t--lg">agente/verificacion/</text>
+                      <text x="338" y="186" class="fx-m">CONTROL 1 · POR CÓDIGO</text>
+                      <text x="338" y="218" class="fx-t--lg">Verificador</text>
                       <text x="338" y="246" class="fx-s">• Comprueba cita textual en página</text>
                       <text x="338" y="266" class="fx-s">• Bloquea cifras huérfanas sin motor</text>
                       <text x="338" y="288" class="fx-m fx-m--ok">0% alucinaciones silenciosas</text>
@@ -1892,19 +1857,19 @@
                       <text x="688" y="288" class="fx-s">con trazabilidad completa</text>
                     </g>
 
-                    <!-- Memoria SQLite -->
+                    <!-- Historial y trazabilidad -->
                     <g class="fx-g fx-g--4">
                       <rect x="972" y="156" width="200" height="152" rx="16" class="fx-box" />
-                      <text x="992" y="186" class="fx-m">PERSISTENCIA</text>
-                      <text x="992" y="216" class="fx-t--lg">estado/ SQLite</text>
-                      <text x="992" y="246" class="fx-s">• Memoria de decisiones</text>
-                      <text x="992" y="266" class="fx-s">• trazas.py (costo/latencia)</text>
+                      <text x="992" y="186" class="fx-m">APRENDIZAJE</text>
+                      <text x="992" y="216" class="fx-t--lg">Historial propio</text>
+                      <text x="992" y="246" class="fx-s">• Criterios de la oficina</text>
+                      <text x="992" y="266" class="fx-s">• Auditoría y trazabilidad</text>
                       <text x="992" y="288" class="fx-m">Aprende sin reentrenar</text>
                     </g>
                     <text x="930" y="388" text-anchor="middle" class="fx-m">Retroalimentación continua entre licitaciones</text>
                   </svg>
                 </div>
-                <p class="flujo__pie"><b>Doble control real:</b> primero el verificador <b>F4 por código</b> (que ya probamos con precisión 1.0 y 100% citas válidas), luego la <b>aprobación humana</b> grabada en SQLite local.</p>
+                <p class="flujo__pie"><b>Doble control real:</b> primero el <b>verificador por código</b> (probado con precisión 1.0 y 100% citas válidas), luego la <b>aprobación humana</b> guardada para las próximas obras.</p>
               </div>`,
           },
           {
@@ -1914,7 +1879,7 @@
               <div class="d d--flujo">
                 <div class="flujo__cab">
                   <div>
-                    <p class="antetitulo">Anexo 1 · Pregunta 05 de 05</p>
+                    <p class="antetitulo">Cómo funciona · 05 de 05</p>
                     <h2 class="titulo-l">¿Qué necesita en una empresa real?</h2>
                   </div>
                   ${pasosAnexo(5)}
@@ -1977,6 +1942,51 @@
                   </svg>
                 </div>
                 <p class="flujo__pie"><b>Realista y accionable desde mañana:</b> sin proyectos de TI ni API keys, privacidad local bajo Ley 19.628 y listo para validar en terreno con 1 constructora socia en sus próximas 3 licitaciones.</p>
+              </div>`,
+          },
+          {
+            id: 'equipo', bloque: 'Quiénes somos', pasos: 0,
+            nota: '«Quiénes somos: 4 estudiantes de Concepción uniendo la UdeC, la UBB y la UDD. Viajamos 500 kilómetros, llegamos tan temprano que estaba todo cerrado así que fuimos a La Moneda — y en 2 días y muy pocas horas de sueño logramos hacer un producto que ya puede estar en su computador en un par de clics.»',
+            html: () => `
+              <div class="d d--equipo">
+                <figure class="equipo__marco">
+                  <div class="equipo__foto-wrap">
+                    <img class="equipo__foto" src="${FOTO_EQUIPO_SRC}" alt="Los 4 integrantes de ccpgpt frente al Palacio de La Moneda en Santiago" />
+                  </div>
+                  <figcaption class="equipo__pie">
+                    <span>Palacio de La Moneda · Santiago</span>
+                    <span>Recién llegados · todo cerrado</span>
+                  </figcaption>
+                </figure>
+                <div class="equipo__texto">
+                  <p class="antetitulo">Quiénes somos · equipo ccpgpt</p>
+                  <h2 class="titulo-l">4 estudiantes uniendo UdeC + UBB + UDD</h2>
+                  <p class="equipo__relato">Viajamos <b>500 km</b> desde Concepción. Llegamos tan temprano que estaba todo cerrado — así que fuimos a <b>La Moneda</b>.</p>
+                  <p class="equipo__relato equipo__relato--destaque">En <b>2 días y muy pocas horas de sueño</b> logramos hacer un producto que puede estar en su computador <b>en un par de clics</b>.</p>
+                  <ul class="equipo__hitos">
+                    <li><b>500 km</b><span>Concepción → Santiago</span></li>
+                    <li><b>2 días</b><span>muy pocas horas de sueño</span></li>
+                    <li><b>2 clics</b><span>en su computador hoy</span></li>
+                  </ul>
+                </div>
+              </div>`,
+          },
+          {
+            id: 'entel', bloque: 'Torre Entel', pasos: 0,
+            nota: '«Y para que vean con cuántas horas de sueño llegamos desde Concepción: nos costó 8 tomas poder tomarnos una foto en la Torre Entel.»',
+            html: () => `
+              <div class="d d--entel">
+                <div class="entel__cab">
+                  <p class="antetitulo">Misma mañana · Torre Entel · Santiago</p>
+                  <h2 class="titulo-l">Nos costó 8 tomas poder tomarnos una foto en la Torre Entel</h2>
+                </div>
+                <ol class="entel__grid">
+                  ${FOTOS_ENTEL.map((src, i) => `
+                    <li class="entel__toma ${i === FOTOS_ENTEL.length - 1 ? 'entel__toma--ok' : ''}" style="--i:${i}">
+                      <img src="${src}" alt="Toma ${i + 1} frente a la Torre Entel" />
+                      <span class="entel__n">${i === FOTOS_ENTEL.length - 1 ? '08 · ✓' : String(i + 1).padStart(2, '0')}</span>
+                    </li>`).join('')}
+                </ol>
               </div>`,
           },
           {
