@@ -63,7 +63,7 @@ export function CompetidoresCliente({ codigo, organismo, region, monto, rut, onC
   }, [codigo, organismo, region, monto, rut, intento, onCargados])
 
   return (
-    <section className="tarjeta vidrio cli-rivales" aria-busy={!lista && !error}>
+    <section className="tarjeta vidrio cli-rivales" data-tour="cli-rivales" aria-busy={!lista && !error}>
       <h2 className="tarjeta__t">Posibles competidores</h2>
       <p className="nota">Empresas que han ofertado a este organismo o a otros parecidos de la región.</p>
       {error ? (
