@@ -44,7 +44,7 @@ export function PasoCliente(props: Props) {
   if (ficticia) {
     return (
       <section className="tarjeta vidrio" data-tour="exp-cliente">
-        <h2 className="tarjeta__t">Análisis del cliente</h2>
+        <h2 className="tarjeta__t">Análisis de cliente y competidores</h2>
         <p className="tenue">Esta es una licitación de ejemplo y su mandante no existe. Abre una real para analizar a su organismo comprador.</p>
       </section>
     )

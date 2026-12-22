@@ -36,7 +36,7 @@ const SEGMENTOS_ROADMAP: {
   { clave: 'mop', etiqueta: 'MOP / DS 75', paso: 'resumen' },
   { clave: 'bip', etiqueta: 'Historia BIP/SEIA', paso: 'historia' },
   { clave: 'bases', etiqueta: 'Bases y hallazgos', paso: 'bases' },
-  { clave: 'cliente', etiqueta: 'Análisis del cliente', paso: 'cliente' },
+  { clave: 'cliente', etiqueta: 'Análisis de cliente y competidores', paso: 'cliente' },
   { clave: 'riesgo', etiqueta: 'Precio y riesgo', paso: 'precio' },
   { clave: 'paquete', etiqueta: 'Postulación y foro', paso: 'postulacion' },
 ]
